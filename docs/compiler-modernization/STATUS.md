@@ -102,8 +102,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   is logged but not applied automatically.
 - **M2.7 Android CI:** Android build/unit-test/emulator and physical-device instructions are added.
   Both workflow YAML files parse locally. Current-head Android run `50900602904` and R8-lab run
-  `50900602733` were created by the push but remain queued with no job started; therefore they have
-  no build/test result yet. The local host has no attached Android device or usable emulator.
+  `50900602733` were created by the first push and remain queued with no job started. Android run
+  `50901071806` for the status update is pending. None has a build/test result yet. The local host
+  has no attached Android device or usable emulator.
 
 ## Session commits and validation
 
@@ -113,6 +114,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   unit tests.
 - `fa97e5c44e183ad3ca30281e78333ad0655e040e` — add Android CI, the manual exhaustive worker sweep,
   heap-dump tooling, and update this status/baseline.
+- `70c2f14fa96a42b0fa2c378a097758c26d2c5edf` — record M2 implementation evidence and validation.
+- `9a4ba060` — record the queued current-head workflow runs.
 - Local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -v -c 4 -m 5G -r 1G ./gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL` in 19 seconds. The JUnit report records 5 tests, 0 failures,
@@ -122,10 +125,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
   binary are absent. The instrumentation APK is compiled but not executed locally. As of the latest
-  check, run `50900602904` and run `50900602733` are both queued (no runner job has begun); the
-  previous successful CI run `50755887438` used older SHA `b9cc2833` and does not validate these
-  changes. The remote feature ref was verified at `a2dcb69989fe208ed0f801644677803005237b82` before
-  these four fast-forward commits; no PR is open.
+  check, runs `50900602904` and `50900602733` are queued while `50901071806` is pending; no runner
+  job has begun. The previous successful CI run `50755887438` used older SHA `b9cc2833` and does not
+  validate these changes. The remote feature ref was verified at
+  `a2dcb69989fe208ed0f801644677803005237b82` before these five fast-forward commits; no PR is open.
 
 ## Reproduction and measurements
 
@@ -321,9 +324,10 @@ the runtime is not being bundled.
 
 ## Next validation gates
 
-1. Monitor queued runs `50900602904` and `50900602733`; diagnose any actual job failure and update
-   this record with their conclusions. If hosted-runner virtualization is unavailable, retain the
-   uploaded debug APKs and test the instrumentation suite on a device.
+1. Monitor runs `50900602904`, `50900602733`, and `50901071806`; diagnose any actual job failure and
+   update this record with their conclusions. The status-only push may enqueue another Android run.
+   If hosted-runner virtualization is unavailable, retain the uploaded debug APKs and test the
+   instrumentation suite on a device.
 2. Run the instrumentation suite on API 35 (CI) and on the Samsung ARM64 / Android 13 device using
    `DEVICE_TESTING.md`; verify worker progress, cancellation, valid DEX, failure survival, and
    real-project equivalence to the in-process R8 control.

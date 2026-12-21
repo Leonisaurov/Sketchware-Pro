@@ -40,8 +40,8 @@ class R8Compiler(
             .build()
 
         /*
-         * By default, R8 uses every CPU core, which heats up phones and multiplies peak memory use.
-         * Use a few low priority threads instead, it's slower but much cooler and more stable.
+         * The configured worker count defaults to all available cores. Thread count is not a
+         * memory budget; choose a different default only after representative device measurements.
          */
         val threads = ProguardHandler(yq.sc_id).getR8Threads()
         fun telemetry(stage: String) {

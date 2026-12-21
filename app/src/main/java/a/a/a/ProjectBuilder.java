@@ -4,12 +4,14 @@ import static android.system.OsConstants.S_IRUSR;
 import static android.system.OsConstants.S_IWUSR;
 import static android.system.OsConstants.S_IXUSR;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Debug;
 import android.os.StrictMode;
 import android.system.Os;
 import android.text.TextUtils;
@@ -1087,7 +1089,7 @@ public class ProjectBuilder {
         return rulesFile.getAbsolutePath();
     }
 
-    /** Records thread and heap state around shrinker stages so device failures can be diagnosed. */
+    /** Records process and system memory around shrinker stages so device failures can be diagnosed. */
     public void logShrinkerTelemetry(String stage) {
         try {
             Runtime runtime = Runtime.getRuntime();
@@ -1095,9 +1097,47 @@ public class ProjectBuilder {
             long maxMb = runtime.maxMemory() / (1024L * 1024L);
             int threads = Thread.activeCount();
             int workers = proguard == null ? -1 : proguard.getR8Threads();
+            long processPssKb = -1;
+            long dalvikPssKb = -1;
+            long nativePssKb = -1;
+            long otherPssKb = -1;
+            long nativeHeapAllocatedKb = -1;
+            try {
+                Debug.MemoryInfo processMemoryInfo = new Debug.MemoryInfo();
+                Debug.getMemoryInfo(processMemoryInfo);
+                processPssKb = processMemoryInfo.getTotalPss();
+                dalvikPssKb = processMemoryInfo.dalvikPss;
+                nativePssKb = processMemoryInfo.nativePss;
+                otherPssKb = processMemoryInfo.otherPss;
+                nativeHeapAllocatedKb = Debug.getNativeHeapAllocatedSize() / 1024L;
+            } catch (Throwable ignored) {
+            }
+
+            long availableMemoryMb = -1;
+            long totalMemoryMb = -1;
+            long lowMemoryThresholdMb = -1;
+            boolean lowMemory = false;
+            try {
+                ActivityManager activityManager =
+                        (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+                if (activityManager != null) {
+                    ActivityManager.MemoryInfo systemMemoryInfo = new ActivityManager.MemoryInfo();
+                    activityManager.getMemoryInfo(systemMemoryInfo);
+                    availableMemoryMb = systemMemoryInfo.availMem / (1024L * 1024L);
+                    totalMemoryMb = systemMemoryInfo.totalMem / (1024L * 1024L);
+                    lowMemoryThresholdMb = systemMemoryInfo.threshold / (1024L * 1024L);
+                    lowMemory = systemMemoryInfo.lowMemory;
+                }
+            } catch (Throwable ignored) {
+            }
             LogUtil.d(TAG, stage + " telemetry: activeThreads=" + threads
                     + ", workerThreads=" + workers
-                    + ", heapUsed=" + usedMb + "MB/" + maxMb + "MB");
+                    + ", heapUsed=" + usedMb + "MB/" + maxMb + "MB"
+                    + ", processPss=" + processPssKb + "KB (dalvik=" + dalvikPssKb
+                    + "KB, native=" + nativePssKb + "KB, other=" + otherPssKb + "KB)"
+                    + ", nativeHeapAllocated=" + nativeHeapAllocatedKb + "KB"
+                    + ", systemMemory=" + availableMemoryMb + "MB available/" + totalMemoryMb
+                    + "MB total, threshold=" + lowMemoryThresholdMb + "MB, low=" + lowMemory);
 
             FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
             crashlytics.setCustomKey("telemetry_stage", stage);
@@ -1105,6 +1145,15 @@ public class ProjectBuilder {
             crashlytics.setCustomKey("shrinker_worker_threads", workers);
             crashlytics.setCustomKey("heap_used_mb", usedMb);
             crashlytics.setCustomKey("heap_max_mb", maxMb);
+            crashlytics.setCustomKey("process_pss_kb", processPssKb);
+            crashlytics.setCustomKey("process_dalvik_pss_kb", dalvikPssKb);
+            crashlytics.setCustomKey("process_native_pss_kb", nativePssKb);
+            crashlytics.setCustomKey("process_other_pss_kb", otherPssKb);
+            crashlytics.setCustomKey("native_heap_allocated_kb", nativeHeapAllocatedKb);
+            crashlytics.setCustomKey("system_available_memory_mb", availableMemoryMb);
+            crashlytics.setCustomKey("system_total_memory_mb", totalMemoryMb);
+            crashlytics.setCustomKey("system_low_memory_threshold_mb", lowMemoryThresholdMb);
+            crashlytics.setCustomKey("system_low_memory", lowMemory);
         } catch (Throwable ignored) {
         }
     }

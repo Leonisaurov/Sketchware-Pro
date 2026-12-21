@@ -1,0 +1,50 @@
+# R8 heap stress laboratory
+
+This offline harness measures the same R8 command-line compiler against deterministic synthetic
+program jars. It builds a binary tree of classes whose only method calls `android.util.Log.d` with
+a unique message and then calls its children; keeping the root makes the full acyclic program
+reachable while the side effects prevent the optimizer from deleting the workload. The input JAR
+is generated once per class count and its SHA-256 is recorded for repeatable comparisons.
+
+The harness is intentionally not an Android/ART reproduction: it runs R8 on the host JDK, uses
+minimal `java.lang.Object`, `java.lang.String`, and `android.util.Log` library stubs, and reports
+Linux maximum RSS rather than Android PSS. It does not include real Android libraries, resource
+processing, Sketchware's Java compiler, or APK packaging. It is a compiler-only baseline for
+separating R8-version and heap/GC/thread effects. Do not treat a successful CLI run as proof that
+Sketchware builds or that the output runs on ART.
+
+## Run
+
+The R8 artifacts must be supplied locally; the script never downloads dependencies. Use a fresh
+output directory for every run. Example, comparing the versions implicated by the report and the
+current Sketchware version:
+
+```sh
+JAVA_HOME=/path/to/jdk-21 \
+SIZES=1000,10000,50000,100000 HEAP=512m GC=G1 R8_THREADS=4 \
+tools/r8-memory-lab/run.sh /path/to/r8-8.11.18.jar build/r8-8.11.18-g1-4t
+
+JAVA_HOME=/path/to/jdk-21 \
+SIZES=1000,10000,50000,100000 HEAP=512m GC=G1 R8_THREADS=4 \
+tools/r8-memory-lab/run.sh /path/to/r8-9.4.26.jar build/r8-9.4.26-g1-4t
+
+JAVA_HOME=/path/to/jdk-21 \
+SIZES=1000,10000,50000,100000 HEAP=512m GC=G1 R8_THREADS=4 \
+tools/r8-memory-lab/run.sh /path/to/r8-9.5.35.jar build/r8-9.5.35-g1-4t
+```
+
+`HEAP`, `GC` (`G1` or `Serial`), `R8_THREADS`, `SIZES`, `FAIL_FAST_OOM`, and `JFR` are configurable.
+Keep them identical for comparisons. `FAIL_FAST_OOM=1` adds HotSpot's
+`-XX:+ExitOnOutOfMemoryError` so a Java OOM is recorded promptly instead of continuing GC retries;
+it is off by default. `JFR=1` retains a JDK Flight Recorder profile for successful runs; it is also
+off by default because profiling adds overhead. The runner records the compiler version,
+compiler/library checksums, input checksums and sizes, exit classification (`SUCCESS`, `JAVA_OOM`,
+`JAVA_STACK_OVERFLOW`, `PROCESS_KILLED`, or `OTHER_FAILURE`), elapsed time, maximum RSS, peak/final
+used-heap observations from GC logs, last full-GC usage when present, pause time/count, and DEX
+count/size in `results.csv`. GC-log values are not exact live-object counts; failed evacuations can
+leave a high post-pause value, and some runs have no full GC. `metadata.txt` captures host RAM and
+cgroup limits. Per-run stderr and raw GC logs are retained; temporary DEX output is removed after
+its size is recorded. Do not compare runs if their `input_sha256` values differ.
+
+The generated classes are minimal Java 8 class files, not a model of library-heavy apps. Add real
+JAR/APK workloads and ART execution before using this harness to support device-level conclusions.

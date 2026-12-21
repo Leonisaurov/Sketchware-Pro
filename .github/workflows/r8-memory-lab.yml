@@ -1,0 +1,88 @@
+name: R8 memory lab
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/r8-memory-lab.yml"
+      - "tools/r8-memory-lab/**"
+  push:
+    branches:
+      - feat/compiler-modernization
+    paths:
+      - ".github/workflows/r8-memory-lab.yml"
+      - "tools/r8-memory-lab/**"
+  workflow_dispatch:
+
+jobs:
+  synthetic-r8:
+    name: R8 ${{ matrix.version }} on OpenJDK 21
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 8.11.18
+            sha256: fbe6f7d59d46d6296919f6cc4793536439921d357c9a6bbf45ea4acc3c8736a7
+          - version: 9.4.26
+            sha256: 870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332
+          - version: 9.5.35
+            sha256: 2736a9475b3b9fb880580c2b81dc9daa837c871d3c01dff395249014adce666a
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install OpenJDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Download and verify official R8 artifact
+        env:
+          R8_VERSION: ${{ matrix.version }}
+          R8_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/r8-${R8_VERSION}.jar"
+          curl --fail --location --retry 3 \
+            "https://storage.googleapis.com/r8-releases/raw/${R8_VERSION}/r8.jar" \
+            --output "$artifact"
+          printf '%s  %s\n' "$R8_SHA256" "$artifact" | sha256sum --check
+
+      - name: Run deterministic heap-limited workload
+        env:
+          R8_VERSION: ${{ matrix.version }}
+          R8_SHA256: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/r8-${R8_VERSION}.jar"
+          output="build/r8-memory-lab-ci-${R8_VERSION}"
+          SIZES=1000,10000,50000 HEAP=512m GC=G1 R8_THREADS=4 \
+            FAIL_FAST_OOM=1 JFR=0 \
+            tools/r8-memory-lab/run.sh "$artifact" "$output"
+          python3 - "$output/results.csv" "$R8_SHA256" <<'PY'
+          import csv
+          import pathlib
+          import sys
+
+          rows = list(csv.DictReader(pathlib.Path(sys.argv[1]).open(newline="")))
+          assert [int(row["classes"]) for row in rows] == [1000, 10000, 50000], rows
+          assert all(row["outcome"] == "SUCCESS" for row in rows), rows
+          assert all(row["r8_sha256"] == sys.argv[2] for row in rows), rows
+          assert all(int(row["dex_files"]) > 0 for row in rows), rows
+          assert len({row["input_sha256"] for row in rows}) == len(rows), rows
+          print(f"Validated {len(rows)} successful R8 runs.")
+          PY
+
+      - name: Archive run metadata and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-memory-lab-${{ matrix.version }}
+          path: build/r8-memory-lab-ci-${{ matrix.version }}
+          if-no-files-found: warn
+          retention-days: 14

@@ -15,6 +15,8 @@ import java.util.concurrent.RejectedExecutionException;
 import a.a.a.ProjectBuilder;
 import mod.hey.studios.util.Helper;
 import mod.jbk.build.BuildProgressReceiver;
+import mod.pranav.build.BuildDiagnostics;
+import mod.pranav.build.CompilerFailureException;
 import mod.jbk.util.LogUtil;
 import pro.sketchware.R;
 import pro.sketchware.SketchApplication;
@@ -273,6 +275,16 @@ public class ProguardHandler {
         return cores;
     }
 
+    public boolean isIsolatedR8Enabled() {
+        return "isolated_art".equals(readConfigOrEmpty().get("r8_backend"));
+    }
+
+    public void setIsolatedR8Enabled(boolean enabled) {
+        HashMap<String, String> config = readConfigOrEmpty();
+        config.put("r8_backend", enabled ? "isolated_art" : "in_process");
+        FileUtil.writeFile(config_path, new Gson().toJson(config));
+    }
+
     public boolean isShrinkingEnabled() {
         boolean proguardEnabled = true;
         if (FileUtil.isExistFile(config_path)) {
@@ -446,6 +458,10 @@ public class ProguardHandler {
             builder.logShrinkerTelemetry("shrinker_success");
         } catch (Throwable t) {
             builder.logShrinkerTelemetry("shrinker_failure");
+            if (t instanceof CompilerFailureException failure
+                    && BuildDiagnostics.CANCELLED.equals(failure.getDiagnostics().getCategory())) {
+                return;
+            }
             /* Bad rules are a user error and must still fail loudly; only device/resource
              * failures are skipped so the build can finish with plain D8 dexing. */
             if (!isDeviceFailure(t)) {
@@ -469,6 +485,8 @@ public class ProguardHandler {
 
     private static boolean isDeviceFailure(Throwable t) {
         for (int i = 0; t != null && i < 6; i++) {
+            if (t instanceof CompilerFailureException failure
+                    && failure.getDiagnostics().isDeviceResourceFailure()) return true;
             if (t instanceof VirtualMachineError || t instanceof RejectedExecutionException) return true;
             t = t.getCause();
         }

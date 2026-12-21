@@ -130,6 +130,61 @@
                 </com.google.android.material.listitem.ListItemCardView>
             </com.google.android.material.listitem.ListItemLayout>
 
+            <com.google.android.material.listitem.ListItemLayout
+                android:id="@+id/isolated_backend_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone">
+
+                <com.google.android.material.listitem.ListItemCardView
+                    style="?attr/listItemCardViewSegmentedStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:cardElevation="0dp"
+                    app:shapeAppearance="@style/ShapeAppearance.CodeShrinking.Single"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                    app:cardForegroundColor="@android:color/transparent">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="64dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/code_shrinking_isolated_backend"
+                                android:textAppearance="?attr/textAppearanceBodyLargeEmphasized" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/code_shrinking_isolated_backend_hint"
+                                android:textAppearance="?attr/textAppearanceBodyMedium"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/isolated_backend_switch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/code_shrinking_isolated_backend" />
+                    </LinearLayout>
+                </com.google.android.material.listitem.ListItemCardView>
+            </com.google.android.material.listitem.ListItemLayout>
+
 
             <LinearLayout
                 android:id="@+id/options_section"

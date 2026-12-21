@@ -1176,6 +1176,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         private volatile boolean isBuildFinished;
         private boolean isShowingNotification = false;
         private FloatingProgressWindow fProgress;
+        private volatile ProjectBuilder activeProjectBuilder;
     private boolean buildCancelReceiverRegistered;
 
         public BuildTask(DesignActivity activity, RemoteDeviceTarget runTarget) {
@@ -1246,6 +1247,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 kC.a(q.assetsPath + File.separator + "fonts");
 
                 ProjectBuilder builder = new ProjectBuilder(this, activity.getApplicationContext(), q);
+                activeProjectBuilder = builder;
 
                 var fileManager = jC.b(sc_id);
                 var dataManager = jC.a(sc_id);
@@ -1372,6 +1374,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.saveCompileLog(Log.getStackTraceString(tr));
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } finally {
+                activeProjectBuilder = null;
                 activity.runOnUiThread(this::onPostExecute);
             }
         }
@@ -1417,6 +1420,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
 
         public void cancelBuild() {
             canceled = true;
+            ProjectBuilder builder = activeProjectBuilder;
+            if (builder != null) builder.cancelR8Compilation();
             onProgress(Helper.getResString(R.string.design_progress_canceling_build), -1);
             if (isShowingNotification) {
                 notificationManager.cancel(notificationId);

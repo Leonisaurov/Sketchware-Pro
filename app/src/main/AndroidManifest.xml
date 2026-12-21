@@ -48,6 +48,11 @@
                 android:resource="@xml/provider_paths" />
         </provider>
 
+        <service
+            android:name="mod.pranav.build.CompilerWorker"
+            android:exported="false"
+            android:process=":r8_compiler" />
+
         <activity
             android:name="com.besome.sketch.common.SrcViewerActivity"
             android:configChanges="orientation|screenSize" />

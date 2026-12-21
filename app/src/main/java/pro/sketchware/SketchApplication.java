@@ -1,9 +1,11 @@
 package pro.sketchware;
 
+import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Process;
 import android.util.Log;
 import android.widget.Toast;
@@ -42,6 +44,9 @@ public class SketchApplication extends Application {
 
     @Override
     public void onCreate() {
+        super.onCreate();
+        if (!isMainProcess()) return;
+
         Context appContext = getApplicationContext();
         mApplicationContext = appContext != null ? appContext : this;
         SharedPreferences prefs = getSharedPreferences(SHRINKER_PREFS, MODE_PRIVATE);
@@ -83,7 +88,6 @@ public class SketchApplication extends Application {
                 System.exit(1);
             }
         });
-        super.onCreate();
         ThemeManager.applyTheme(this, ThemeManager.getCurrentTheme(this));
         LanguageManager.applyLanguage(this);
         AnalyticsHelper.logDeviceAbi(this);
@@ -94,5 +98,19 @@ public class SketchApplication extends Application {
                 Log.e("FileUtil", "Startup storage sweep failed", t);
             }
         }).start();
+    }
+
+    private boolean isMainProcess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return getPackageName().equals(Application.getProcessName());
+        }
+        ActivityManager activityManager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        if (activityManager == null || activityManager.getRunningAppProcesses() == null) return false;
+        for (ActivityManager.RunningAppProcessInfo process : activityManager.getRunningAppProcesses()) {
+            if (process.pid == Process.myPid()) {
+                return getPackageName().equals(process.processName);
+            }
+        }
+        return false;
     }
 }

@@ -80,6 +80,12 @@ import mod.jbk.build.compiler.dex.DexCompiler;
 import mod.jbk.build.compiler.resource.ResourceCompiler;
 import mod.jbk.util.LogUtil;
 import mod.jbk.util.TestkeySignBridge;
+import mod.pranav.build.BuildDiagnostics;
+import mod.pranav.build.CompilationRequest;
+import mod.pranav.build.CompilationResult;
+import mod.pranav.build.CompilerBackend;
+import mod.pranav.build.CompilerFailureException;
+import mod.pranav.build.IsolatedProcessCompilerBackend;
 import mod.pranav.build.JarBuilder;
 import mod.pranav.build.R8Compiler;
 import mod.pranav.viewbinding.ViewBindingBuilder;
@@ -101,6 +107,7 @@ public class ProjectBuilder {
 
     private final File aapt2Binary;
     private final Context context;
+    private volatile CompilerBackend activeR8Backend;
     public BuildSettings build_settings;
     public yq yq;
     public FilePathUtil fpu;
@@ -1192,9 +1199,42 @@ public class ProjectBuilder {
                 + ", obfuscate=" + proguard.isObfuscateEnabled()
                 + ", optimize=" + proguard.isOptimizeEnabled()
                 + ", fullModeLibs=" + fullModeLibs);
+        CompilationRequest request = new CompilationRequest(yq.sc_id,
+                rules.toArray(new String[0]), config.toArray(new String[0]),
+                getProguardClasspath().split(":"), jars.toArray(new String[0]),
+                settings.getMinSdkVersion(), proguard.getR8Threads(),
+                new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
+        CompilerBackend backend = proguard.isIsolatedR8Enabled()
+                ? new IsolatedProcessCompilerBackend(context)
+                : new R8Compiler();
+        activeR8Backend = backend;
+        LogUtil.d(TAG, "R8 backend=" + (proguard.isIsolatedR8Enabled()
+                ? "isolated ART process" : "in-process control"));
         try {
             JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
-            new R8Compiler(new ArrayList<>(rules), config.toArray(new String[0]), getProguardClasspath().split(":"), jars.toArray(new String[0]), settings.getMinSdkVersion(), yq).compile();
+            CompilationResult result = backend.compile(request, message -> {
+                if (progressReceiver != null) {
+                    progressReceiver.onProgress("R8: " + message, 15);
+                }
+            });
+            BuildDiagnostics diagnostics = result.getDiagnostics();
+            LogUtil.d(TAG, "R8 result: backend="
+                    + (proguard.isIsolatedR8Enabled() ? "isolated_art" : "in_process")
+                    + " category=" + diagnostics.getCategory()
+                    + " heapUsedBytes=" + diagnostics.getHeapUsedBytes()
+                    + " heapMaxBytes=" + diagnostics.getHeapMaxBytes()
+                    + " processPssKb=" + diagnostics.getProcessPssKb());
+            try {
+                FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
+                crashlytics.setCustomKey("r8_result_category", diagnostics.getCategory());
+                crashlytics.setCustomKey("r8_result_heap_used_bytes", diagnostics.getHeapUsedBytes());
+                crashlytics.setCustomKey("r8_result_heap_max_bytes", diagnostics.getHeapMaxBytes());
+                crashlytics.setCustomKey("r8_result_process_pss_kb", diagnostics.getProcessPssKb());
+            } catch (Throwable ignored) {
+            }
+            if (!result.isSuccess()) {
+                throw new CompilerFailureException(result.getDiagnostics(), result.getFailure());
+            }
         } catch (Exception | OutOfMemoryError | StackOverflowError e) {
             logShrinkerTelemetry("r8_failure");
             try {
@@ -1202,17 +1242,26 @@ public class ProjectBuilder {
                 crashlytics.setCustomKey("compiler_stage", "runR8");
                 crashlytics.setCustomKey("r8_min_sdk", settings.getMinSdkVersion());
                 crashlytics.setCustomKey("r8_threads", proguard.getR8Threads());
+                crashlytics.setCustomKey("r8_backend", proguard.isIsolatedR8Enabled()
+                        ? "isolated_art" : "in_process");
                 crashlytics.setCustomKey("r8_optimize", proguard.isOptimizeEnabled());
                 crashlytics.log("R8 build failure: " + e.getMessage());
                 crashlytics.recordException(e);
             } catch (Throwable ignored) {
             }
             throw new IOException(e);
+        } finally {
+            activeR8Backend = null;
         }
         logShrinkerTelemetry("r8_success");
         LogUtil.d(TAG, "R8 took " + (System.currentTimeMillis() - savedTimeMillis)
                 + " ms; produced " + FileUtil.listFiles(yq.binDirectoryPath + File.separator + "dex", "dex").size()
                 + " dex files, mapping: " + yq.proguardMappingPath);
+    }
+
+    public void cancelR8Compilation() {
+        CompilerBackend backend = activeR8Backend;
+        if (backend != null) backend.cancel();
     }
 
     public void runProguard() throws IOException {

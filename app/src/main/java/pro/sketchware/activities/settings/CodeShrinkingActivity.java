@@ -63,6 +63,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
     private static final class ConfigSnapshot {
         boolean shrinkingEnabled;
         boolean r8Enabled;
+        boolean isolatedR8Enabled;
         boolean shrinkEnabled;
         boolean obfuscateEnabled;
         boolean optimizeEnabled;
@@ -93,6 +94,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         binding.shrinkSwitch.setOnCheckedChangeListener(this);
         binding.obfuscateSwitch.setOnCheckedChangeListener(this);
         binding.optimizeSwitch.setOnCheckedChangeListener(this);
+        binding.isolatedBackendSwitch.setOnCheckedChangeListener(this);
         binding.stringfogSwitch.setOnCheckedChangeListener(this);
         binding.debugSwitch.setOnCheckedChangeListener(this);
         binding.rulesRow.setOnClickListener(this);
@@ -176,6 +178,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         ConfigSnapshot loaded = new ConfigSnapshot();
         loaded.shrinkingEnabled = pg.isShrinkingEnabled();
         loaded.r8Enabled = pg.isR8Enabled();
+        loaded.isolatedR8Enabled = pg.isIsolatedR8Enabled();
         loaded.shrinkEnabled = pg.isShrinkEnabled();
         loaded.obfuscateEnabled = pg.isObfuscateEnabled();
         loaded.optimizeEnabled = pg.isOptimizeEnabled();
@@ -202,6 +205,9 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         binding.modeHint.setText(selectedMode == R.id.btn_r8 ? R.string.code_shrinking_mode_hint_r8
                 : selectedMode == R.id.btn_proguard ? R.string.code_shrinking_mode_hint_proguard
                 : R.string.code_shrinking_mode_hint_disabled);
+        binding.isolatedBackendSection.setVisibility(enabled && state.r8Enabled
+                ? View.VISIBLE : View.GONE);
+        setCheckedIfChanged(binding.isolatedBackendSwitch, state.isolatedR8Enabled);
 
         setRulesExpanded(state.shrinkEnabled);
         binding.rulesWarning.setVisibility(state.conflictingDontRules.isEmpty() ? View.GONE : View.VISIBLE);
@@ -510,6 +516,10 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         } else if (button == binding.debugSwitch) {
             snapshot.debugEnabled = isChecked;
             ioExecutor.execute(() -> pg.setDebugModeEnabled(isChecked));
+        } else if (button == binding.isolatedBackendSwitch) {
+            snapshot.isolatedR8Enabled = isChecked;
+            renderSnapshot(snapshot);
+            ioExecutor.execute(() -> pg.setIsolatedR8Enabled(isChecked));
         }
     }
 }

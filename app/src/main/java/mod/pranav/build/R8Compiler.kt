@@ -1,6 +1,5 @@
 package mod.pranav.build
 
-import a.a.a.yq
 import android.os.Process
 import com.android.tools.r8.CompilationMode
 import com.android.tools.r8.OutputMode
@@ -8,42 +7,22 @@ import com.android.tools.r8.R8
 import com.android.tools.r8.R8Command
 import com.android.tools.r8.origin.Origin
 import com.google.firebase.crashlytics.FirebaseCrashlytics
-import mod.hey.studios.project.proguard.ProguardHandler
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
-class R8Compiler(
-    private val rules: MutableList<String>,
-    private val configs: Array<String>,
-    val libs: Array<String>,
-    private val inputs: Array<String>,
-    private val minApi: Int,
-    val yq: yq
-) {
+class R8Compiler : CompilerBackend {
+    private val cancelled = AtomicBoolean(false)
+    @Volatile private var activeExecutor: ExecutorService? = null
 
-    fun compile() {
-        val outputDir = File(yq.binDirectoryPath, "dex")
-        outputDir.deleteRecursively()
-        outputDir.mkdirs()
-        val output = outputDir.toPath()
-        val command = R8Command.builder()
-            .addProgramFiles(inputs.map { Paths.get(it) })
-            .addProguardConfiguration(rules, Origin.unknown())
-            .addProguardConfigurationFiles(configs.map { Paths.get(it) })
-            .setProguardMapOutputPath(Paths.get(yq.proguardMappingPath))
-            .setMinApiLevel(minApi)
-            .addLibraryFiles(libs.map { Paths.get(it) })
-            .setOutput(output, OutputMode.DexIndexed)
-            .setMode(CompilationMode.RELEASE)
-            .build()
-
-        /*
-         * The configured worker count defaults to all available cores. Thread count is not a
-         * memory budget; choose a different default only after representative device measurements.
-         */
-        val threads = ProguardHandler(yq.sc_id).getR8Threads()
+    override fun compile(request: CompilationRequest,
+            listener: CompilerBackend.ProgressListener?): CompilationResult {
+        val outputDir = File(request.outputDirectory)
+        var executor: ExecutorService? = null
+        var succeeded = false
+        val threads = request.workerCount.coerceAtLeast(1)
         fun telemetry(stage: String) {
             try {
                 val runtime = Runtime.getRuntime()
@@ -57,38 +36,98 @@ class R8Compiler(
                     setCustomKey("shrinker_worker_threads", threads)
                     setCustomKey("heap_used_mb", usedMb)
                     setCustomKey("heap_max_mb", maxMb)
+                    setCustomKey("compiler_process", android.os.Process.myPid())
                 }
             } catch (_: Throwable) {
             }
         }
-        System.gc()
-        telemetry("r8_run_start")
-        val executor = Executors.newFixedThreadPool(threads) { runnable ->
-            Thread {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
-                runnable.run()
-            }
-        }
 
         try {
+            if (outputDir.exists() && !outputDir.deleteRecursively()) {
+                throw java.io.IOException("Could not clear previous R8 output: $outputDir")
+            }
+            if (!outputDir.mkdirs() && !outputDir.isDirectory) {
+                throw java.io.IOException("Could not create R8 output directory: $outputDir")
+            }
+            if (cancelled.get()) {
+                return CompilationResult.failure(BuildDiagnostics.fromThrowable(
+                        InterruptedException("Compilation cancelled"), true), null)
+            }
+            val command = R8Command.builder()
+                .addProgramFiles(request.inputFiles.map { Paths.get(it) })
+                .addProguardConfiguration(request.rules.toList(), Origin.unknown())
+                .addProguardConfigurationFiles(request.configFiles.map { Paths.get(it) })
+                .setProguardMapOutputPath(Paths.get(request.mappingOutput))
+                .setMinApiLevel(request.minApi)
+                .addLibraryFiles(request.libraryFiles.map { Paths.get(it) })
+                .setOutput(outputDir.toPath(), OutputMode.DexIndexed)
+                .setMode(CompilationMode.RELEASE)
+                .build()
+
+            System.gc()
+            telemetry("r8_run_start")
+            notifyProgress(listener, "R8 is running with $threads worker(s)")
+            executor = Executors.newFixedThreadPool(threads) { runnable ->
+                Thread {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                    runnable.run()
+                }
+            }
+            activeExecutor = executor
             R8.run(command, executor)
+            if (cancelled.get()) {
+                outputDir.deleteRecursively()
+                return CompilationResult.failure(
+                    BuildDiagnostics.fromThrowable(InterruptedException("Compilation cancelled"), true),
+                    null)
+            }
+            val dexPaths = outputDir.listFiles { file -> file.isFile && file.name.endsWith(".dex") }
+                ?.sortedBy { it.name }
+                ?.map { it.absolutePath }
+                ?: emptyList()
+            if (dexPaths.isEmpty()) {
+                throw IllegalStateException("R8 completed without producing DEX files")
+            }
             telemetry("r8_run_success")
+            notifyProgress(listener, "R8 produced ${dexPaths.size} DEX file(s)")
+            succeeded = true
+            return CompilationResult.success(
+                BuildDiagnostics.success("R8 produced ${dexPaths.size} DEX file(s)"), dexPaths)
         } catch (t: Throwable) {
+            val diagnostics = BuildDiagnostics.fromThrowable(t, cancelled.get())
             telemetry("r8_run_failure")
             try {
                 val crashlytics = FirebaseCrashlytics.getInstance()
                 crashlytics.setCustomKey("compiler_phase", "R8.run")
                 crashlytics.setCustomKey("r8_threads", threads)
-                crashlytics.setCustomKey("r8_min_api", minApi)
-                crashlytics.setCustomKey("r8_inputs_count", inputs.size)
-                crashlytics.setCustomKey("r8_libs_count", libs.size)
+                crashlytics.setCustomKey("r8_min_api", request.minApi)
+                crashlytics.setCustomKey("r8_inputs_count", request.inputFiles.size)
+                crashlytics.setCustomKey("r8_libs_count", request.libraryFiles.size)
                 crashlytics.log("R8.run failed with ${t.javaClass.simpleName}: ${t.message}")
                 crashlytics.recordException(t)
             } catch (_: Throwable) {
             }
-            throw t
+            try {
+                outputDir.deleteRecursively()
+            } catch (_: Throwable) {
+            }
+            notifyProgress(listener, "R8 failed: ${diagnostics.category}")
+            return CompilationResult.failure(diagnostics, t)
         } finally {
-            executor.shutdown()
+            activeExecutor = null
+            if (succeeded) executor?.shutdown() else executor?.shutdownNow()
+        }
+    }
+
+    override fun cancel() {
+        cancelled.set(true)
+        activeExecutor?.shutdownNow()
+    }
+
+    private fun notifyProgress(listener: CompilerBackend.ProgressListener?, message: String) {
+        try {
+            listener?.onProgress(message)
+        } catch (_: Throwable) {
         }
     }
 }

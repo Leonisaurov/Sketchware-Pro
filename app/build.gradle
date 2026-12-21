@@ -109,9 +109,16 @@ configurations.configureEach { configuration ->
         configuration.exclude group: "net.sf.kxml", module: "kxml2"
     }
     // bundletool is compiled against guava-jre (where Predicate extends java.util.function.Predicate);
-    // without preferring jreRuntimeElements, guava-android wins and throws IncompatibleClassChangeError at runtime.
+    // bundletool and Firebase request different Guava variants; both publish shared capabilities.
     configuration.resolutionStrategy.force "com.google.guava:guava:33.6.0-jre"
     configuration.resolutionStrategy.capabilitiesResolution.withCapability("com.google.guava:guava") {
+        def jre = candidates.find { it.variantName?.startsWith("jre") }
+        if (jre != null) {
+            select(jre)
+        }
+    }
+    configuration.resolutionStrategy.capabilitiesResolution.withCapability(
+            "com.google.collections:google-collections") {
         def jre = candidates.find { it.variantName.startsWith("jre") }
         if (jre != null) {
             select(jre)

@@ -72,7 +72,7 @@ into Dalvik/native/other, native heap allocation, and available/total system mem
 `BuildDiagnostics` reports worker heap used/max and PSS on completion or failure. These values are
 snapshots, not peak memory; the application does not change R8's heap limit.
 
-## M2 implementation status
+## M2 baseline and M3 progress
 
 - **M2.0 Android build:** debug app and Android-test APK now build without any Google Services JSON;
   Google Services/Crashlytics plugins are applied only when a real project file or the private
@@ -87,9 +87,18 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `:r8_compiler` service, Messenger progress/result IPC, cancellation, failure categories, and DEX
   path return are implemented. The original in-process backend remains the default; the per-project
   switch is opt-in and off by default. Both paths use the same `R8Compiler` and request options.
-  Android compilation passed; service execution still awaits emulator/physical-device validation.
-- **M2.3 HotSpot:** not implemented. Existing Morphe/OpenJDK source and license findings remain
-  above; no GPLv3 manager/patcher code was copied, and no OpenJDK runtime is packaged.
+  Cancellation no longer falls back to D8; callbacks are request-scoped, IPC bundles are capped at
+  512 KiB, DEX/mapping are staged and transactionally published, and a stable output lock supports
+  interruption recovery while rejecting concurrent writes to the same paths. The backend reports
+  the worker PID and explicitly kills its process; emulator execution and post-build process metrics
+  remain pending.
+- **M3.2 HotSpot PoC:** an independent `tools/hotspot-diagnostic/` Android app now pins the Morphe
+  OpenJDK 25 x86_64/ARM64 artifacts, verifies hashes, packages R8 `9.4.26`, and contains an Activity
+  launcher for its native child. App and instrumentation sources compile locally; the full APK was
+  not assembled because the 20-GiB local filesystem was full. No HotSpot JVM has yet run inside
+  Android; CI must provide that evidence before this is called functional. The checksums match the
+  release `SHA256SUMS`: x86_64 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`;
+  ARM64 `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`.
 - **M2.4 retained memory:** live and post-compilation HotSpot HPROF captures were produced for the
   pinned R8 workload. MAT analysis of the live capture identifies retained call-graph/wave data;
   the post-GC HPROF has not yet been indexed. An evidence-based pre-sizing candidate is recorded in
@@ -98,7 +107,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   manual-only workflow now runs repeated 100k-class cases with 1/2/4/8 workers and fixed JDK/heap/
   GC/input/fail-fast settings. It has not been run on GitHub, and no R8 version is declared faster.
 - **M2.6 memory budget:** conservative, testable recommendations account for available/total RAM,
-  pressure, outside-heap estimate, runtime heap, process architecture, and worker count. Five unit
+  pressure, outside-heap estimate, runtime heap, process architecture, and worker count. Seven unit
   tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The recommendation
   is logged but not applied automatically.
 - **M2.7 / M3.0 Android CI repair:** runs `50900602904` and `50901160693` failed in “Set up Android
@@ -109,6 +118,13 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   output is captured and the step rejects failed JUnit markers, absent/empty `OK (N tests)` summaries,
   or missing completion codes even if ADB exits zero. These new changes still need a green remote
   run. The local host has no attached Android device or usable emulator.
+- **M3.3 backend integration:** no HotSpot backend is integrated into Sketchware; inline ART remains
+  the compatibility control and the isolated ART worker remains opt-in.
+- **M3.4 R8 internals:** no pre-sizing or call-graph experiments were run in this pass. The HPROF
+  dominator measurements above remain unindexed for post-GC overlap; no R8 source changes were made.
+- **M3.5 corpus / M3.6 cache:** real AndroidX/Firebase/reflection/multidex APK fixtures and a full
+  R8-result cache have not been implemented. The only new workload here is the diagnostic app's
+  generated 1k/400k fixture; it is not evidence for a real application corpus.
 
 ## Session commits and validation
 
@@ -120,19 +136,24 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   heap-dump tooling, and update this status/baseline.
 - `70c2f14fa96a42b0fa2c378a097758c26d2c5edf` — record M2 implementation evidence and validation.
 - `9a4ba060` — record the queued current-head workflow runs.
-- Local command
-  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -v -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest`
-  completed with `BUILD SUCCESSFUL` in 37 seconds without any `google-services.json`; the JUnit
-  report records 5 tests, 0 failures, 0 errors, and both debug APKs were assembled. A release assembly
-  without real Firebase config fails at configuration with the intended explicit requirement.
+- Fresh local command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 3 -m 3G -r 512M ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:compileDebugAndroidTestJavaWithJavac`
+  completed with `BUILD SUCCESSFUL`; JUnit XML records 11 tests, 0 failures, and 0 skipped.
+  `:app:assembleDebugAndroidTest` also completed successfully; this only compiles/packages the
+  instrumentation APK and is not an emulator run. Debug works without Google Services JSON; release
+  assembly without real Firebase config fails with the intended explicit requirement.
+- HotSpot source command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 3 -m 3G -r 512M ./gradlew -p tools/hotspot-diagnostic --no-daemon --max-workers=2 -x :app:prepareHotspotArtifacts :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac`
+  completed successfully. The `-x` deliberately skipped downloads/fixture generation, so this is
+  source compilation only, not a diagnostic APK or runtime execution.
 - The new `R8HeapDumpHarness.java` compiled against the pinned R8 JAR SHA-256 and
   `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
-  binary are absent. The instrumentation APK is compiled but not executed locally. The previous
-  Android failures listed above stopped before build/test execution, and the previous R8-lab success
-  does not validate Android behavior. This repair has not yet been pushed; record its remote run ID,
-  instrumented test count, and final conclusion after Actions completes. No PR is open.
+  binary are absent. The full HotSpot artifact build hit `No space left on device`; only the build
+  output created in this pass was removed, leaving prior artifacts untouched. No Android emulator or
+  physical-device result exists yet. The workflow changes have not been pushed; record the new run
+  ID, instrumentation counts, and each job's conclusion after Actions completes. No PR is open.
 
 ## Reproduction and measurements
 
@@ -297,8 +318,9 @@ The local `LICENSE.md` describes Sketchware Pro as source-available, not open-so
 BSD-style; Morphe manager and patcher are GPL-3.0; the `morphe-jvm` repository metadata says MIT,
 but its OpenJDK runtime derives from GPL-2.0 with the Classpath Exception and its patches need
 per-file review; `apkc`/`apkc-web` are MIT; `termux-nix` is GPL-3.0; `apkc-emulador` has no
-declared license. No third-party implementation code was copied. New source here is original, and
-the runtime is not being bundled.
+declared license. No third-party implementation code was copied. The separate diagnostic module
+prepares a pinned runtime only for its experimental APK; it is not integrated or redistributed by
+Sketchware Pro.
 
 ## Environment and blockers
 
@@ -307,15 +329,16 @@ the runtime is not being bundled.
   36.0.0/37.0.0 are installed. SDK `adb` exists but is not on the default shell `PATH`; direct
   `adb devices -l` reports no devices. `/dev/kvm` and the local emulator binary are absent. No NDK
   change was necessary for the Java service.
-- Foojay plugin and Gradle dependencies now resolve online. `:app:assembleDebug`,
-  `:app:assembleDebugAndroidTest`, and `:app:testDebugUnitTest` finished successfully using the
-  debug mock Google Services configuration. The release task is blocked at
-  `processReleaseGoogleServices` by missing private `app/google-services.json`.
-- Debug build and unit tests now pass locally without Firebase configuration; release assembly
-  remains gated on a real Firebase configuration. The instrumentation APK compiles but has not yet
-  run on an emulator or physical device. The repaired `.github/workflows/compiler-modernization.yml`
-  runs on API 35 and uploads APKs/reports independently of the emulator job; the exhaustive R8
-  workflow remains manual-only.
+- Foojay plugin and Gradle dependencies resolve online. Debug app/unit tests no longer need a
+  `google-services.json`; Google Services/Crashlytics are applied only for real configuration, and
+  release task graphs still require a real private file/secret. The 11-test unit suite passes with
+  0 failures/skips. `:app:assembleDebug` succeeds at a 4-GiB local build limit, and
+  `:app:assembleDebugAndroidTest` is built; its six worker regression tests compile but are not executed
+  here.
+- The standalone HotSpot app and instrumentation Java sources compile, but APK/asset assembly is
+  blocked locally by `No space left on device` (42 MiB available at the last check). The runtime
+  archive and 400k fixture are not present in the module build output. The revised Android workflow
+  is not yet pushed, so its emulator and HotSpot tests have no remote result.
 - No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
   dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
@@ -323,25 +346,21 @@ the runtime is not being bundled.
   bucket for `9.5.35`; the first CI run caught that the raw GCS packages for the older versions
   differ from the Maven JARs in the baseline. The corrected [run `50755887438`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50755887438)
   passed all three version jobs at 1k/10k/50k classes and a fixed 512 MiB HotSpot heap. It downloads
-  only test artifacts; it does not add a runtime/build-time server dependency to Sketchware. No
-  Android compile/device workflow, compiler worker/backend, or R8 source patch has been added in
-  this increment.
+  only test artifacts; it does not add a runtime/build-time server dependency to Sketchware.
 
 ## Next validation gates
 
-1. Publish the Android SDK/Firebase CI repair and record the new run ID. Require successful build,
-   unit tests, emulator startup, and actual JUnit instrumentation output before calling Android CI
-   green; if the runner lacks usable virtualization, keep that job failed and retain its APKs.
-2. Run the instrumentation suite on API 35 (CI) and on the Samsung ARM64 / Android 13 device using
-   `DEVICE_TESTING.md`; verify worker progress, cancellation, valid DEX, failure survival, and
-   real-project equivalence to the in-process R8 control.
-3. Build real small/medium Sketchware projects with AndroidX/Firebase, multiple JARs, multidex,
-   reflection/annotations and removable classes; preserve all input hashes and options.
-4. Index the post-GC HPROF with MAT and compare retained roots/dominators to the live dump. Only then
-   implement/benchmark the `ProgramMethodSet` pre-sizing experiment in the separate R8 source tree.
-5. Dispatch the 1/2/4/8-worker repeated matrix; add PSS/native sampling where available and do not
-   infer a version winner from the existing single-run rows.
-6. Build an independent HotSpot diagnostic app from a pinned, reproducible Morphe/Termux runtime;
-   verify its Android child process, R8 9.4.26 DEX output, heap and process metrics before considering
-   any integration. Keep R8 as default and the ART worker opt-in until device evidence supports a
-   change.
+1. Publish the current changes and record the new Actions run IDs. Require a green build, unit
+   tests, emulator startup, and non-empty successful instrumentation output; retain APKs even if
+   the emulator job fails.
+2. Verify the ART worker's progress, cancellation, output cleanup, PID termination, and real-project
+   equivalence on API 35, then repeat on Samsung ARM64 / Android 13 using `DEVICE_TESTING.md`.
+3. Build and install real AndroidX/Firebase/multidex/reflection/annotation fixtures with removable
+   classes; preserve hashes and prove expected behavior and shrinking.
+4. Complete both controlled R8 9.4.26 experiments on the same source commit; index the post-GC HPROF
+   and compare retained graph dominators before changing R8.
+5. Execute repeated worker/heap benchmarks with native/PSS/system pressure measurements; do not
+   infer a version win from exploratory runs.
+6. Run the HotSpot app-level smoke and 512-MiB/1-GiB tests on CI x86_64 and the Samsung ARM64 device.
+   Keep this backend experimental until those results and licensing review support integration; no
+   full-result R8 cache has been implemented.

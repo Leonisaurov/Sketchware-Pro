@@ -6,6 +6,7 @@ on:
       - feat/compiler-modernization
     paths:
       - '.github/workflows/compiler-modernization.yml'
+      - '.github/scripts/**'
       - 'app/**'
       - 'docs/compiler-modernization/**'
       - 'gradle/**'
@@ -14,6 +15,7 @@ on:
       - 'gradlew'
       - 'settings.gradle'
       - 'tools/r8-memory-lab/**'
+      - 'tools/hotspot-diagnostic/**'
   pull_request:
     branches:
       - main
@@ -30,7 +32,7 @@ jobs:
   build-and-unit-tests:
     name: Android build and unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -66,15 +68,15 @@ jobs:
         run: |
           mkdir -p build/compiler-modernization-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk \
-            build/compiler-modernization-artifacts/ 2>/dev/null || true
+            build/compiler-modernization-artifacts/sketchware-debug.apk 2>/dev/null || true
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            build/compiler-modernization-artifacts/ 2>/dev/null || true
+            build/compiler-modernization-artifacts/sketchware-debug-androidTest.apk 2>/dev/null || true
 
       - name: Upload APKs and unit-test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: compiler-modernization-apks-${{ github.sha }}
+          name: compiler-modernization-sketchware-apks-${{ github.sha }}
           path: |
             build/compiler-modernization-artifacts/*
             app/build/reports/tests/testDebugUnitTest/**
@@ -82,18 +84,70 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  hotspot-diagnostic-build:
+    name: Build HotSpot diagnostic APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install compile SDK and build tools
+        run: |
+          sdkmanager --install \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'platform-tools'
+
+      - name: Build experimental HotSpot diagnostic APKs
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            -p tools/hotspot-diagnostic \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+
+      - name: Stage diagnostic APKs
+        if: always()
+        run: |
+          mkdir -p build/hotspot-diagnostic-artifacts
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
+            build/hotspot-diagnostic-artifacts/hotspot-diagnostic-debug.apk 2>/dev/null || true
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            build/hotspot-diagnostic-artifacts/hotspot-diagnostic-debug-androidTest.apk 2>/dev/null || true
+
+      - name: Upload HotSpot diagnostic APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-modernization-hotspot-apks-${{ github.sha }}
+          path: build/hotspot-diagnostic-artifacts/*
+          if-no-files-found: warn
+          retention-days: 14
+
   android-instrumentation:
     name: R8 worker instrumentation (API 35)
     needs: build-and-unit-tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
       - name: Download diagnostic APKs
         uses: actions/download-artifact@v4
         with:
-          name: compiler-modernization-apks-${{ github.sha }}
+          name: compiler-modernization-sketchware-apks-${{ github.sha }}
           path: diagnostic-apks
 
       - name: Enable KVM when the runner exposes it
@@ -114,39 +168,22 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
           disable-animations: true
           script: |
             mkdir -p .ci-artifacts/emulator
             set +e
-            adb install -r diagnostic-apks/app-debug.apk
+            adb install -r diagnostic-apks/sketchware-debug.apk
             test_status=$?
             if [[ "$test_status" -eq 0 ]]; then
-              adb install -r diagnostic-apks/app-debug-androidTest.apk
+              adb install -r diagnostic-apks/sketchware-debug-androidTest.apk
               test_status=$?
             fi
             if [[ "$test_status" -eq 0 ]]; then
-              set +e
-              adb shell am instrument -w -r \
+              bash .github/scripts/run-android-instrumentation.sh \
                 pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner \
-                2>&1 | tee .ci-artifacts/emulator/instrumentation.txt
-              instrument_status=${PIPESTATUS[0]}
-              set -e
-              if [[ "$instrument_status" -ne 0 ]]; then
-                test_status="$instrument_status"
-              elif grep -Eq '^FAILURES!!!|^INSTRUMENTATION_FAILED|^INSTRUMENTATION_STATUS_CODE: -2$' \
-                .ci-artifacts/emulator/instrumentation.txt; then
-                echo 'JUnit reported an instrumentation failure.'
-                test_status=1
-              elif ! grep -Eq '^OK \([1-9][0-9]* tests?\)$' \
-                .ci-artifacts/emulator/instrumentation.txt; then
-                echo 'Instrumentation did not report a non-empty successful JUnit run.'
-                test_status=1
-              elif ! grep -Eq '^INSTRUMENTATION_CODE: -1$' \
-                .ci-artifacts/emulator/instrumentation.txt; then
-                echo 'Instrumentation did not report successful completion.'
-                test_status=1
-              fi
+                .ci-artifacts/emulator/sketchware-instrumentation.txt
+              test_status=$?
             fi
             adb logcat -d > .ci-artifacts/emulator/logcat.txt 2>&1 || true
             adb shell dumpsys meminfo pro.sketchware \
@@ -157,7 +194,70 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: compiler-modernization-emulator-${{ github.sha }}
+          name: compiler-modernization-sketchware-emulator-${{ github.sha }}
           path: .ci-artifacts/emulator/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  hotspot-diagnostic-instrumentation:
+    name: HotSpot diagnostic instrumentation (API 35)
+    needs: hotspot-diagnostic-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download HotSpot diagnostic APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: compiler-modernization-hotspot-apks-${{ github.sha }}
+          path: diagnostic-apks
+
+      - name: Enable KVM when the runner exposes it
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            echo 'KVM is available for the Android emulator.'
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          else
+            echo 'Runner has no /dev/kvm; emulator startup may fail. APKs were uploaded for physical-device testing.'
+          fi
+
+      - name: Run HotSpot app-level tests in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
+          disable-animations: true
+          script: |
+            mkdir -p .ci-artifacts/hotspot
+            set +e
+            adb install -r diagnostic-apks/hotspot-diagnostic-debug.apk
+            test_status=$?
+            if [[ "$test_status" -eq 0 ]]; then
+              adb install -r diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk
+              test_status=$?
+            fi
+            if [[ "$test_status" -eq 0 ]]; then
+              bash .github/scripts/run-android-instrumentation.sh \
+                pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner \
+                .ci-artifacts/hotspot/instrumentation.txt
+              test_status=$?
+            fi
+            adb logcat -d > .ci-artifacts/hotspot/logcat.txt 2>&1 || true
+            adb shell dumpsys meminfo pro.sketchware.hotspotdiagnostic \
+              > .ci-artifacts/hotspot/meminfo.txt 2>&1 || true
+            exit "$test_status"
+
+      - name: Upload HotSpot emulator logs and memory diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-modernization-hotspot-emulator-${{ github.sha }}
+          path: .ci-artifacts/hotspot/**
           if-no-files-found: warn
           retention-days: 14

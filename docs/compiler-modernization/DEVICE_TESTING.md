@@ -44,11 +44,37 @@ build on the Samsung device; record the project inputs, settings, result, and lo
 that additional comparison. Release builds still require a real private Firebase configuration;
 none is synthesized for debug tests.
 
+## HotSpot diagnostic PoC
+
+This separate experimental app packages a pinned OpenJDK runtime and R8 `9.4.26`; its app UI, not an
+ADB shell or Termux, starts the JVM child. Build x86_64 for CI or ARM64 for a Samsung device:
+
+```sh
+./gradlew -p tools/hotspot-diagnostic :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew -p tools/hotspot-diagnostic -PhotspotAbi=arm64-v8a :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+Install the ARM64 APKs and run the instrumented app-level R8 checks:
+
+```sh
+adb install -r tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk
+adb install -r tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -r pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The build needs network access and substantial free disk for the runtime, R8, fixture, and APK. After
+installation, the app's compiler inputs are bundled and the test runs offline. The 400k-class
+512-MiB/1-GiB comparison only runs when Android reports at least 2.5 GiB free; a skipped comparison
+is not evidence that the larger heap succeeds. See `tools/hotspot-diagnostic/README.md` for runtime
+provenance, hashes, licensing, and limitations. CI x86_64 results are not physical Samsung ARM64
+results.
+
 ## CI
 
-`.github/workflows/compiler-modernization.yml` runs unit tests and builds both debug APKs on pushes
-to `feat/compiler-modernization`. A separate API 35 emulator job installs the APKs and runs the
-instrumentation suite; failures fail the workflow, while the build job uploads the APKs and test
-reports independently. If a hosted runner has no usable virtualization, the emulator job is
-expected to fail rather than report a skipped pass, and the uploaded APKs can still be tested on a
-physical device using the steps above.
+`.github/workflows/compiler-modernization.yml` runs unit tests and builds Sketchware plus the HotSpot
+diagnostic app and instrumentation APKs on pushes to `feat/compiler-modernization`. A separate API
+35 x86_64 emulator jobs independently install and run the Sketchware and HotSpot instrumentation
+suites, so an experimental runtime-build failure does not hide an ART-worker result. Each build
+uploads its APKs independently, and failures fail the workflow rather than reporting a skipped pass.
+If a hosted runner has no usable virtualization, its emulator job fails and the uploaded APKs can
+still be tested on a physical device using the steps above.

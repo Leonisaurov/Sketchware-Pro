@@ -7,7 +7,19 @@ dependencyResolutionManagement {
         google()
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
-        maven { url = uri("https://jitpack.io") }
+        exclusiveContent {
+            forRepository {
+                maven { url = uri("https://jitpack.io") }
+            }
+            filter {
+                includeGroup("com.github.Iyxan23")
+                includeGroup("com.github.PranavPurwar")
+                includeGroup("com.github.Cosmic-Ide")
+                includeGroup("com.github.topjohnwu.libsu")
+                includeGroupByRegex("com\\.github\\.Cosmic-IDE(\\..*)?")
+                includeGroupByRegex("com\\.github\\.MuntashirAkon(\\..*)?")
+            }
+        }
         maven { url = uri("https://s01.oss.sonatype.org/content/repositories/snapshots") }
     }
 }

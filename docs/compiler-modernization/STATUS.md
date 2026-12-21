@@ -101,8 +101,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The recommendation
   is logged but not applied automatically.
 - **M2.7 Android CI:** Android build/unit-test/emulator and physical-device instructions are added.
-  Workflow YAML parses locally; no workflow run is recorded yet. The local host has no attached
-  Android device or usable emulator.
+  Both workflow YAML files parse locally. Current-head Android run `50900602904` and R8-lab run
+  `50900602733` were created by the push but remain queued with no job started; therefore they have
+  no build/test result yet. The local host has no attached Android device or usable emulator.
 
 ## Session commits and validation
 
@@ -120,9 +121,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
-  binary are absent. The instrumentation APK is compiled but not executed locally. CI has not yet
-  run. The remote feature ref was verified at `a2dcb69989fe208ed0f801644677803005237b82` before
-  these three fast-forward commits; no PR is open.
+  binary are absent. The instrumentation APK is compiled but not executed locally. As of the latest
+  check, run `50900602904` and run `50900602733` are both queued (no runner job has begun); the
+  previous successful CI run `50755887438` used older SHA `b9cc2833` and does not validate these
+  changes. The remote feature ref was verified at `a2dcb69989fe208ed0f801644677803005237b82` before
+  these four fast-forward commits; no PR is open.
 
 ## Reproduction and measurements
 
@@ -318,8 +321,9 @@ the runtime is not being bundled.
 
 ## Next validation gates
 
-1. Commit and push the validated changes to `origin/feat/compiler-modernization` without force-push;
-   record the resulting commits and GitHub workflow run IDs here.
+1. Monitor queued runs `50900602904` and `50900602733`; diagnose any actual job failure and update
+   this record with their conclusions. If hosted-runner virtualization is unavailable, retain the
+   uploaded debug APKs and test the instrumentation suite on a device.
 2. Run the instrumentation suite on API 35 (CI) and on the Samsung ARM64 / Android 13 device using
    `DEVICE_TESTING.md`; verify worker progress, cancellation, valid DEX, failure survival, and
    real-project equivalence to the in-process R8 control.

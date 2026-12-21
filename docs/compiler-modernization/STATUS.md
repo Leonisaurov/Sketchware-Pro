@@ -40,6 +40,9 @@ review.
   official repository. Work is on the independent branch `feat/compiler-modernization`.
 - Base commit: `5dd72b428c476d8407684a92be283d0e14034720` (2026-12-20). No main/default branch was
   changed. The feature branch contains the initial diagnostics and synthetic R8 lab.
+- Current checkpoint at session start: `a2dcb69` (`docs: record passing R8 memory CI`); work remains
+  on `feat/compiler-modernization`, with `origin` pointing to Leonisaurov's fork and `upstream` to
+  Sketchware-Pro. No upstream PR has been opened.
 - Current Gradle catalog pins `com.android.tools:r8:9.4.26`; the relevant issue report used R8
   `8.11.18`. The newest tagged release found is R8 `9.5.35` (source commit
   `f581d8714500a4ea958184bb76ed0841eb452e3e`); its official JAR SHA-256 is recorded in
@@ -50,9 +53,9 @@ review.
 
 - `ProjectBuilder.runR8()` gathers generated program classes, selected Full Mode libraries, rule
   files, and the ProGuard classpath, then calls `R8Compiler.compile()` in the build process.
-- `R8Compiler` builds `R8Command` with `OutputMode.DexIndexed` and invokes `R8.run()` on an
-  executor in the same Android process as the editor. It calls `System.gc()` before R8, sets
-  worker threads to normal priority, and has no separate compiler process or memory-budget manager.
+- `R8Compiler` builds `R8Command` with `OutputMode.DexIndexed` and invokes the app-pinned
+  `R8.run()` on an executor. It now implements `CompilerBackend`, and the default control path still
+  runs in the editor process.
 - `ProguardHandler.getR8Threads()` defaults to all available processors; a project-level
   `r8_threads` value can lower this, but no current adaptive policy uses available memory or
   pressure. A comment claiming “few low priority threads” was inaccurate and is corrected.
@@ -64,10 +67,42 @@ review.
 - The current base manifest already uses `android:largeHeap="true"`; no duplicate manifest change
   was made.
 
-The current change extends the existing stage telemetry in `ProjectBuilder.logShrinkerTelemetry()`
-with process PSS split into Dalvik/native/other, native heap allocated, and system total/available
-memory plus low-memory threshold/flag. It does not alter R8 semantics or heap limits. Android
-compilation of these additions remains unverified (see Environment).
+The existing stage telemetry in `ProjectBuilder.logShrinkerTelemetry()` records process PSS split
+into Dalvik/native/other, native heap allocation, and available/total system memory. The new
+`BuildDiagnostics` reports worker heap used/max and PSS on completion or failure. These values are
+snapshots, not peak memory; the application does not change R8's heap limit.
+
+## M2 implementation status
+
+- **M2.0 Android build:** the debug application and Android-test APK build locally with the
+  installed SDK. Release assembly reaches `processReleaseGoogleServices` but is blocked because the
+  checkout lacks the private `google-services.json`; no fake Firebase configuration was added.
+  NDK is not needed for the ART worker implementation.
+- **M2.1 corpus:** the prior synthetic lab is preserved. The new instrumentation fixture compiles
+  two JAR inputs (one program JAR and one library-stub JAR), includes an unused class, and checks a
+  kept class. Real Sketchware, AndroidX, Firebase, multidex, reflection, and annotation fixtures
+  remain unbuilt.
+- **M2.2 ART worker:** `CompilerBackend`, request/result/diagnostic contracts, a private
+  `:r8_compiler` service, Messenger progress/result IPC, cancellation, failure categories, and DEX
+  path return are implemented. The original in-process backend remains the default; the per-project
+  switch is opt-in and off by default. Both paths use the same `R8Compiler` and request options.
+  Android compilation passed; service execution still awaits emulator/physical-device validation.
+- **M2.3 HotSpot:** not implemented. Existing Morphe/OpenJDK source and license findings remain
+  above; no GPLv3 manager/patcher code was copied, and no OpenJDK runtime is packaged.
+- **M2.4 retained memory:** live and post-compilation HotSpot HPROF captures were produced for the
+  pinned R8 workload. MAT analysis of the live capture identifies retained call-graph/wave data;
+  the post-GC HPROF has not yet been indexed. An evidence-based pre-sizing candidate is recorded in
+  R8 source review below; no internal R8 change has been made.
+- **M2.5 benchmarks:** the existing single-run baselines remain exploratory. A separate
+  manual-only workflow now runs repeated 100k-class cases with 1/2/4/8 workers and fixed JDK/heap/
+  GC/input/fail-fast settings. It has not been run on GitHub, and no R8 version is declared faster.
+- **M2.6 memory budget:** conservative, testable recommendations account for available/total RAM,
+  pressure, outside-heap estimate, runtime heap, process architecture, and worker count. Five unit
+  tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The recommendation
+  is logged but not applied automatically.
+- **M2.7 Android CI:** Android build/unit-test/emulator and physical-device instructions are added.
+  Workflow YAML parses locally; no workflow run is recorded yet. The local host has no attached
+  Android device or usable emulator.
 
 ## Reproduction and measurements
 
@@ -98,9 +133,22 @@ the initial runner checked stderr only; the runner now checks both streams.
 JFR is optional (`JFR=1`) and its output is retained per run. The 1k/2k smoke verified per-run
 recordings. A 50k `9.5.35` profile sampled allocation pressure led by `Object[]` (31.4% by class),
 `IdentityHashMap.init` (21.0% by site), and R8 structural visitors; `Enqueuer.trace` was 0.96% of
-the sampled allocation pressure. This is workload/JDK-specific allocation sampling, not retained
-heap or a diagnosis of the ART `ConcurrentHashMap` OOM. No heap dump or retained-object analysis has
-yet been performed; see the exact run row in `baseline.csv`.
+the sampled allocation pressure. This is allocation sampling, not retained size.
+
+For `9.4.26`, JDK `21.0.12.1`, G1, `-Xmx512m`, four workers and the 100k fixture (input SHA-256
+`f5bd11073ad831d0774037fb29454011f7177517af0c67511d65c0cdc349ec98`), a live HPROF was captured
+15 seconds into R8. MAT's live dominator/leak-suspect report shows approximately 45.6 MB under a
+call-graph node set, 28.0 MB under a second graph collection, 20.3 MB under `DexItemFactory`, and
+17.4 MB retained by `PrimaryMethodProcessor` wave data; a backing `Object[]` accounts for 13.0 MB
+of that wave suspect. These objects were reachable during analysis, not after compilation. The
+dump pause is included in recorded wall time and RSS, so that row is not a performance benchmark.
+
+A separate post-compilation run of the same input with two workers completed and produced one DEX;
+after two requested GCs, `Runtime` reported 6,345,280 bytes used with a 536,870,912-byte max heap.
+Its 12,656,466-byte HPROF is retained as a local build artifact; MAT is unavailable to index this
+second dump. The wrapper's reported 142.23 seconds includes heap-dump generation and must not be
+compared to the normal CLI run. Exact conditions and hashes are in `baseline.csv` and the local
+`build/r8-memory-lab/` run metadata.
 
 ## R8 source review
 
@@ -134,8 +182,16 @@ yet been performed; see the exact run row in `baseline.csv`.
   in the obfuscated `shaking` package).
 - The R8 source `LICENSE` is BSD-3-Clause (the `LICENSE` file's 3-clause conditions); see the
   [official source at `9.5.35`](https://r8.googlesource.com/r8/+/f581d8714500a4ea958184bb76ed0841eb452e3e/LICENSE).
-- No R8 source was modified. Do not patch `Enqueuer`, IR, or DEX output until JFR/heap evidence and
-  a behavioral corpus identify a correct, measurable target.
+- `CallGraph.extractNodes()` currently constructs a default `ProgramMethodSet` and fills it after
+  testing each node. `ProgramMethodSet.create(int)` already supports capacity-aware identity sets;
+  a concrete candidate is to pre-count selected leaves and pre-size the wave set, reducing
+  `IdentityHashMap` resizes/temporary arrays. This should target allocation churn, not the retained
+  final wave array. A two-pass scan may cost CPU on deep graphs, so it remains unimplemented until
+  repeated benchmarks on both broad and deep call graphs show a net benefit. Lazy wave extraction
+  was rejected as a candidate because it could retain graph edges while methods are processed.
+- No R8 source was modified. Keep any future R8 experiment in the separate source checkout and
+  compare it to the same commit, JDK, heap, GC, inputs, workers, and OOM behavior before proposing
+  it upstream.
 
 ## Morphe and other project references
 
@@ -216,15 +272,20 @@ the runtime is not being bundled.
 
 ## Environment and blockers
 
-- Host: Linux x86-64, OpenJDK `21.0.12.1`, 8 GiB reported RAM; JDK 17/25 are not installed locally.
-- `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME` are unset; `adb` and `emulator` are
-  absent. No physical device is attached.
-- `./gradlew --offline :app:compileDebugJavaWithJavac --no-daemon` fails during settings
-  evaluation because `org.gradle.toolchains.foojay-resolver-convention:1.0.0` is not cached; it
-  does not reach Java compilation. Do not claim the Android telemetry change compiles.
-- Firecrawl CLI is unavailable; public source checks used GitHub's API. No network service was
-  added to the app's compiler/runtime path. Offline Gradle builds still require all declared plugin
-  and dependency artifacts to be pre-cached.
+- Host: Linux x86-64, OpenJDK `21.0.12.1`, about 8 GiB RAM. The local SDK is `/data/workspace/android-sdk`
+  (pass `ANDROID_HOME` and `ANDROID_SDK_ROOT` for each shell command); platform 37 and the build
+  tools required by AGP were installed. `adb` is available; no device is attached and no local
+  emulator/KVM run was performed. No NDK change was necessary for the Java service.
+- Foojay plugin and Gradle dependencies now resolve online. `:app:assembleDebug`,
+  `:app:assembleDebugAndroidTest`, and `:app:testDebugUnitTest` finished successfully using the
+  debug mock Google Services configuration. The release task is blocked at
+  `processReleaseGoogleServices` by missing private `app/google-services.json`.
+- The instrumented worker tests compile into the Android-test APK but have not run on an emulator
+  or physical device. `.github/workflows/compiler-modernization.yml` is intended to run them on API
+  35 and upload debug APKs if emulator startup fails; `.github/workflows/r8-memory-exhaustive.yml`
+  is manual-only. Both YAML files parse locally, but neither workflow has a GitHub run yet.
+- No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
+  dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
   checksums. It uses Google Maven artifacts for `8.11.18`/`9.4.26` and the official R8 storage
   bucket for `9.5.35`; the first CI run caught that the raw GCS packages for the older versions
@@ -236,12 +297,16 @@ the runtime is not being bundled.
 
 ## Next validation gates
 
-1. Re-run the Android compile on an offline host with the required plugin and SDK already cached.
-2. Use real small/medium/large Sketchware projects and capture stage PSS/heap/available RAM on ART;
-   include the 130-JAR case if it can be obtained.
-3. Use JFR/heap dumps on host R8 and allocation profiling on ART (where available) to identify the
-   retained tree-shaking structures before changing R8.
-4. Compare thread counts and GCs with repeated runs and identical inputs; do not set a global
-   `-Xmx` or worker count from this synthetic dataset.
-5. Only then design a worker/backend/cache change. Keep R8 as the default semantic backend and make
-   any compatibility D8 fallback explicit in result metadata and user-facing status.
+1. Commit and push the validated changes to `origin/feat/compiler-modernization` without force-push;
+   record the resulting commits and GitHub workflow run IDs here.
+2. Run the instrumentation suite on API 35 (CI) and on the Samsung ARM64 / Android 13 device using
+   `DEVICE_TESTING.md`; verify worker progress, cancellation, valid DEX, failure survival, and
+   real-project equivalence to the in-process R8 control.
+3. Build real small/medium Sketchware projects with AndroidX/Firebase, multiple JARs, multidex,
+   reflection/annotations and removable classes; preserve all input hashes and options.
+4. Index the post-GC HPROF with MAT and compare retained roots/dominators to the live dump. Only then
+   implement/benchmark the `ProgramMethodSet` pre-sizing experiment in the separate R8 source tree.
+5. Dispatch the 1/2/4/8-worker repeated matrix; add PSS/native sampling where available and do not
+   infer a version winner from the existing single-run rows.
+6. Prototype HotSpot only after an Android-app launch/runtime/license path is validated; keep R8 as
+   default and keep the ART worker opt-in until device evidence supports changing that default.

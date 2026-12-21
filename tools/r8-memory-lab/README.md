@@ -48,3 +48,25 @@ its size is recorded. Do not compare runs if their `input_sha256` values differ.
 
 The generated classes are minimal Java 8 class files, not a model of library-heavy apps. Add real
 JAR/APK workloads and ART execution before using this harness to support device-level conclusions.
+
+## Heap dumps
+
+`heap_dump.sh` runs the same pinned R8 artifact and takes a HotSpot heap dump either while R8 is
+running or after it returns and a full GC is requested. It records the R8/JDK/input hashes, heap,
+GC, worker count, min API, elapsed time, RSS, and GC log in a fresh output directory. Set
+`DUMP_DURING_RUN_MS=15000` to capture a live snapshot 15 seconds after compilation begins; leave
+it at `0` for the post-compilation snapshot. The live capture pauses R8 briefly while the heap is
+written, so it is for retention/dominator inspection, not a performance benchmark.
+
+```sh
+JAVA_HOME=/path/to/jdk-21 HEAP=512m GC=G1 R8_THREADS=4 \
+  DUMP_DURING_RUN_MS=15000 \
+  tools/r8-memory-lab/heap_dump.sh /path/to/r8-9.4.26.jar \
+  build/r8-9.4.26-live-100k \
+  build/r8-memory-lab/inputs/classes-100000.jar
+```
+
+The harness uses a method boundary between `R8.run()` and the post-GC dump so the `R8Command` local
+does not artificially retain the analysis graph. Heap dumps can be large; retain them as local or
+CI artifacts, not in source control. The synthetic binary-tree fixture still does not replace
+real Sketchware/AndroidX/Firebase projects.

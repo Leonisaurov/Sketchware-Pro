@@ -1,0 +1,94 @@
+name: R8 memory lab exhaustive worker sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      repetitions:
+        description: Repetitions per worker count, run sequentially on one runner
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+        default: '3'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  controlled-worker-sweep:
+    name: R8 9.4.26 workers 1, 2, 4 and 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up OpenJDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download and verify pinned R8
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/r8-9.4.26.jar"
+          curl --fail --location --retry 3 \
+            https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.4.26/r8-9.4.26.jar \
+            --output "$artifact"
+          printf '%s  %s\n' \
+            870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332 \
+            "$artifact" | sha256sum --check
+
+      - name: Run repeated, controlled 100k-class comparisons
+        env:
+          REPETITIONS: ${{ inputs.repetitions }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/r8-9.4.26.jar"
+          output="build/r8-memory-lab-exhaustive"
+          mkdir -p "$output"
+          for workers in 1 2 4 8; do
+            for repetition in $(seq 1 "$REPETITIONS"); do
+              run_output="$output/workers-${workers}-repeat-${repetition}"
+              SIZES=100000 HEAP=512m GC=G1 R8_THREADS="$workers" \
+                FAIL_FAST_OOM=1 JFR=0 \
+                tools/r8-memory-lab/run.sh "$artifact" "$run_output"
+            done
+          done
+          python3 - "$output" <<'PY'
+          import csv
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          expected_workers = {1, 2, 4, 8}
+          seen = []
+          hashes = set()
+          for result_file in sorted(root.glob("workers-*/results.csv")):
+              with result_file.open(newline="") as handle:
+                  rows = list(csv.DictReader(handle))
+              assert len(rows) == 1, (result_file, rows)
+              row = rows[0]
+              assert row["r8_version"], row
+              assert row["r8_sha256"] == "870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332", row
+              assert row["classes"] == "100000" and row["heap"] == "512m" and row["gc"] == "G1", row
+              assert row["outcome"] in {"SUCCESS", "JAVA_OOM", "JAVA_STACK_OVERFLOW", "PROCESS_KILLED", "OTHER_FAILURE"}, row
+              seen.append(int(row["threads"]))
+              hashes.add(row["input_sha256"])
+          repetitions = int(__import__("os").environ["REPETITIONS"])
+          assert len(seen) == len(expected_workers) * repetitions, seen
+          assert set(seen) == expected_workers, seen
+          assert len(hashes) == 1, hashes
+          print(f"Validated {len(seen)} classified runs across workers {sorted(expected_workers)}; outcomes are measurements, not a performance claim.")
+          PY
+
+      - name: Upload exhaustive run metadata and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-memory-exhaustive-${{ github.run_id }}
+          path: build/r8-memory-lab-exhaustive/**
+          if-no-files-found: warn
+          retention-days: 30

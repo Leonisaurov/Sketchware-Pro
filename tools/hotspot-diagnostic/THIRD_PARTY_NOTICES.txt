@@ -1,0 +1,29 @@
+HotSpot Diagnostic — external runtime and compiler notices
+
+OpenJDK runtime
+  Artifact: MorpheApp/morphe-jvm release jdk-25.0.5.1-3
+  Runtime source: https://github.com/MorpheApp/morphe-jvm/tree/eea3d096264aa21048329248e1ba45b771da3ec4
+  Runtime source archive: https://github.com/MorpheApp/morphe-jvm/releases/download/jdk-25.0.5.1-3/openjdk-source.tar.gz
+  Build recipe: https://github.com/MorpheApp/morphe-jvm/releases/download/jdk-25.0.5.1-3/openjdk-recipe.tar.xz
+  Base OpenJDK license: GNU General Public License, version 2, with the Classpath Exception.
+  License text: https://openjdk.org/legal/gplv2+ce.html
+  The diagnostic APK preserves the runtime archive's legal/ notices during extraction.
+  The Morphe manager and patcher are GPL-3.0 and are not included or copied by this project.
+
+R8 9.4.26
+  Artifact: com.android.tools:r8:9.4.26 (Google Maven)
+  Source: https://r8.googlesource.com/r8/+/bf6e13e25526b25c119a16066d5ea88c53347cfb/
+  License: BSD 3-Clause.
+  License text: https://r8.googlesource.com/r8/+/bf6e13e25526b25c119a16066d5ea88c53347cfb/LICENSE
+
+Apache Commons Compress 1.28.0
+  License: Apache License 2.0.
+  License text: https://www.apache.org/licenses/LICENSE-2.0
+
+XZ for Java 1.10
+  License: Public Domain / 0BSD.
+  Project: https://tukaani.org/xz/java.html
+
+The build pins and verifies the OpenJDK runtime and R8 JAR SHA-256 values in app/build.gradle.
+Review the referenced source, per-file notices, and corresponding upstream licenses before
+redistributing a diagnostic APK. This runtime is not approved for bundling in Sketchware Pro.

@@ -1,0 +1,177 @@
+import java.security.MessageDigest
+
+plugins {
+    id "com.android.application"
+}
+
+def hotspotAbi = providers.gradleProperty("hotspotAbi").getOrElse("x86_64")
+def runtimeArtifacts = [
+        "x86_64": [
+                archive: "openjdk-x86_64.tar.xz",
+                sha256: "909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303"
+        ],
+        "arm64-v8a": [
+                archive: "openjdk-aarch64.tar.xz",
+                sha256: "eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3"
+        ]
+]
+def runtimeArtifact = runtimeArtifacts[hotspotAbi]
+if (runtimeArtifact == null) {
+    throw new GradleException("Unsupported hotspotAbi '${hotspotAbi}'; use x86_64 or arm64-v8a")
+}
+
+def fixtureSource = rootProject.file("../r8-memory-lab/SyntheticJarGenerator.java")
+def fixtureClasses = layout.buildDirectory.dir("hotspot-fixture-generator/classes")
+def generatedAssets = layout.buildDirectory.dir("generated/hotspot-assets/assets")
+def diagnosticR8 = configurations.create("diagnosticR8")
+
+dependencies {
+    add("diagnosticR8", "com.android.tools:r8:9.4.26")
+    implementation "org.apache.commons:commons-compress:1.28.0"
+    implementation "org.tukaani:xz:1.10"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    androidTestImplementation "junit:junit:4.13.2"
+}
+
+def sha256 = { File source ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    source.withInputStream { input ->
+        byte[] buffer = new byte[64 * 1024]
+        int read
+        while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read)
+    }
+    digest.digest().collect { String.format("%02x", it & 0xff) }.join()
+}
+
+def downloadVerified = { String url, String expectedSha256, File destination ->
+    if (destination.isFile() && sha256.call(destination) == expectedSha256) return
+    File partial = new File(destination.parentFile, destination.name + ".part")
+    partial.withOutputStream { output ->
+        new URL(url).withInputStream { input -> output << input }
+    }
+    if (sha256.call(partial) != expectedSha256) {
+        partial.delete()
+        throw new GradleException("SHA-256 mismatch for ${url}")
+    }
+    if (destination.exists() && !destination.delete()) {
+        partial.delete()
+        throw new GradleException("Could not replace ${destination}")
+    }
+    if (!partial.renameTo(destination)) {
+        partial.delete()
+        throw new GradleException("Could not publish downloaded artifact ${destination}")
+    }
+}
+
+def copyVerified = { File source, String expectedSha256, File destination ->
+    if (sha256.call(source) != expectedSha256) {
+        throw new GradleException("SHA-256 mismatch for ${source}")
+    }
+    if (!destination.isFile() || sha256.call(destination) != expectedSha256) {
+        destination.parentFile.mkdirs()
+        destination.withOutputStream { output ->
+            source.withInputStream { input -> output << input }
+        }
+    }
+}
+
+tasks.register("compileHotspotFixtureGenerator", JavaCompile) {
+    source(fixtureSource)
+    classpath = files()
+    destinationDirectory.set(fixtureClasses)
+    options.release.set(17)
+}
+
+tasks.register("generateHotspotProgramFixture", JavaExec) {
+    dependsOn("compileHotspotFixtureGenerator")
+    classpath = files(fixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args("400000", generatedAssets.map { it.file("hotspot/fixtures/program-400000.jar").asFile }.get())
+    outputs.file(generatedAssets.map { it.file("hotspot/fixtures/program-400000.jar") })
+}
+
+tasks.register("generateHotspotSmokeFixture", JavaExec) {
+    dependsOn("compileHotspotFixtureGenerator")
+    classpath = files(fixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args("1000", generatedAssets.map { it.file("hotspot/fixtures/program-1000.jar").asFile }.get())
+    outputs.file(generatedAssets.map { it.file("hotspot/fixtures/program-1000.jar") })
+}
+
+tasks.register("generateHotspotLibraryFixture", JavaExec) {
+    dependsOn("compileHotspotFixtureGenerator")
+    classpath = files(fixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args("--library", generatedAssets.map { it.file("hotspot/fixtures/library.jar").asFile }.get())
+    outputs.file(generatedAssets.map { it.file("hotspot/fixtures/library.jar") })
+}
+
+tasks.register("prepareHotspotArtifacts") {
+    dependsOn("generateHotspotProgramFixture", "generateHotspotSmokeFixture",
+            "generateHotspotLibraryFixture")
+    outputs.dir(generatedAssets)
+    doLast {
+        def assetDirectory = generatedAssets.get().dir("hotspot").asFile
+        if (!assetDirectory.isDirectory() && !assetDirectory.mkdirs()) {
+            throw new GradleException("Could not create HotSpot asset directory: ${assetDirectory}")
+        }
+
+        def runtimeFile = new File(assetDirectory, "openjdk-runtime.tar.xz")
+        def runtimeUrl = "https://github.com/MorpheApp/morphe-jvm/releases/download/" +
+                "jdk-25.0.5.1-3/${runtimeArtifact.archive}"
+        downloadVerified.call(runtimeUrl, runtimeArtifact.sha256, runtimeFile)
+
+        def r8File = new File(assetDirectory, "r8-9.4.26.jar")
+        copyVerified.call(diagnosticR8.singleFile,
+                "870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332", r8File)
+        new File(assetDirectory, "THIRD_PARTY_NOTICES.txt").text =
+                rootProject.file("THIRD_PARTY_NOTICES.txt").getText("UTF-8")
+
+        new File(assetDirectory, "runtime-metadata.properties").text = """
+runtime_release=jdk-25.0.5.1-3
+runtime_source_commit=eea3d096264aa21048329248e1ba45b771da3ec4
+runtime_archive=${runtimeArtifact.archive}
+runtime_sha256=${runtimeArtifact.sha256}
+runtime_abi=${hotspotAbi}
+r8_version=9.4.26
+r8_sha256=870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332
+""".trim() + "\n"
+    }
+}
+
+android {
+    namespace = "pro.sketchware.hotspotdiagnostic"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "pro.sketchware.hotspotdiagnostic"
+        minSdk = 26
+        targetSdk = 28
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "HOTSPOT_ABI", "\"${hotspotAbi}\"")
+        ndk {
+            abiFilters.add(hotspotAbi)
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress += ["xz"]
+    }
+}
+
+android.sourceSets.main.assets.srcDir(generatedAssets.get().asFile)
+tasks.named("preBuild").configure {
+    dependsOn("prepareHotspotArtifacts")
+}

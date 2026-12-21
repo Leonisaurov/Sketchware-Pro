@@ -81,6 +81,7 @@ import mod.jbk.build.compiler.resource.ResourceCompiler;
 import mod.jbk.util.LogUtil;
 import mod.jbk.util.TestkeySignBridge;
 import mod.pranav.build.BuildDiagnostics;
+import mod.pranav.build.BuildMemoryBudgetManager;
 import mod.pranav.build.CompilationRequest;
 import mod.pranav.build.CompilationResult;
 import mod.pranav.build.CompilerBackend;
@@ -1193,6 +1194,10 @@ public class ProjectBuilder {
             }
         }
         logShrinkerTelemetry("r8_start");
+        try {
+            LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
+        } catch (Throwable ignored) {
+        }
         LogUtil.d(TAG, "Running R8: " + jars.size() + " program jars, " + config.size()
                 + " config files, threads=" + proguard.getR8Threads()
                 + ", shrink=" + proguard.isShrinkEnabled()

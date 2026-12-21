@@ -82,6 +82,10 @@ public final class CompilerWorker extends Service {
             cancelRequested = false;
         }
 
+        try {
+            android.util.Log.i("CompilerWorker", BuildMemoryBudgetManager.describe(this));
+        } catch (Throwable ignored) {
+        }
         sendProgress(message.replyTo, request.getRequestId(), "R8 worker started");
         workerExecutor.execute(() -> {
             CompilerBackend backend = new R8Compiler();

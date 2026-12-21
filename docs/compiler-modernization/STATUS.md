@@ -228,9 +228,11 @@ the runtime is not being bundled.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
   checksums. It uses Google Maven artifacts for `8.11.18`/`9.4.26` and the official R8 storage
   bucket for `9.5.35`; the first CI run caught that the raw GCS packages for the older versions
-  differ from the Maven JARs in the baseline. It downloads only test artifacts; it does not add a
-  runtime/build-time server dependency to Sketchware. No Android compile/device workflow, compiler
-  worker/backend, or R8 source patch has been added in this increment.
+  differ from the Maven JARs in the baseline. The corrected [run `50755887438`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50755887438)
+  passed all three version jobs at 1k/10k/50k classes and a fixed 512 MiB HotSpot heap. It downloads
+  only test artifacts; it does not add a runtime/build-time server dependency to Sketchware. No
+  Android compile/device workflow, compiler worker/backend, or R8 source patch has been added in
+  this increment.
 
 ## Next validation gates
 

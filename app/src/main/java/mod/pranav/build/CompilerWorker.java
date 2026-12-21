@@ -67,14 +67,14 @@ public final class CompilerWorker extends Service {
         if (request == null || message.replyTo == null) {
             sendResult(message.replyTo, requestId, CompilationResult.failure(
                     BuildDiagnostics.invalidRequest("Compilation request or reply channel is missing"),
-                    null));
+                    null), false);
             return;
         }
 
         synchronized (this) {
             if (activeRequestId != null) {
                 sendResult(message.replyTo, request.getRequestId(), CompilationResult.failure(
-                        BuildDiagnostics.busy("Compiler worker is already compiling"), null));
+                        BuildDiagnostics.busy("Compiler worker is already compiling"), null), false);
                 return;
             }
             activeRequestId = request.getRequestId();
@@ -103,7 +103,7 @@ public final class CompilerWorker extends Service {
 
             synchronized (CompilerWorker.this) {
                 if (request.getRequestId().equals(activeRequestId)) {
-                    sendResult(activeReply, activeRequestId, result);
+                    sendResult(activeReply, activeRequestId, result, true);
                     activeRequestId = null;
                     activeReply = null;
                     cancelRequested = false;
@@ -129,7 +129,9 @@ public final class CompilerWorker extends Service {
         Message message = Message.obtain(null, CompilerProtocol.MESSAGE_PROGRESS);
         Bundle data = new Bundle();
         data.putString(CompilerProtocol.KEY_REQUEST_ID, requestId);
-        data.putString(CompilerProtocol.KEY_MESSAGE, progress);
+        data.putString(CompilerProtocol.KEY_MESSAGE,
+                progress.length() > 4096 ? progress.substring(0, 4096) : progress);
+        data.putInt(CompilerProtocol.KEY_WORKER_PID, android.os.Process.myPid());
         message.setData(data);
         try {
             reply.send(message);
@@ -137,12 +139,20 @@ public final class CompilerWorker extends Service {
         }
     }
 
-    private static void sendResult(Messenger reply, String requestId, CompilationResult result) {
+    private static void sendResult(Messenger reply, String requestId, CompilationResult result,
+            boolean workerOwned) {
         if (reply == null) return;
-        Message message = Message.obtain(null, CompilerProtocol.MESSAGE_RESULT);
+        Bundle resultData = result.toBundle();
         Bundle data = new Bundle();
         data.putString(CompilerProtocol.KEY_REQUEST_ID, requestId);
-        data.putBundle(CompilerProtocol.KEY_RESULT, result.toBundle());
+        data.putBundle(CompilerProtocol.KEY_RESULT, resultData);
+        data.putBoolean(CompilerProtocol.KEY_WORKER_OWNED, workerOwned);
+        if (!CompilerProtocol.isWithinIpcLimit(data)) {
+            result = CompilationResult.failure(BuildDiagnostics.invalidRequest(
+                    "Compiler result exceeds the IPC message limit"), null);
+            data.putBundle(CompilerProtocol.KEY_RESULT, result.toBundle());
+        }
+        Message message = Message.obtain(null, CompilerProtocol.MESSAGE_RESULT);
         message.setData(data);
         try {
             reply.send(message);

@@ -19,7 +19,7 @@ class R8Compiler : CompilerBackend {
 
     override fun compile(request: CompilationRequest,
             listener: CompilerBackend.ProgressListener?): CompilationResult {
-        val outputDir = File(request.outputDirectory)
+        val staging = CompilationFileStaging(request)
         var executor: ExecutorService? = null
         var succeeded = false
         val threads = request.workerCount.coerceAtLeast(1)
@@ -43,12 +43,7 @@ class R8Compiler : CompilerBackend {
         }
 
         try {
-            if (outputDir.exists() && !outputDir.deleteRecursively()) {
-                throw java.io.IOException("Could not clear previous R8 output: $outputDir")
-            }
-            if (!outputDir.mkdirs() && !outputDir.isDirectory) {
-                throw java.io.IOException("Could not create R8 output directory: $outputDir")
-            }
+            staging.prepare()
             if (cancelled.get()) {
                 return CompilationResult.failure(BuildDiagnostics.fromThrowable(
                         InterruptedException("Compilation cancelled"), true), null)
@@ -57,10 +52,10 @@ class R8Compiler : CompilerBackend {
                 .addProgramFiles(request.inputFiles.map { Paths.get(it) })
                 .addProguardConfiguration(request.rules.toList(), Origin.unknown())
                 .addProguardConfigurationFiles(request.configFiles.map { Paths.get(it) })
-                .setProguardMapOutputPath(Paths.get(request.mappingOutput))
+                .setProguardMapOutputPath(staging.stagedMappingFile.toPath())
                 .setMinApiLevel(request.minApi)
                 .addLibraryFiles(request.libraryFiles.map { Paths.get(it) })
-                .setOutput(outputDir.toPath(), OutputMode.DexIndexed)
+                .setOutput(staging.stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
                 .setMode(CompilationMode.RELEASE)
                 .build()
 
@@ -76,17 +71,33 @@ class R8Compiler : CompilerBackend {
             activeExecutor = executor
             R8.run(command, executor)
             if (cancelled.get()) {
-                outputDir.deleteRecursively()
                 return CompilationResult.failure(
                     BuildDiagnostics.fromThrowable(InterruptedException("Compilation cancelled"), true),
                     null)
             }
-            val dexPaths = outputDir.listFiles { file -> file.isFile && file.name.endsWith(".dex") }
+            val stagedDexPaths = staging.stagedOutputDirectory.listFiles { file ->
+                    file.isFile && file.name.endsWith(".dex")
+                }
+                ?.sortedBy { it.name }
+                ?.map { it.absolutePath }
+                ?: emptyList()
+            if (stagedDexPaths.isEmpty()) {
+                throw IllegalStateException("R8 completed without producing DEX files")
+            }
+            staging.publish()
+            if (cancelled.get()) {
+                return CompilationResult.failure(
+                    BuildDiagnostics.fromThrowable(InterruptedException("Compilation cancelled"), true),
+                    null)
+            }
+            val dexPaths = staging.outputDirectory.listFiles { file ->
+                    file.isFile && file.name.endsWith(".dex")
+                }
                 ?.sortedBy { it.name }
                 ?.map { it.absolutePath }
                 ?: emptyList()
             if (dexPaths.isEmpty()) {
-                throw IllegalStateException("R8 completed without producing DEX files")
+                throw IllegalStateException("R8 output publication produced no DEX files")
             }
             telemetry("r8_run_success")
             notifyProgress(listener, "R8 produced ${dexPaths.size} DEX file(s)")
@@ -107,15 +118,16 @@ class R8Compiler : CompilerBackend {
                 crashlytics.recordException(t)
             } catch (_: Throwable) {
             }
-            try {
-                outputDir.deleteRecursively()
-            } catch (_: Throwable) {
-            }
             notifyProgress(listener, "R8 failed: ${diagnostics.category}")
             return CompilationResult.failure(diagnostics, t)
         } finally {
             activeExecutor = null
             if (succeeded) executor?.shutdown() else executor?.shutdownNow()
+            try {
+                if (succeeded) staging.cleanupStaging() else staging.cleanupFailedOutputs()
+            } catch (cleanupError: java.io.IOException) {
+                println("R8Compiler cleanup failed: ${cleanupError.message}")
+            }
         }
     }
 

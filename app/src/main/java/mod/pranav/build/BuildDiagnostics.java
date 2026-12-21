@@ -26,6 +26,7 @@ public final class BuildDiagnostics {
     private static final String KEY_HEAP_USED = "heap_used_bytes";
     private static final String KEY_HEAP_MAX = "heap_max_bytes";
     private static final String KEY_PSS = "process_pss_kb";
+    private static final String KEY_PROCESS_PID = "process_pid";
 
     private final String category;
     private final String phase;
@@ -34,9 +35,11 @@ public final class BuildDiagnostics {
     private final long heapUsedBytes;
     private final long heapMaxBytes;
     private final long processPssKb;
+    private final int processPid;
 
     private BuildDiagnostics(String category, String phase, String message,
-            String exceptionClass, long heapUsedBytes, long heapMaxBytes, long processPssKb) {
+            String exceptionClass, long heapUsedBytes, long heapMaxBytes, long processPssKb,
+            int processPid) {
         this.category = category;
         this.phase = phase;
         this.message = message;
@@ -44,6 +47,7 @@ public final class BuildDiagnostics {
         this.heapUsedBytes = heapUsedBytes;
         this.heapMaxBytes = heapMaxBytes;
         this.processPssKb = processPssKb;
+        this.processPid = processPid;
     }
 
     public static BuildDiagnostics success(String message) {
@@ -88,7 +92,7 @@ public final class BuildDiagnostics {
         } catch (Throwable ignored) {
         }
         return new BuildDiagnostics(category, phase, message, exceptionClass,
-                heapUsed, runtime.maxMemory(), processPssKb);
+                heapUsed, runtime.maxMemory(), processPssKb, android.os.Process.myPid());
     }
 
     private static String classify(Throwable error) {
@@ -133,6 +137,10 @@ public final class BuildDiagnostics {
         return processPssKb;
     }
 
+    public int getProcessPid() {
+        return processPid;
+    }
+
     public boolean isDeviceResourceFailure() {
         return OUT_OF_MEMORY.equals(category) || STACK_OVERFLOW.equals(category)
                 || WORKER_REJECTED.equals(category);
@@ -147,6 +155,7 @@ public final class BuildDiagnostics {
         bundle.putLong(KEY_HEAP_USED, heapUsedBytes);
         bundle.putLong(KEY_HEAP_MAX, heapMaxBytes);
         bundle.putLong(KEY_PSS, processPssKb);
+        bundle.putInt(KEY_PROCESS_PID, processPid);
         return bundle;
     }
 
@@ -159,6 +168,7 @@ public final class BuildDiagnostics {
                 bundle.getString(KEY_EXCEPTION, ""),
                 bundle.getLong(KEY_HEAP_USED, -1),
                 bundle.getLong(KEY_HEAP_MAX, -1),
-                bundle.getLong(KEY_PSS, -1));
+                bundle.getLong(KEY_PSS, -1),
+                bundle.getInt(KEY_PROCESS_PID, -1));
     }
 }

@@ -71,4 +71,31 @@ public class BuildMemoryBudgetPolicyTest {
                 budget.limitingFactor);
         assertEquals(512 * MIB, budget.recommendedHeapCeilingBytes);
     }
+
+    @Test
+    public void hotspotUsesItsConfiguredHeapInsteadOfTheArtHeapLimit() {
+        BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
+                BuildMemoryBudgetPolicy.Input.forHotSpot(12 * GIB, 8 * GIB, false,
+                        512 * MIB, 2 * GIB, 256 * MIB, true, 8));
+
+        assertEquals(BuildMemoryBudgetPolicy.CompilerRuntime.HOTSPOT, budget.compilerRuntime);
+        assertEquals(BuildMemoryBudgetPolicy.LimitingFactor.CONFIGURED_HOTSPOT_HEAP,
+                budget.limitingFactor);
+        assertEquals(0, budget.runtimeHeapLimitBytes);
+        assertEquals(2 * GIB, budget.configuredHotspotHeapBytes);
+        assertEquals(2 * GIB, budget.effectiveHeapLimitBytes);
+        assertEquals(2 * GIB, budget.recommendedHeapCeilingBytes);
+    }
+
+    @Test
+    public void hotspotWithoutConfiguredCapUsesPhysicalBudgetAndNotArtLimit() {
+        BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
+                BuildMemoryBudgetPolicy.Input.forHotSpot(12 * GIB, 8 * GIB, false,
+                        512 * MIB, 0, 256 * MIB, true, 8));
+
+        assertEquals(BuildMemoryBudgetPolicy.LimitingFactor.PHYSICAL_MEMORY,
+                budget.limitingFactor);
+        assertTrue(budget.recommendedHeapCeilingBytes > 512 * MIB);
+        assertEquals(Long.MAX_VALUE, budget.effectiveHeapLimitBytes);
+    }
 }

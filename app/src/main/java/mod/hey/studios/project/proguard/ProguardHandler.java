@@ -18,6 +18,7 @@ import mod.jbk.build.BuildProgressReceiver;
 import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.CompilerFailureException;
 import mod.jbk.util.LogUtil;
+import mod.pranav.build.BuildCancellationPolicy;
 import pro.sketchware.R;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.utility.FileUtil;
@@ -458,9 +459,11 @@ public class ProguardHandler {
             builder.logShrinkerTelemetry("shrinker_success");
         } catch (Throwable t) {
             builder.logShrinkerTelemetry("shrinker_failure");
-            if (t instanceof CompilerFailureException failure
-                    && BuildDiagnostics.CANCELLED.equals(failure.getDiagnostics().getCategory())) {
-                return;
+            if (BuildCancellationPolicy.isCancellationFailure(t)) {
+                if (t instanceof IOException io) throw io;
+                if (t instanceof RuntimeException runtime) throw runtime;
+                if (t instanceof Error error) throw error;
+                throw new IOException("R8 compilation was cancelled", t);
             }
             /* Bad rules are a user error and must still fail loudly; only device/resource
              * failures are skipped so the build can finish with plain D8 dexing. */

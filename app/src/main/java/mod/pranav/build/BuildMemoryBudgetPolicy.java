@@ -16,19 +16,27 @@ public final class BuildMemoryBudgetPolicy {
         HIGH
     }
 
+    public enum CompilerRuntime {
+        ART,
+        HOTSPOT
+    }
+
     public enum LimitingFactor {
         PHYSICAL_MEMORY,
         RUNTIME_HEAP,
+        CONFIGURED_HOTSPOT_HEAP,
         ADDRESS_SPACE,
         BOTH
     }
 
     public static final class Input {
+        public final CompilerRuntime compilerRuntime;
         public final long totalMemoryBytes;
         public final long availableMemoryBytes;
         public final boolean lowMemory;
         public final long lowMemoryThresholdBytes;
         public final long runtimeHeapLimitBytes;
+        public final long configuredHotspotHeapBytes;
         public final long outsideHeapEstimateBytes;
         public final boolean is64Bit;
         public final int availableProcessors;
@@ -36,18 +44,38 @@ public final class BuildMemoryBudgetPolicy {
         public Input(long totalMemoryBytes, long availableMemoryBytes, boolean lowMemory,
                 long lowMemoryThresholdBytes, long runtimeHeapLimitBytes,
                 long outsideHeapEstimateBytes, boolean is64Bit, int availableProcessors) {
+            this(CompilerRuntime.ART, totalMemoryBytes, availableMemoryBytes, lowMemory,
+                    lowMemoryThresholdBytes, runtimeHeapLimitBytes, 0,
+                    outsideHeapEstimateBytes, is64Bit, availableProcessors);
+        }
+
+        private Input(CompilerRuntime compilerRuntime, long totalMemoryBytes,
+                long availableMemoryBytes, boolean lowMemory, long lowMemoryThresholdBytes,
+                long runtimeHeapLimitBytes, long configuredHotspotHeapBytes,
+                long outsideHeapEstimateBytes, boolean is64Bit, int availableProcessors) {
+            this.compilerRuntime = compilerRuntime;
             this.totalMemoryBytes = Math.max(0, totalMemoryBytes);
             this.availableMemoryBytes = Math.max(0, availableMemoryBytes);
             this.lowMemory = lowMemory;
             this.lowMemoryThresholdBytes = Math.max(0, lowMemoryThresholdBytes);
             this.runtimeHeapLimitBytes = Math.max(0, runtimeHeapLimitBytes);
+            this.configuredHotspotHeapBytes = Math.max(0, configuredHotspotHeapBytes);
             this.outsideHeapEstimateBytes = Math.max(0, outsideHeapEstimateBytes);
             this.is64Bit = is64Bit;
             this.availableProcessors = Math.max(1, availableProcessors);
         }
+
+        public static Input forHotSpot(long totalMemoryBytes, long availableMemoryBytes,
+                boolean lowMemory, long lowMemoryThresholdBytes, long configuredHeapBytes,
+                long outsideHeapEstimateBytes, boolean is64Bit, int availableProcessors) {
+            return new Input(CompilerRuntime.HOTSPOT, totalMemoryBytes, availableMemoryBytes,
+                    lowMemory, lowMemoryThresholdBytes, 0, configuredHeapBytes,
+                    outsideHeapEstimateBytes, is64Bit, availableProcessors);
+        }
     }
 
     public static final class Budget {
+        public final CompilerRuntime compilerRuntime;
         public final Pressure pressure;
         public final LimitingFactor limitingFactor;
         public final long totalMemoryBytes;
@@ -56,7 +84,9 @@ public final class BuildMemoryBudgetPolicy {
         public final long outsideHeapEstimateBytes;
         public final long physicalHeapBudgetBytes;
         public final long runtimeHeapLimitBytes;
+        public final long configuredHotspotHeapBytes;
         public final long addressSpaceLimitBytes;
+        public final long effectiveHeapLimitBytes;
         public final long recommendedHeapCeilingBytes;
         public final int recommendedWorkers;
         public final boolean mayStartCompilation;
@@ -64,8 +94,10 @@ public final class BuildMemoryBudgetPolicy {
         private Budget(Pressure pressure, LimitingFactor limitingFactor, Input input,
                 long systemReserveBytes, long outsideHeapEstimateBytes,
                 long physicalHeapBudgetBytes, long addressSpaceLimitBytes,
+                long effectiveHeapLimitBytes,
                 long recommendedHeapCeilingBytes, int recommendedWorkers,
                 boolean mayStartCompilation) {
+            this.compilerRuntime = input.compilerRuntime;
             this.pressure = pressure;
             this.limitingFactor = limitingFactor;
             this.totalMemoryBytes = input.totalMemoryBytes;
@@ -74,7 +106,9 @@ public final class BuildMemoryBudgetPolicy {
             this.outsideHeapEstimateBytes = outsideHeapEstimateBytes;
             this.physicalHeapBudgetBytes = physicalHeapBudgetBytes;
             this.runtimeHeapLimitBytes = input.runtimeHeapLimitBytes;
+            this.configuredHotspotHeapBytes = input.configuredHotspotHeapBytes;
             this.addressSpaceLimitBytes = addressSpaceLimitBytes;
+            this.effectiveHeapLimitBytes = effectiveHeapLimitBytes;
             this.recommendedHeapCeilingBytes = recommendedHeapCeilingBytes;
             this.recommendedWorkers = recommendedWorkers;
             this.mayStartCompilation = mayStartCompilation;
@@ -107,16 +141,22 @@ public final class BuildMemoryBudgetPolicy {
         long physicalHeapBudget = Math.max(0,
                 availableAfterReserve - Math.min(availableAfterReserve, outsideHeapEstimate));
         long addressSpaceLimit = input.is64Bit ? Long.MAX_VALUE : MAX_32_BIT_HEAP;
-        long runtimeAndAddressLimit = Math.min(input.runtimeHeapLimitBytes, addressSpaceLimit);
-        long recommendedHeap = Math.min(physicalHeapBudget, runtimeAndAddressLimit);
+        long configuredHeapLimit = input.compilerRuntime == CompilerRuntime.ART
+                ? input.runtimeHeapLimitBytes
+                : input.configuredHotspotHeapBytes > 0
+                ? input.configuredHotspotHeapBytes : Long.MAX_VALUE;
+        long effectiveHeapLimit = Math.min(configuredHeapLimit, addressSpaceLimit);
+        long recommendedHeap = Math.min(physicalHeapBudget, effectiveHeapLimit);
 
         LimitingFactor limitingFactor;
-        if (physicalHeapBudget == runtimeAndAddressLimit) {
+        if (physicalHeapBudget == effectiveHeapLimit) {
             limitingFactor = LimitingFactor.BOTH;
-        } else if (physicalHeapBudget < runtimeAndAddressLimit) {
+        } else if (physicalHeapBudget < effectiveHeapLimit) {
             limitingFactor = LimitingFactor.PHYSICAL_MEMORY;
-        } else if (!input.is64Bit && addressSpaceLimit <= input.runtimeHeapLimitBytes) {
+        } else if (!input.is64Bit && addressSpaceLimit <= configuredHeapLimit) {
             limitingFactor = LimitingFactor.ADDRESS_SPACE;
+        } else if (input.compilerRuntime == CompilerRuntime.HOTSPOT) {
+            limitingFactor = LimitingFactor.CONFIGURED_HOTSPOT_HEAP;
         } else {
             limitingFactor = LimitingFactor.RUNTIME_HEAP;
         }
@@ -132,7 +172,7 @@ public final class BuildMemoryBudgetPolicy {
         boolean mayStartCompilation = pressure != Pressure.HIGH
                 && recommendedHeap >= MIN_RUNNABLE_HEAP;
         return new Budget(pressure, limitingFactor, input, systemReserve, outsideHeapEstimate,
-                physicalHeapBudget, addressSpaceLimit, recommendedHeap, recommendedWorkers,
-                mayStartCompilation);
+                physicalHeapBudget, addressSpaceLimit, effectiveHeapLimit, recommendedHeap,
+                recommendedWorkers, mayStartCompilation);
     }
 }

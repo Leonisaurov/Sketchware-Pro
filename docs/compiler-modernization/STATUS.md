@@ -226,9 +226,11 @@ the runtime is not being bundled.
   added to the app's compiler/runtime path. Offline Gradle builds still require all declared plugin
   and dependency artifacts to be pre-cached.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
-  checksums. It downloads only test artifacts; it does not add a runtime/build-time server
-  dependency to Sketchware. No Android compile/device workflow, compiler worker/backend, or R8
-  source patch has been added in this increment.
+  checksums. It uses Google Maven artifacts for `8.11.18`/`9.4.26` and the official R8 storage
+  bucket for `9.5.35`; the first CI run caught that the raw GCS packages for the older versions
+  differ from the Maven JARs in the baseline. It downloads only test artifacts; it does not add a
+  runtime/build-time server dependency to Sketchware. No Android compile/device workflow, compiler
+  worker/backend, or R8 source patch has been added in this increment.
 
 ## Next validation gates
 

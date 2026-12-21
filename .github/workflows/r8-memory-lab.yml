@@ -25,10 +25,13 @@ jobs:
       matrix:
         include:
           - version: 8.11.18
+            url: https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.11.18/r8-8.11.18.jar
             sha256: fbe6f7d59d46d6296919f6cc4793536439921d357c9a6bbf45ea4acc3c8736a7
           - version: 9.4.26
+            url: https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.4.26/r8-9.4.26.jar
             sha256: 870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332
           - version: 9.5.35
+            url: https://storage.googleapis.com/r8-releases/raw/9.5.35/r8.jar
             sha256: 2736a9475b3b9fb880580c2b81dc9daa837c871d3c01dff395249014adce666a
 
     steps:
@@ -44,13 +47,12 @@ jobs:
       - name: Download and verify official R8 artifact
         env:
           R8_VERSION: ${{ matrix.version }}
+          R8_URL: ${{ matrix.url }}
           R8_SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/r8-${R8_VERSION}.jar"
-          curl --fail --location --retry 3 \
-            "https://storage.googleapis.com/r8-releases/raw/${R8_VERSION}/r8.jar" \
-            --output "$artifact"
+          curl --fail --location --retry 3 "$R8_URL" --output "$artifact"
           printf '%s  %s\n' "$R8_SHA256" "$artifact" | sha256sum --check
 
       - name: Run deterministic heap-limited workload

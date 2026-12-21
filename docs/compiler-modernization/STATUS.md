@@ -104,6 +104,26 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   Workflow YAML parses locally; no workflow run is recorded yet. The local host has no attached
   Android device or usable emulator.
 
+## Session commits and validation
+
+- `c5aacf82b78c824752d41118c1c27899bf89a7ac` — add the opt-in isolated R8 worker and instrumentation
+  smoke tests.
+- `6a2ba1263cb5e1bd9ad23b3a37f45b7ae8617a70` — add the conservative memory-budget policy and five
+  unit tests.
+- `fa97e5c44e183ad3ca30281e78333ad0655e040e` — add Android CI, the manual exhaustive worker sweep,
+  heap-dump tooling, and update this status/baseline.
+- Local command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -v -c 4 -m 5G -r 1G ./gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`
+  completed with `BUILD SUCCESSFUL` in 19 seconds. The JUnit report records 5 tests, 0 failures,
+  0 errors; both debug APKs were assembled.
+- The new `R8HeapDumpHarness.java` compiled against the pinned R8 JAR SHA-256 and
+  `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
+  are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
+- Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
+  binary are absent. The instrumentation APK is compiled but not executed locally. CI has not yet
+  run. The remote feature ref was verified at `a2dcb69989fe208ed0f801644677803005237b82` before
+  these three fast-forward commits; no PR is open.
+
 ## Reproduction and measurements
 
 `tools/r8-memory-lab/` is offline and takes locally supplied R8 JARs. It generates deterministic
@@ -273,9 +293,10 @@ the runtime is not being bundled.
 ## Environment and blockers
 
 - Host: Linux x86-64, OpenJDK `21.0.12.1`, about 8 GiB RAM. The local SDK is `/data/workspace/android-sdk`
-  (pass `ANDROID_HOME` and `ANDROID_SDK_ROOT` for each shell command); platform 37 and the build
-  tools required by AGP were installed. `adb` is available; no device is attached and no local
-  emulator/KVM run was performed. No NDK change was necessary for the Java service.
+  (pass `ANDROID_HOME` and `ANDROID_SDK_ROOT` for each shell command); platform 37 and build tools
+  36.0.0/37.0.0 are installed. SDK `adb` exists but is not on the default shell `PATH`; direct
+  `adb devices -l` reports no devices. `/dev/kvm` and the local emulator binary are absent. No NDK
+  change was necessary for the Java service.
 - Foojay plugin and Gradle dependencies now resolve online. `:app:assembleDebug`,
   `:app:assembleDebugAndroidTest`, and `:app:testDebugUnitTest` finished successfully using the
   debug mock Google Services configuration. The release task is blocked at

@@ -74,10 +74,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 
 ## M2 implementation status
 
-- **M2.0 Android build:** the debug application and Android-test APK build locally with the
-  installed SDK. Release assembly reaches `processReleaseGoogleServices` but is blocked because the
-  checkout lacks the private `google-services.json`; no fake Firebase configuration was added.
-  NDK is not needed for the ART worker implementation.
+- **M2.0 Android build:** debug app and Android-test APK now build without any Google Services JSON;
+  Google Services/Crashlytics plugins are applied only when a real project file or the private
+  `GOOGLE_SERVICES_JSON` secret is present. Release task graphs explicitly require real config, and
+  generated secret files are removed at the end of the Gradle invocation. No fake Firebase data is
+  used. NDK is not needed for the ART worker implementation.
 - **M2.1 corpus:** the prior synthetic lab is preserved. The new instrumentation fixture compiles
   two JAR inputs (one program JAR and one library-stub JAR), includes an unused class, and checks a
   kept class. Real Sketchware, AndroidX, Firebase, multidex, reflection, and annotation fixtures
@@ -100,11 +101,14 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   pressure, outside-heap estimate, runtime heap, process architecture, and worker count. Five unit
   tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The recommendation
   is logged but not applied automatically.
-- **M2.7 Android CI:** Android build/unit-test/emulator and physical-device instructions are added.
-  Both workflow YAML files parse locally. Current-head Android run `50900602904` and R8-lab run
-  `50900602733` were created by the first push and remain queued with no job started. Android run
-  `50901071806` for the status update is pending. None has a build/test result yet. The local host
-  has no attached Android device or usable emulator.
+- **M2.7 / M3.0 Android CI repair:** runs `50900602904` and `50901160693` failed in “Set up Android
+  SDK”; their logs identify the obsolete `sdkmanager tools` package requested by
+  `android-actions/setup-android@v3`. Run `50901071806` was cancelled. R8 lab run `50900602733`
+  completed successfully. The workflow now uses `setup-android@v4` and installs the exact project
+  packages `platforms;android-37.0` and `build-tools;37.0.0` (plus `platform-tools`). Instrumentation
+  output is captured and the step rejects failed JUnit markers, absent/empty `OK (N tests)` summaries,
+  or missing completion codes even if ADB exits zero. These new changes still need a green remote
+  run. The local host has no attached Android device or usable emulator.
 
 ## Session commits and validation
 
@@ -117,18 +121,18 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `70c2f14fa96a42b0fa2c378a097758c26d2c5edf` — record M2 implementation evidence and validation.
 - `9a4ba060` — record the queued current-head workflow runs.
 - Local command
-  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -v -c 4 -m 5G -r 1G ./gradlew --no-daemon --max-workers=3 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`
-  completed with `BUILD SUCCESSFUL` in 19 seconds. The JUnit report records 5 tests, 0 failures,
-  0 errors; both debug APKs were assembled.
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -v -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest`
+  completed with `BUILD SUCCESSFUL` in 37 seconds without any `google-services.json`; the JUnit
+  report records 5 tests, 0 failures, 0 errors, and both debug APKs were assembled. A release assembly
+  without real Firebase config fails at configuration with the intended explicit requirement.
 - The new `R8HeapDumpHarness.java` compiled against the pinned R8 JAR SHA-256 and
   `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
-  binary are absent. The instrumentation APK is compiled but not executed locally. As of the latest
-  check, runs `50900602904` and `50900602733` are queued while `50901071806` is pending; no runner
-  job has begun. The previous successful CI run `50755887438` used older SHA `b9cc2833` and does not
-  validate these changes. The remote feature ref was verified at
-  `a2dcb69989fe208ed0f801644677803005237b82` before these five fast-forward commits; no PR is open.
+  binary are absent. The instrumentation APK is compiled but not executed locally. The previous
+  Android failures listed above stopped before build/test execution, and the previous R8-lab success
+  does not validate Android behavior. This repair has not yet been pushed; record its remote run ID,
+  instrumented test count, and final conclusion after Actions completes. No PR is open.
 
 ## Reproduction and measurements
 
@@ -307,10 +311,11 @@ the runtime is not being bundled.
   `:app:assembleDebugAndroidTest`, and `:app:testDebugUnitTest` finished successfully using the
   debug mock Google Services configuration. The release task is blocked at
   `processReleaseGoogleServices` by missing private `app/google-services.json`.
-- The instrumented worker tests compile into the Android-test APK but have not run on an emulator
-  or physical device. `.github/workflows/compiler-modernization.yml` is intended to run them on API
-  35 and upload debug APKs if emulator startup fails; `.github/workflows/r8-memory-exhaustive.yml`
-  is manual-only. Both YAML files parse locally, but neither workflow has a GitHub run yet.
+- Debug build and unit tests now pass locally without Firebase configuration; release assembly
+  remains gated on a real Firebase configuration. The instrumentation APK compiles but has not yet
+  run on an emulator or physical device. The repaired `.github/workflows/compiler-modernization.yml`
+  runs on API 35 and uploads APKs/reports independently of the emulator job; the exhaustive R8
+  workflow remains manual-only.
 - No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
   dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
@@ -324,10 +329,9 @@ the runtime is not being bundled.
 
 ## Next validation gates
 
-1. Monitor runs `50900602904`, `50900602733`, and `50901071806`; diagnose any actual job failure and
-   update this record with their conclusions. The status-only push may enqueue another Android run.
-   If hosted-runner virtualization is unavailable, retain the uploaded debug APKs and test the
-   instrumentation suite on a device.
+1. Publish the Android SDK/Firebase CI repair and record the new run ID. Require successful build,
+   unit tests, emulator startup, and actual JUnit instrumentation output before calling Android CI
+   green; if the runner lacks usable virtualization, keep that job failed and retain its APKs.
 2. Run the instrumentation suite on API 35 (CI) and on the Samsung ARM64 / Android 13 device using
    `DEVICE_TESTING.md`; verify worker progress, cancellation, valid DEX, failure survival, and
    real-project equivalence to the in-process R8 control.
@@ -337,5 +341,7 @@ the runtime is not being bundled.
    implement/benchmark the `ProgramMethodSet` pre-sizing experiment in the separate R8 source tree.
 5. Dispatch the 1/2/4/8-worker repeated matrix; add PSS/native sampling where available and do not
    infer a version winner from the existing single-run rows.
-6. Prototype HotSpot only after an Android-app launch/runtime/license path is validated; keep R8 as
-   default and keep the ART worker opt-in until device evidence supports changing that default.
+6. Build an independent HotSpot diagnostic app from a pinned, reproducible Morphe/Termux runtime;
+   verify its Android child process, R8 9.4.26 DEX output, heap and process metrics before considering
+   any integration. Keep R8 as default and the ART worker opt-in until device evidence supports a
+   change.

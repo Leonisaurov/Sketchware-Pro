@@ -1,10 +1,26 @@
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 
-def secrets = System.getenv("GOOGLE_SERVICES_JSON")
-
 apply plugin: "com.android.application"
-apply plugin: "com.google.gms.google-services"
-apply plugin: "com.google.firebase.crashlytics"
+
+def googleServicesJson = System.getenv("GOOGLE_SERVICES_JSON")
+def googleServicesFiles = [file("google-services.json")]
+googleServicesFiles.addAll(fileTree("src").matching {
+    include "**/google-services.json"
+}.files)
+def hasRealGoogleServicesFile = googleServicesFiles.any { googleServicesFile ->
+    if (!googleServicesFile.isFile()) return false
+    String contents = googleServicesFile.getText("UTF-8")
+    return !(contents =~ /"project_id"\s*:\s*"mock-project"/).find()
+            && !(contents =~ /"mobilesdk_app_id"\s*:\s*"1:123456789000:android:mockappid123456"/).find()
+}
+def hasGoogleServicesConfiguration = (googleServicesJson != null
+        && !googleServicesJson.trim().isEmpty())
+        || hasRealGoogleServicesFile
+
+if (hasGoogleServicesConfiguration) {
+    apply plugin: "com.google.gms.google-services"
+    apply plugin: "com.google.firebase.crashlytics"
+}
 
 android {
     compileSdk = 37
@@ -75,6 +91,15 @@ android {
         exclude group: "org.jetbrains.kotlin", module: "kotlin-scripting-common"
         exclude group: "org.jetbrains.kotlin", module: "kotlin-scripting-jvm"
         exclude group: "org.jetbrains.kotlin", module: "kotlin-script-runtime"
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    boolean buildsReleaseVariant = taskGraph.allTasks.any { task ->
+        task.project == project && task.name.toLowerCase(Locale.ROOT).contains("release")
+    }
+    if (buildsReleaseVariant && !hasGoogleServicesConfiguration) {
+        throw new GradleException("Release builds require a real google-services.json or GOOGLE_SERVICES_JSON configuration")
     }
 }
 

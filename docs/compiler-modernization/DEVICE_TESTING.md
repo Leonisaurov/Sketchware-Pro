@@ -9,7 +9,7 @@ project's Code Shrinking settings; leave the in-process backend selected for nor
 1. Enable Developer options and USB debugging on the Samsung device, connect it to the build host,
    and accept the debugging prompt.
 2. From the repository root, build the debug app and instrumentation APK (the first build needs
-   network access for Gradle dependencies):
+   network access for Gradle dependencies, but no private Firebase file or credential):
 
    ```sh
    ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
@@ -38,8 +38,11 @@ project's Code Shrinking settings; leave the in-process backend selected for nor
    ```
 
 The instrumentation suite validates service IPC, the exact R8 artifact embedded in the app, and
-DEX output. It does not replace a real Sketchware project build on the Samsung device; record the
-project inputs, settings, result, and logcat when running that additional comparison.
+DEX output. The CI runner additionally requires a non-empty successful JUnit summary and rejects
+failure markers independently of ADB's exit code. This does not replace a real Sketchware project
+build on the Samsung device; record the project inputs, settings, result, and logcat when running
+that additional comparison. Release builds still require a real private Firebase configuration;
+none is synthesized for debug tests.
 
 ## CI
 

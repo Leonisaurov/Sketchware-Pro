@@ -43,17 +43,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install compile SDK and build tools
         run: |
-          set +e
-          yes | sdkmanager --licenses
-          license_status=("${PIPESTATUS[@]}")
-          set -e
-          if [[ "${license_status[1]}" -ne 0 ]]; then
-            exit "${license_status[1]}"
-          fi
           sdkmanager --install \
             'platforms;android-37.0' \
             'build-tools;37.0.0' \
@@ -131,9 +126,27 @@ jobs:
               test_status=$?
             fi
             if [[ "$test_status" -eq 0 ]]; then
+              set +e
               adb shell am instrument -w -r \
-                pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner
-              test_status=$?
+                pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner \
+                2>&1 | tee .ci-artifacts/emulator/instrumentation.txt
+              instrument_status=${PIPESTATUS[0]}
+              set -e
+              if [[ "$instrument_status" -ne 0 ]]; then
+                test_status="$instrument_status"
+              elif grep -Eq '^FAILURES!!!|^INSTRUMENTATION_FAILED|^INSTRUMENTATION_STATUS_CODE: -2$' \
+                .ci-artifacts/emulator/instrumentation.txt; then
+                echo 'JUnit reported an instrumentation failure.'
+                test_status=1
+              elif ! grep -Eq '^OK \([1-9][0-9]* tests?\)$' \
+                .ci-artifacts/emulator/instrumentation.txt; then
+                echo 'Instrumentation did not report a non-empty successful JUnit run.'
+                test_status=1
+              elif ! grep -Eq '^INSTRUMENTATION_CODE: -1$' \
+                .ci-artifacts/emulator/instrumentation.txt; then
+                echo 'Instrumentation did not report successful completion.'
+                test_status=1
+              fi
             fi
             adb logcat -d > .ci-artifacts/emulator/logcat.txt 2>&1 || true
             adb shell dumpsys meminfo pro.sketchware \

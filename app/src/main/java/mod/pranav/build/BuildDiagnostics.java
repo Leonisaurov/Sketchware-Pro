@@ -54,6 +54,12 @@ public final class BuildDiagnostics {
         return snapshot(SUCCESS, "r8", message, "");
     }
 
+    public static BuildDiagnostics externalCompiler(String category, String phase,
+            String message, String exceptionClass, long heapMaxBytes, int processPid) {
+        return new BuildDiagnostics(category, phase, message, exceptionClass,
+                -1, heapMaxBytes, -1, processPid);
+    }
+
     public static BuildDiagnostics fromThrowable(Throwable error, boolean cancelled) {
         String category = cancelled ? CANCELLED : classify(error);
         Throwable details = error;

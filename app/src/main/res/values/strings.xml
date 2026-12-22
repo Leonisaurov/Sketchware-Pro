@@ -634,8 +634,11 @@ ACTION_VIEW
     <string name="code_shrinking_mode_hint_disabled">No shrinking or obfuscation; your code is kept exactly as written.</string>
     <string name="code_shrinking_mode_hint_proguard">Shrinks and obfuscates with ProGuard, the classic and widely compatible tool.</string>
     <string name="code_shrinking_mode_hint_r8">Shrinks, renames and optimizes with R8, faster and smarter than ProGuard.</string>
-    <string name="code_shrinking_isolated_backend">Run R8 in a separate process</string>
-    <string name="code_shrinking_isolated_backend_hint">Experimental. Uses the normal ART heap limit; off by default.</string>
+    <string name="code_shrinking_backend_title">R8 compiler backend</string>
+    <string name="code_shrinking_backend_hint">Experimental backends are for testing. ART original remains the default.</string>
+    <string name="code_shrinking_backend_original">ART original (in app process)</string>
+    <string name="code_shrinking_backend_isolated">ART independent process</string>
+    <string name="code_shrinking_backend_hotspot">Embedded HotSpot (experimental)</string>
     <string name="code_shrinking_rules">Rules</string>
     <string name="code_shrinking_rules_hint">Edit the rules file. Rules apply to both engines and can override the switches.</string>
     <string name="code_shrinking_rules_conflict">Your rules file contains %1$s. Those rules override the corresponding switches.</string>

@@ -11,10 +11,10 @@ log_directory=$(dirname "$output")
 mkdir -p "$log_directory"
 
 set +e
-adb install -r "$app_apk"
+adb install -r -g "$app_apk"
 test_status=$?
 if [[ "$test_status" -eq 0 ]]; then
-  adb install -r "$test_apk"
+  adb install -r -g "$test_apk"
   test_status=$?
 fi
 

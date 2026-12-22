@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.CompoundButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -27,6 +28,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -36,6 +38,7 @@ import mod.agus.jcoderz.editor.manage.library.locallibrary.ManageLocalLibrary;
 import mod.hey.studios.code.SrcCodeEditor;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.StringfogHandler;
+import mod.pranav.build.R8BackendFactory;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ActivityCodeShrinkingBinding;
 import pro.sketchware.databinding.DialogFullModeLibrariesBinding;
@@ -63,7 +66,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
     private static final class ConfigSnapshot {
         boolean shrinkingEnabled;
         boolean r8Enabled;
-        boolean isolatedR8Enabled;
+        String r8Backend;
         boolean shrinkEnabled;
         boolean obfuscateEnabled;
         boolean optimizeEnabled;
@@ -94,7 +97,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         binding.shrinkSwitch.setOnCheckedChangeListener(this);
         binding.obfuscateSwitch.setOnCheckedChangeListener(this);
         binding.optimizeSwitch.setOnCheckedChangeListener(this);
-        binding.isolatedBackendSwitch.setOnCheckedChangeListener(this);
+        binding.r8BackendGroup.setOnCheckedChangeListener(this::onR8BackendChecked);
         binding.stringfogSwitch.setOnCheckedChangeListener(this);
         binding.debugSwitch.setOnCheckedChangeListener(this);
         binding.rulesRow.setOnClickListener(this);
@@ -161,6 +164,16 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         });
     }
 
+    private void onR8BackendChecked(RadioGroup group, int checkedId) {
+        if (updatingUi || snapshot == null || checkedId == View.NO_ID) return;
+        String backend = checkedId == R.id.r8_backend_isolated
+                ? R8BackendFactory.ISOLATED_ART
+                : checkedId == R.id.r8_backend_hotspot
+                ? R8BackendFactory.EMBEDDED_HOTSPOT : R8BackendFactory.ORIGINAL_ART;
+        snapshot.r8Backend = backend;
+        ioExecutor.execute(() -> pg.setR8Backend(backend));
+    }
+
     private void updateSegments(int selectedId) {
         applySegment(binding.btnDisabled, selectedId == R.id.btn_disabled);
         applySegment(binding.btnProguard, selectedId == R.id.btn_proguard);
@@ -178,7 +191,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         ConfigSnapshot loaded = new ConfigSnapshot();
         loaded.shrinkingEnabled = pg.isShrinkingEnabled();
         loaded.r8Enabled = pg.isR8Enabled();
-        loaded.isolatedR8Enabled = pg.isIsolatedR8Enabled();
+        loaded.r8Backend = pg.getR8Backend();
         loaded.shrinkEnabled = pg.isShrinkEnabled();
         loaded.obfuscateEnabled = pg.isObfuscateEnabled();
         loaded.optimizeEnabled = pg.isOptimizeEnabled();
@@ -207,7 +220,17 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
                 : R.string.code_shrinking_mode_hint_disabled);
         binding.isolatedBackendSection.setVisibility(enabled && state.r8Enabled
                 ? View.VISIBLE : View.GONE);
-        setCheckedIfChanged(binding.isolatedBackendSwitch, state.isolatedR8Enabled);
+        int selectedBackend = R8BackendFactory.ISOLATED_ART.equals(state.r8Backend)
+                ? R.id.r8_backend_isolated
+                : R8BackendFactory.EMBEDDED_HOTSPOT.equals(state.r8Backend)
+                ? R.id.r8_backend_hotspot : R.id.r8_backend_original;
+        if (binding.r8BackendGroup.getCheckedRadioButtonId() != selectedBackend) {
+            binding.r8BackendGroup.check(selectedBackend);
+        }
+        boolean runtimePackaged = pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED
+                && Arrays.asList(android.os.Build.SUPPORTED_ABIS)
+                .contains(pro.sketchware.BuildConfig.HOTSPOT_ABI);
+        binding.r8BackendHotspot.setEnabled(runtimePackaged);
 
         setRulesExpanded(state.shrinkEnabled);
         binding.rulesWarning.setVisibility(state.conflictingDontRules.isEmpty() ? View.GONE : View.VISIBLE);
@@ -516,10 +539,6 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         } else if (button == binding.debugSwitch) {
             snapshot.debugEnabled = isChecked;
             ioExecutor.execute(() -> pg.setDebugModeEnabled(isChecked));
-        } else if (button == binding.isolatedBackendSwitch) {
-            snapshot.isolatedR8Enabled = isChecked;
-            renderSnapshot(snapshot);
-            ioExecutor.execute(() -> pg.setIsolatedR8Enabled(isChecked));
         }
     }
 }

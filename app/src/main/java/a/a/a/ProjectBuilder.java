@@ -88,6 +88,7 @@ import mod.pranav.build.CompilerBackend;
 import mod.pranav.build.CompilerFailureException;
 import mod.pranav.build.IsolatedProcessCompilerBackend;
 import mod.pranav.build.JarBuilder;
+import mod.pranav.build.R8BackendFactory;
 import mod.pranav.build.R8Compiler;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
@@ -109,6 +110,7 @@ public class ProjectBuilder {
     private final File aapt2Binary;
     private final Context context;
     private volatile CompilerBackend activeR8Backend;
+    private volatile BuildDiagnostics lastR8Diagnostics;
     public BuildSettings build_settings;
     public yq yq;
     public FilePathUtil fpu;
@@ -1209,12 +1211,11 @@ public class ProjectBuilder {
                 getProguardClasspath().split(":"), jars.toArray(new String[0]),
                 settings.getMinSdkVersion(), proguard.getR8Threads(),
                 new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
-        CompilerBackend backend = proguard.isIsolatedR8Enabled()
-                ? new IsolatedProcessCompilerBackend(context)
-                : new R8Compiler();
+        String r8Backend = proguard.getR8Backend();
+        CompilerBackend backend = R8BackendFactory.create(context, r8Backend,
+                proguard.getHotSpotHeapLimitBytes());
         activeR8Backend = backend;
-        LogUtil.d(TAG, "R8 backend=" + (proguard.isIsolatedR8Enabled()
-                ? "isolated ART process" : "in-process control"));
+        LogUtil.d(TAG, "R8 backend=" + r8Backend);
         try {
             JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
             CompilationResult result = backend.compile(request, message -> {
@@ -1223,12 +1224,14 @@ public class ProjectBuilder {
                 }
             });
             BuildDiagnostics diagnostics = result.getDiagnostics();
-            LogUtil.d(TAG, "R8 result: backend="
-                    + (proguard.isIsolatedR8Enabled() ? "isolated_art" : "in_process")
+            lastR8Diagnostics = diagnostics;
+            LogUtil.d(TAG, "R8 result: backend=" + r8Backend
+                    + " phase=" + diagnostics.getPhase()
                     + " category=" + diagnostics.getCategory()
                     + " heapUsedBytes=" + diagnostics.getHeapUsedBytes()
                     + " heapMaxBytes=" + diagnostics.getHeapMaxBytes()
-                    + " processPssKb=" + diagnostics.getProcessPssKb());
+                    + " processPssKb=" + diagnostics.getProcessPssKb()
+                    + " processPid=" + diagnostics.getProcessPid());
             try {
                 FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
                 crashlytics.setCustomKey("r8_result_category", diagnostics.getCategory());
@@ -1247,8 +1250,7 @@ public class ProjectBuilder {
                 crashlytics.setCustomKey("compiler_stage", "runR8");
                 crashlytics.setCustomKey("r8_min_sdk", settings.getMinSdkVersion());
                 crashlytics.setCustomKey("r8_threads", proguard.getR8Threads());
-                crashlytics.setCustomKey("r8_backend", proguard.isIsolatedR8Enabled()
-                        ? "isolated_art" : "in_process");
+                crashlytics.setCustomKey("r8_backend", r8Backend);
                 crashlytics.setCustomKey("r8_optimize", proguard.isOptimizeEnabled());
                 crashlytics.log("R8 build failure: " + e.getMessage());
                 crashlytics.recordException(e);
@@ -1267,6 +1269,10 @@ public class ProjectBuilder {
     public void cancelR8Compilation() {
         CompilerBackend backend = activeR8Backend;
         if (backend != null) backend.cancel();
+    }
+
+    public BuildDiagnostics getLastR8Diagnostics() {
+        return lastR8Diagnostics;
     }
 
     public void runProguard() throws IOException {

@@ -19,6 +19,7 @@ import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.CompilerFailureException;
 import mod.jbk.util.LogUtil;
 import mod.pranav.build.BuildCancellationPolicy;
+import mod.pranav.build.R8BackendFactory;
 import pro.sketchware.R;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.utility.FileUtil;
@@ -277,12 +278,48 @@ public class ProguardHandler {
     }
 
     public boolean isIsolatedR8Enabled() {
-        return "isolated_art".equals(readConfigOrEmpty().get("r8_backend"));
+        return R8BackendFactory.ISOLATED_ART.equals(getR8Backend());
     }
 
     public void setIsolatedR8Enabled(boolean enabled) {
+        setR8Backend(enabled ? R8BackendFactory.ISOLATED_ART : R8BackendFactory.ORIGINAL_ART);
+    }
+
+    public String getR8Backend() {
+        String selection = readConfigOrEmpty().get("r8_backend");
+        if (R8BackendFactory.ISOLATED_ART.equals(selection)
+                || R8BackendFactory.EMBEDDED_HOTSPOT.equals(selection)) {
+            return selection;
+        }
+        return R8BackendFactory.ORIGINAL_ART;
+    }
+
+    public void setR8Backend(String selection) {
         HashMap<String, String> config = readConfigOrEmpty();
-        config.put("r8_backend", enabled ? "isolated_art" : "in_process");
+        if (!R8BackendFactory.ISOLATED_ART.equals(selection)
+                && !R8BackendFactory.EMBEDDED_HOTSPOT.equals(selection)) {
+            selection = R8BackendFactory.ORIGINAL_ART;
+        }
+        config.put("r8_backend", selection);
+        FileUtil.writeFile(config_path, new Gson().toJson(config));
+    }
+
+    public long getHotSpotHeapLimitBytes() {
+        String value = readConfigOrEmpty().get("hotspot_heap_mib");
+        if (value == null) return 0;
+        try {
+            int heapMiB = Integer.parseInt(value.trim());
+            if (heapMiB < 256 || heapMiB > 8192) return 0;
+            return heapMiB * 1024L * 1024L;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    public void setHotSpotHeapLimitMiB(int heapMiB) {
+        HashMap<String, String> config = readConfigOrEmpty();
+        if (heapMiB < 256) config.remove("hotspot_heap_mib");
+        else config.put("hotspot_heap_mib", Integer.toString(Math.min(heapMiB, 8192)));
         FileUtil.writeFile(config_path, new Gson().toJson(config));
     }
 

@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "HotSpot Diagnostic"
 include(":app")
+include(":hotspot-runtime")
+project(":hotspot-runtime").projectDir = file("../../hotspot-runtime")

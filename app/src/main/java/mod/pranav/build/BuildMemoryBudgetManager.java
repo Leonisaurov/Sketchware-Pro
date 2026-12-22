@@ -6,6 +6,7 @@ import android.os.Debug;
 import android.os.Process;
 
 public final class BuildMemoryBudgetManager {
+    private static final long HOTSPOT_NATIVE_RUNTIME_RESERVE_BYTES = 256L * 1024L * 1024L;
     private BuildMemoryBudgetManager() {
     }
 
@@ -35,6 +36,30 @@ public final class BuildMemoryBudgetManager {
                 outsideHeapEstimate,
                 is64Bit,
                 runtime.availableProcessors()));
+    }
+
+    public static BuildMemoryBudgetPolicy.Budget estimateHotSpot(Context context,
+            long configuredHeapBytes, boolean hotspotIs64Bit) {
+        ActivityManager.MemoryInfo systemMemory = new ActivityManager.MemoryInfo();
+        ActivityManager activityManager = (ActivityManager) context.getSystemService(
+                Context.ACTIVITY_SERVICE);
+        if (activityManager != null) activityManager.getMemoryInfo(systemMemory);
+
+        Runtime runtime = Runtime.getRuntime();
+        long usedHeapBytes = runtime.totalMemory() - runtime.freeMemory();
+        long processPssBytes = 0;
+        try {
+            Debug.MemoryInfo processMemory = new Debug.MemoryInfo();
+            Debug.getMemoryInfo(processMemory);
+            processPssBytes = Math.max(0, processMemory.getTotalPss()) * 1024L;
+        } catch (Throwable ignored) {
+        }
+        long editorOutsideHeapBytes = Math.max(0, processPssBytes - usedHeapBytes);
+        long outsideHeapEstimate = editorOutsideHeapBytes + HOTSPOT_NATIVE_RUNTIME_RESERVE_BYTES;
+        return BuildMemoryBudgetPolicy.calculate(BuildMemoryBudgetPolicy.Input.forHotSpot(
+                systemMemory.totalMem, systemMemory.availMem, systemMemory.lowMemory,
+                systemMemory.threshold, configuredHeapBytes, outsideHeapEstimate,
+                hotspotIs64Bit, runtime.availableProcessors()));
     }
 
     public static String describe(Context context) {

@@ -40,7 +40,7 @@ review.
   official repository. Work is on the independent branch `feat/compiler-modernization`.
 - Base commit: `5dd72b428c476d8407684a92be283d0e14034720` (2026-12-20). No main/default branch was
   changed. The feature branch contains the initial diagnostics and synthetic R8 lab.
-- Current checkpoint at session start: `6d10948` (`docs: record in-progress Android instrumentation`); work remains
+- Current checkpoint at session start: `5feb182` (`docs: record HotSpot CI evidence and pending run`); work remains
   on `feat/compiler-modernization`, with `origin` pointing to Leonisaurov's fork and `upstream` to
   Sketchware-Pro. No upstream PR has been opened.
 - Current Gradle catalog pins `com.android.tools:r8:9.4.26`; the relevant issue report used R8
@@ -134,13 +134,13 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   | `50933568910`, 400k comparison | 512 MiB | At least 2 GiB at admission; exact value unavailable | Not available | Not available | Expected HotSpot OOM observed; no DEX expected |
   | `50933568910`, 400k comparison | 1 GiB | Exact value unavailable | Not available | Not available | R8 success; ART `DexFile` found kept `bench.C000000` |
   | `50933926431`, workflow | 1 GiB smoke; 512 MiB/1 GiB comparison config | Exact values unavailable | Not available | Not available | All five jobs succeeded; per-run DEX and skip evidence unavailable; predates explicit pass gate |
-  | `50937790635`, workflow | 512 MiB/1 GiB comparison plus cancellation | Pending | Pending | Pending | Three build jobs passed; both API 35 emulator jobs still active |
+  | `50937790635`, workflow | 512 MiB/1 GiB comparison plus cancellation | Pass marker required; exact values unavailable | Not available | Not available | Three build jobs passed; ART 6/6 and HotSpot 3/3 passed, including the non-skipped comparison and cancellation |
 
   The artifact API returned HTTP 401 when retrieving the emulator log archive, so unavailable
   measurements are intentionally not estimated. The 400k comparison in `50933568910` was confirmed
-  as executed, not skipped. Local source now emits a structured log record for each run and the CI helper
-  requires the explicit comparison-pass marker; those changes have not yet been validated by a new
-  CI run.
+  as executed, not skipped. Run `50937790635` confirmed the explicit comparison-pass marker and
+  cancellation instrumentation. Its artifact log values could not be recovered in this checkout, so
+  exact memory/time metrics remain unavailable.
 - **M4.0 PoC lifecycle audit:** `HotSpotRuntimeInstaller` checks the ABI and pinned archive/R8
   hashes, extracts into a staging directory, and publishes the runtime marker only after extraction.
   `HotSpotDiagnosticRunner` launches the JVM through `/system/bin/sh`, obtains the child PID through
@@ -177,13 +177,24 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   progress event, added RSS measurement, and separated ARM64 builds from x86_64 execution. The later
   `50933568910` and `50933926431` runs passed the worker instrumentation job. The local host has no
   emulator.
-- **M3.3 backend integration:** no HotSpot backend is integrated into Sketchware; inline ART remains
-  the compatibility control and the isolated ART worker remains opt-in. The diagnostic runner
-  invokes R8 CLI with one synthetic program JAR, a stub library, a generated single keep rule,
-  `--min-api 26`, four threads, release mode, and a fixture output directory. It does not consume
-  `CompilationRequest` rules/config files, Sketchware program/library lists, mapping path, or project
-  switches; therefore it is explicitly not an adapter or an equivalence test for the production
-  compiler.
+- **M3.3 / M4.1 backend integration (implementation added; CI pending):** a shared `:hotspot-runtime`
+  Android library now owns the pinned runtime installer and child-process launcher used by both the
+  diagnostic app and Sketchware. `HotSpotCompilerBackend` consumes the production
+  `CompilationRequest`, uses all program inputs, libraries, ProGuard configuration files, inline
+  project rules, min API and thread count, asks R8 `9.4.26` for release DEX/mapping output, and
+  publishes through `CompilationFileStaging`. HotSpot's `-Xmx` comes from `BuildMemoryBudgetPolicy`
+  using system availability, ART-editor PSS outside the ART heap, a separate 256-MiB native runtime
+  reserve, and the runtime ABI/address-space limit; an insufficient budget rejects the start, and an
+  exit code 137 is not mislabeled as Java OOM. `ProjectBuilder` and `ProguardHandler` now select
+  original ART (default), isolated ART, or experimental HotSpot; Settings exposes the HotSpot option
+  only in a build that packages the runtime. The x86_64 CI integration instrumentation calls the
+  real `ProjectBuilder.runR8()` twice, comparing ART and HotSpot DEX class sets, mapping presence,
+  kept-class validation, backend phase, and child PID. The new job has not yet run on CI. It does not
+  yet exercise the entire editor flow through resource/Java compilation, APK packaging, installation,
+  and launch; no full generated APK functional equivalence is claimed. Runtime-enabled x86_64 and
+  ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
+  publish APKs containing the runtime while redistribution review is pending. No license approval or
+  physical ARM64 validation is implied.
 - **M3.4 R8 internals:** the lab generator now emits deterministic `binary`, `wide`, `deep`, and
   `mixed` graphs and records `graph_shape` in run metadata/CSV. Small 64-class JARs were parsed with
   `javap`; root child counts are 2/32/1/1 respectively (plus each root's log call). The default
@@ -232,8 +243,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
   binary are absent. The latest free-space check reports 523 MiB, insufficient for a full HotSpot
-  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; commit `501f667` is
-  pushed, and CI run `50937790635` has passing builds with emulator jobs still active. No PR is open.
+  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; the current HotSpot
+  ProjectBuilder CI run is pending after this implementation. Runtime-bearing APKs are not uploaded
+  until the redistribution obligations are cleared. No PR is open.
 
 ## Reproduction and measurements
 

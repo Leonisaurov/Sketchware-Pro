@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import mod.pranav.hotspot.HotSpotProcessRunner;
+
 final class HotSpotDiagnosticRunner {
     private static final long PROCESS_TIMEOUT_MINUTES = 20;
     private static final Pattern MAX_HEAP_PATTERN = Pattern.compile("MaxHeapSize=(\\d+)");
@@ -36,8 +38,7 @@ final class HotSpotDiagnosticRunner {
 
     private final Context context;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final AtomicReference<Process> activeProcess = new AtomicReference<>();
-    private final AtomicLong activeChildPid = new AtomicLong(-1);
+    private final AtomicReference<HotSpotProcessRunner> activeRunner = new AtomicReference<>();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicBoolean cancellationRequested = new AtomicBoolean();
 
@@ -65,10 +66,8 @@ final class HotSpotDiagnosticRunner {
 
     void cancel() {
         cancellationRequested.set(true);
-        long childPid = activeChildPid.getAndSet(-1);
-        if (childPid > 0) android.os.Process.killProcess((int) childPid);
-        Process process = activeProcess.get();
-        if (process != null && process.isAlive()) process.destroy();
+        HotSpotProcessRunner runner = activeRunner.get();
+        if (runner != null) runner.cancel();
     }
 
     void close() {
@@ -79,9 +78,10 @@ final class HotSpotDiagnosticRunner {
 
     private HotSpotRunResult compile(int heapMiB, int classCount, Listener listener)
             throws IOException, InterruptedException {
-        HotSpotRuntimeInstaller installer = new HotSpotRuntimeInstaller(context);
+        pro.sketchware.hotspotdiagnostic.HotSpotRuntimeInstaller installer =
+                new pro.sketchware.hotspotdiagnostic.HotSpotRuntimeInstaller(context);
         listener.onProgress("Checking pinned runtime and unpacking if needed");
-        HotSpotRuntimeInstaller.RuntimeFiles runtime = installer.prepare();
+        mod.pranav.hotspot.HotSpotRuntimeInstaller.RuntimeFiles runtime = installer.prepare();
         if (cancellationRequested.get()) {
             return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, -1, 0, 0,
                     null, "Cancelled before starting HotSpot");
@@ -97,155 +97,88 @@ final class HotSpotDiagnosticRunner {
         File dexDirectory = new File(runDirectory, "dex");
         if (!dexDirectory.mkdirs()) throw new IOException("Could not create DEX output directory");
 
-        List<String> javaCommand = new ArrayList<>();
-        javaCommand.add(runtime.javaBinary.getAbsolutePath());
-        javaCommand.add("-Xmx" + heapMiB + "m");
-        javaCommand.add("-XX:+PrintCommandLineFlags");
-        javaCommand.add("-Xlog:gc");
-        javaCommand.add("-cp");
-        javaCommand.add(runtime.r8Jar.getAbsolutePath());
-        javaCommand.add("com.android.tools.r8.R8");
-        javaCommand.add("--release");
-        javaCommand.add("--min-api");
-        javaCommand.add("26");
-        javaCommand.add("--thread-count");
-        javaCommand.add("4");
-        javaCommand.add("--lib");
-        javaCommand.add(runtime.libraryJar.getAbsolutePath());
-        javaCommand.add("--pg-conf");
-        javaCommand.add(keepRules.getAbsolutePath());
-        javaCommand.add("--output");
-        javaCommand.add(dexDirectory.getAbsolutePath());
-        javaCommand.add(programJar.getAbsolutePath());
-
-        File processLog = new File(runDirectory, "r8-process.log");
-        File pidFile = new File(runDirectory, "r8-process.pid");
-        String shellScript = "pid_file=\"$1\"; output_file=\"$2\"; shift 2; child=; "
-                + "trap 'if [ -n \"$child\" ]; then kill \"$child\" 2>/dev/null; fi' EXIT TERM INT; "
-                + "\"$@\" >\"$output_file\" 2>&1 & child=$!; "
-                + "printf '%s\\n' \"$child\" >\"$pid_file\"; "
-                + "wait \"$child\"; status=$?; child=; exit \"$status\"";
-        List<String> launcherCommand = new ArrayList<>();
-        launcherCommand.add("/system/bin/sh");
-        launcherCommand.add("-c");
-        launcherCommand.add(shellScript);
-        launcherCommand.add("hotspot-diagnostic");
-        launcherCommand.add(pidFile.getAbsolutePath());
-        launcherCommand.add(processLog.getAbsolutePath());
-        launcherCommand.addAll(javaCommand);
-
-        ProcessBuilder processBuilder = new ProcessBuilder(launcherCommand);
-        processBuilder.directory(runDirectory);
-        processBuilder.redirectOutput(new File(runDirectory, "launcher.log"));
-        String oldLibraryPath = processBuilder.environment().get("LD_LIBRARY_PATH");
-        String libraryPath = runtime.jdkHome.getAbsolutePath() + "/lib:"
-                + runtime.jdkHome.getAbsolutePath() + "/lib/server:"
-                + runtime.jdkHome.getAbsolutePath() + "/lib/jli";
-        if (oldLibraryPath != null && !oldLibraryPath.isEmpty()) {
-            libraryPath += ":" + oldLibraryPath;
-        }
-        processBuilder.environment().put("LD_LIBRARY_PATH", libraryPath);
-        processBuilder.environment().put("JAVA_HOME", runtime.jdkHome.getAbsolutePath());
-        processBuilder.environment().put("PREFIX", runtime.prefix.getAbsolutePath());
-        processBuilder.environment().put("TERMUX_PREFIX", runtime.prefix.getAbsolutePath());
-
-        long startMillis = System.currentTimeMillis();
-        Process process = processBuilder.start();
-        activeProcess.set(process);
-        long pidDeadline = System.currentTimeMillis() + 10000;
-        while (!pidFile.isFile() && process.isAlive()
-                && System.currentTimeMillis() < pidDeadline
-                && !cancellationRequested.get()) Thread.sleep(25);
-        if (!pidFile.isFile()) {
-            process.destroy();
-            process.waitFor(2, TimeUnit.SECONDS);
-            if (process.isAlive()) process.destroyForcibly();
-            activeProcess.compareAndSet(process, null);
-            if (cancellationRequested.get()) {
-                return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, -1,
-                        System.currentTimeMillis() - startMillis, 0, null,
-                        "Cancelled before HotSpot reported its PID");
-            }
-            throw new IOException("HotSpot child process did not report its PID");
-        }
-        long pid = Long.parseLong(new String(java.nio.file.Files.readAllBytes(pidFile.toPath()),
-                StandardCharsets.UTF_8).trim());
-        activeChildPid.set(pid);
-        if (cancellationRequested.get()) cancel();
-        listener.onProgress("Started OpenJDK child pid=" + pid + " heap=" + heapMiB + " MiB");
         AtomicLong peakPssKb = new AtomicLong(-1);
         AtomicLong peakRssKb = new AtomicLong(-1);
         AtomicBoolean sample = new AtomicBoolean(true);
-        Thread sampler = new Thread(() -> sampleProcess(pid, peakPssKb, peakRssKb, sample, listener),
-                "hotspot-memory-sampler");
-        sampler.start();
+        AtomicReference<Thread> sampler = new AtomicReference<>();
+        List<String> javaArguments = new ArrayList<>();
+        javaArguments.add("-Xmx" + heapMiB + "m");
+        javaArguments.add("-XX:+PrintCommandLineFlags");
+        javaArguments.add("-Xlog:gc");
+        javaArguments.add("-cp");
+        javaArguments.add(runtime.r8Jar.getAbsolutePath());
+        javaArguments.add("com.android.tools.r8.R8");
+        javaArguments.add("--release");
+        javaArguments.add("--min-api");
+        javaArguments.add("26");
+        javaArguments.add("--thread-count");
+        javaArguments.add("4");
+        javaArguments.add("--lib");
+        javaArguments.add(installer.copyLibraryFixture(runtime).getAbsolutePath());
+        javaArguments.add("--pg-conf");
+        javaArguments.add(keepRules.getAbsolutePath());
+        javaArguments.add("--output");
+        javaArguments.add(dexDirectory.getAbsolutePath());
+        javaArguments.add(programJar.getAbsolutePath());
 
-        int exitCode;
-        boolean finished;
-        boolean childExited;
+        HotSpotProcessRunner runner = new HotSpotProcessRunner();
+        activeRunner.set(runner);
+        if (cancellationRequested.get()) runner.cancel();
+        HotSpotProcessRunner.Result processResult;
         try {
-            finished = process.waitFor(PROCESS_TIMEOUT_MINUTES, TimeUnit.MINUTES);
-            if (!finished) {
-                long childPid = activeChildPid.getAndSet(-1);
-                if (childPid > 0) android.os.Process.killProcess((int) childPid);
-                process.destroy();
-                if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
-                    process.waitFor();
-                }
-            }
-            exitCode = process.exitValue();
-            childExited = !process.isAlive();
-        } catch (InterruptedException error) {
-            long childPid = activeChildPid.getAndSet(-1);
-            if (childPid > 0) android.os.Process.killProcess((int) childPid);
-            process.destroy();
-            try {
-                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly();
-            } catch (InterruptedException ignored) {
-                process.destroyForcibly();
-            }
-            Thread.currentThread().interrupt();
-            throw error;
+            processResult = runner.run(runtime, javaArguments, runDirectory,
+                    PROCESS_TIMEOUT_MINUTES, new HotSpotProcessRunner.Listener() {
+                        @Override
+                        public void onProgress(String message) {
+                            listener.onProgress(message);
+                        }
+
+                        @Override
+                        public void onChildStarted(long pid) {
+                            listener.onProgress("Started OpenJDK child pid=" + pid
+                                    + " heap=" + heapMiB + " MiB");
+                            Thread memorySampler = new Thread(() -> sampleProcess(pid, peakPssKb,
+                                    peakRssKb, sample, listener), "hotspot-memory-sampler");
+                            sampler.set(memorySampler);
+                            memorySampler.start();
+                        }
+                    });
         } finally {
+            activeRunner.compareAndSet(runner, null);
             sample.set(false);
-            sampler.interrupt();
-            sampler.join(2000);
-            activeChildPid.set(-1);
-            activeProcess.compareAndSet(process, null);
+            Thread memorySampler = sampler.get();
+            if (memorySampler != null) {
+                memorySampler.interrupt();
+                memorySampler.join(2000);
+            }
         }
 
-        StringBuilder output = new StringBuilder();
+        String combinedOutput = processResult.output;
         long maximumHeapBytes = -1;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new FileInputStream(processLog), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                appendOutput(output, line);
-                Matcher matcher = MAX_HEAP_PATTERN.matcher(line);
-                if (matcher.find()) maximumHeapBytes = Long.parseLong(matcher.group(1));
-                if (line.contains("OutOfMemoryError") || line.contains("Exception")
-                        || line.contains("MaxHeapSize")) listener.onProgress(line);
-            }
+        Matcher matcher = MAX_HEAP_PATTERN.matcher(combinedOutput);
+        if (matcher.find()) maximumHeapBytes = Long.parseLong(matcher.group(1));
+        for (String line : combinedOutput.split("\\R")) {
+            if (line.contains("OutOfMemoryError") || line.contains("Exception")
+                    || line.contains("MaxHeapSize")) listener.onProgress(line);
         }
         File[] dexFiles = dexDirectory.listFiles(file ->
                 file.isFile() && file.getName().matches("classes[0-9]*\\.dex"));
         int dexFileCount = dexFiles == null ? 0 : dexFiles.length;
         File dexFile = new File(dexDirectory, "classes.dex");
         if (!dexFile.isFile() && dexFileCount > 0) dexFile = dexFiles[0];
-        String combinedOutput = output.toString();
         String status = cancellationRequested.get() ? "CANCELLED"
-                : !finished ? "TIMEOUT"
-                : exitCode == 0 && dexFileCount > 0 ? "SUCCESS"
+                : processResult.cancelled ? "CANCELLED"
+                : processResult.exitCode == 0 && dexFileCount > 0 ? "SUCCESS"
                 : combinedOutput.contains("OutOfMemoryError") ? "OUT_OF_MEMORY"
-                : exitCode == 137 ? "PROCESS_KILLED" : "R8_FAILURE";
+                : processResult.exitCode == 137 ? "PROCESS_KILLED" : "R8_FAILURE";
         long peak = peakPssKb.get();
         long peakRss = peakRssKb.get();
-        listener.onProgress("Finished child pid=" + pid + " status=" + status
+        listener.onProgress("Finished child pid=" + processResult.processId + " status=" + status
                 + " peakPssKb=" + peak + " peakRssKb=" + peakRss
                 + " dexFiles=" + dexFileCount);
-        return new HotSpotRunResult(status, exitCode, pid, childExited, maximumHeapBytes, peak,
-                peakRss, System.currentTimeMillis() - startMillis, dexFileCount, dexFile,
+        return new HotSpotRunResult(status, processResult.exitCode, processResult.processId,
+                processResult.childExited, maximumHeapBytes, peak,
+                peakRss, processResult.elapsedMillis, dexFileCount, dexFile,
                 combinedOutput);
     }
 

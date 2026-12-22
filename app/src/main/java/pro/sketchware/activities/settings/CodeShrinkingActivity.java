@@ -192,6 +192,10 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         loaded.shrinkingEnabled = pg.isShrinkingEnabled();
         loaded.r8Enabled = pg.isR8Enabled();
         loaded.r8Backend = pg.getR8Backend();
+        if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(loaded.r8Backend)
+                && !pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {
+            loaded.r8Backend = R8BackendFactory.ORIGINAL_ART;
+        }
         loaded.shrinkEnabled = pg.isShrinkEnabled();
         loaded.obfuscateEnabled = pg.isObfuscateEnabled();
         loaded.optimizeEnabled = pg.isOptimizeEnabled();

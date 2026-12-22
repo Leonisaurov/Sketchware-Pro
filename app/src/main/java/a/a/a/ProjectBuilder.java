@@ -1212,6 +1212,11 @@ public class ProjectBuilder {
                 settings.getMinSdkVersion(), proguard.getR8Threads(),
                 new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
         String r8Backend = proguard.getR8Backend();
+        if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
+                && !pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {
+            LogUtil.w(TAG, "HotSpot runtime is not packaged; using the original ART backend");
+            r8Backend = R8BackendFactory.ORIGINAL_ART;
+        }
         CompilerBackend backend = R8BackendFactory.create(context, r8Backend,
                 proguard.getHotSpotHeapLimitBytes());
         activeR8Backend = backend;

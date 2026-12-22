@@ -76,49 +76,58 @@ public final class HotSpotProcessRunner {
         long startMillis = System.currentTimeMillis();
         java.lang.Process process = processBuilder.start();
         activeProcess.set(process);
-        long pidDeadline = startMillis + PID_REPORT_TIMEOUT_MILLIS;
-        while (!pidFile.isFile() && process.isAlive()
-                && System.currentTimeMillis() < pidDeadline
-                && !cancellationRequested.get()) {
-            Thread.sleep(25);
-        }
-        long childPid = readPid(pidFile);
-        if (childPid > 0) {
-            activeChildPid.set(childPid);
-            notifyProgress(listener, "Started OpenJDK child pid=" + childPid);
-            notifyChildStarted(listener, childPid);
-        } else if (process.isAlive() && !cancellationRequested.get()) {
-            stopProcess(process, -1);
-            activeProcess.compareAndSet(process, null);
-            throw new IOException("HotSpot child process did not report its PID");
-        }
-
-        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(timeoutMinutes);
-        boolean finished = false;
-        while (!finished && System.nanoTime() < deadline) {
-            if (cancellationRequested.get()) {
-                stopProcess(process, childPid);
-                finished = true;
-                break;
+        try {
+            long pidDeadline = startMillis + PID_REPORT_TIMEOUT_MILLIS;
+            while (readPid(pidFile) <= 0 && process.isAlive()
+                    && System.currentTimeMillis() < pidDeadline
+                    && !cancellationRequested.get()) {
+                Thread.sleep(25);
             }
-            finished = process.waitFor(100, TimeUnit.MILLISECONDS);
-        }
-        if (!finished) {
-            stopProcess(process, childPid);
+            long childPid = readPid(pidFile);
+            if (childPid > 0) {
+                activeChildPid.set(childPid);
+                notifyProgress(listener, "Started OpenJDK child pid=" + childPid);
+                notifyChildStarted(listener, childPid);
+            } else if (process.isAlive() && !cancellationRequested.get()) {
+                stopProcess(process, -1);
+                activeProcess.compareAndSet(process, null);
+                throw new IOException("HotSpot child process did not report its PID");
+            }
+
+            long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(timeoutMinutes);
+            boolean finished = false;
+            while (!finished && System.nanoTime() < deadline) {
+                if (cancellationRequested.get()) {
+                    stopProcess(process, childPid);
+                    finished = true;
+                    break;
+                }
+                finished = process.waitFor(100, TimeUnit.MILLISECONDS);
+            }
+            if (!finished) {
+                stopProcess(process, childPid);
+                activeProcess.compareAndSet(process, null);
+                activeChildPid.compareAndSet(childPid, -1);
+                throw new IOException("HotSpot process exceeded the " + timeoutMinutes
+                        + " minute timeout");
+            }
+            if (process.isAlive()) stopProcess(process, childPid);
+            int exitCode = process.exitValue();
+            String output = readTail(outputFile);
+            if (output.isEmpty() && launcherLog.isFile()) output = readTail(launcherLog);
+            long elapsedMillis = System.currentTimeMillis() - startMillis;
             activeProcess.compareAndSet(process, null);
             activeChildPid.compareAndSet(childPid, -1);
-            throw new IOException("HotSpot process exceeded the " + timeoutMinutes + " minute timeout");
+            notifyProgress(listener, "OpenJDK child exited with code " + exitCode);
+            return new Result(exitCode, childPid, elapsedMillis, true,
+                    cancellationRequested.get(), output, outputFile);
+        } catch (InterruptedException error) {
+            stopProcess(process, readPid(pidFile));
+            activeProcess.compareAndSet(process, null);
+            activeChildPid.set(-1);
+            Thread.currentThread().interrupt();
+            throw error;
         }
-        if (process.isAlive()) stopProcess(process, childPid);
-        int exitCode = process.exitValue();
-        String output = readTail(outputFile);
-        if (output.isEmpty() && launcherLog.isFile()) output = readTail(launcherLog);
-        long elapsedMillis = System.currentTimeMillis() - startMillis;
-        activeProcess.compareAndSet(process, null);
-        activeChildPid.compareAndSet(childPid, -1);
-        notifyProgress(listener, "OpenJDK child exited with code " + exitCode);
-        return new Result(exitCode, childPid, elapsedMillis, true,
-                cancellationRequested.get(), output, outputFile);
     }
 
     public void cancel() {

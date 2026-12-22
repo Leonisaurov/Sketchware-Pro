@@ -37,6 +37,7 @@ import java.util.zip.ZipInputStream;
 
 import a.a.a.ProjectBuilder;
 import a.a.a.yq;
+import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.jbk.build.BuiltInLibraries;
 import mod.hey.studios.project.ProjectSettings;
 import pro.sketchware.utility.FileUtil;
@@ -226,9 +227,12 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         assertNotNull("R8 DEX output directory is missing", dexFiles);
         Set<String> classes = new TreeSet<>();
         for (File dexFile : dexFiles) {
-            try (DexFile dex = new DexFile(dexFile)) {
+            DexFile dex = new DexFile(dexFile);
+            try {
                 Enumeration<String> entries = dex.entries();
                 while (entries.hasMoreElements()) classes.add(entries.nextElement());
+            } finally {
+                dex.close();
             }
         }
         return classes;

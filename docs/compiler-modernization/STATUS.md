@@ -223,6 +223,13 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   build jobs now request LFS objects. `maybeExtractAndroidJar()` also checks for a missing/empty
   extracted JAR, and the integration test asserts it exists before AAPT2. This LFS correction has not
   yet been validated by CI. The test project uses private `filesDir` paths and logs the AAPT2 call.
+  Run `50962433172` passed the normal app build, test fixture ZIP check, and six existing ART tests.
+  The ProjectBuilder test advanced through AAPT2, ECJ, both DEX/mapping assertions, APK creation, and
+  test-key signing, then failed while installing its first (ART) APK: the temp file was under the
+  app-specific external `Android/data` directory, and `UiAutomation` captured no `pm` stderr. It did
+  not reach the HotSpot compile. The test now stages into shared `Downloads` and redirects both
+  streams from `pm install`, so the next run either proceeds through ART and HotSpot or reports the
+  exact install rejection.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

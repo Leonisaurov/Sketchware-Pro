@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
@@ -122,7 +123,11 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             builder.getDexFilesReady();
             builder.buildApk();
             builder.signDebugApk();
-            installApk = new File(context.getExternalFilesDir(null), projectId + ".apk");
+            File downloadsDirectory = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS);
+            assertTrue("Emulator Downloads directory is not writable",
+                    downloadsDirectory.isDirectory() || downloadsDirectory.mkdirs());
+            installApk = new File(downloadsDirectory, projectId + ".apk");
             installAndLaunch(context, appPackage, new File(project.finalToInstallApkPath),
                     installApk, device);
 
@@ -265,15 +270,19 @@ public final class HotSpotProjectBuilderInstrumentationTest {
 
     private static void installAndLaunch(Context context, String packageName, File generatedApk,
             File installApk, UiDevice device) throws Exception {
+        assertTrue("ProjectBuilder produced an empty or missing APK: " + generatedApk,
+                generatedApk.isFile() && generatedApk.length() > 0);
         try (FileInputStream input = new FileInputStream(generatedApk);
                 FileOutputStream output = new FileOutputStream(installApk)) {
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
         }
+        assertTrue("Could not stage generated APK for package installation",
+                installApk.isFile() && installApk.length() > 0);
         runShell("am force-stop " + packageName);
         String installOutput = runShell("pm install -r -t -g '"
-                + installApk.getAbsolutePath() + "'");
+                + installApk.getAbsolutePath() + "' 2>&1");
         assertTrue("Generated Sketchware APK did not install: " + installOutput,
                 installOutput.contains("Success"));
         Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(packageName);

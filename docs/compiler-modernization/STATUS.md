@@ -118,7 +118,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   now logs the architecture, Android version/API, pinned hashes, configured heap, available memory,
   peak PSS/RSS (`unavailable` if unsampled), duration, exit state, and DEX validation. CI additionally
   requires `HOTSPOT_MEMORY_COMPARISON=PASSED`, so a low-memory assumption skip cannot count as a
-  successful 512-MiB/1-GiB demonstration. This local update has not yet been run in CI.
+  successful 512-MiB/1-GiB demonstration. Run
+  [`50937790635`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50937790635) was
+  triggered by commit `501f667`; all three build jobs succeeded, while both API 35 emulator jobs
+  were still active at the latest query. It includes the new pass gate and Activity cancellation
+  test, but their results remain pending.
 - **HotSpot execution record:** run `50933568910` used x86_64 / Android API 35, OpenJDK release
   `jdk-25.0.5.1-3`, R8 `9.4.26` (JAR SHA-256
   `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`), and the x86_64 runtime
@@ -130,6 +134,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   | `50933568910`, 400k comparison | 512 MiB | At least 2 GiB at admission; exact value unavailable | Not available | Not available | Expected HotSpot OOM observed; no DEX expected |
   | `50933568910`, 400k comparison | 1 GiB | Exact value unavailable | Not available | Not available | R8 success; ART `DexFile` found kept `bench.C000000` |
   | `50933926431`, workflow | 1 GiB smoke; 512 MiB/1 GiB comparison config | Exact values unavailable | Not available | Not available | All five jobs succeeded; per-run DEX and skip evidence unavailable; predates explicit pass gate |
+  | `50937790635`, workflow | 512 MiB/1 GiB comparison plus cancellation | Pending | Pending | Pending | Three build jobs passed; both API 35 emulator jobs still active |
 
   The artifact API returned HTTP 401 when retrieving the emulator log archive, so unavailable
   measurements are intentionally not estimated. The 400k comparison in `50933568910` was confirmed
@@ -168,9 +173,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   in the artifact path; commit `385c22a` moves this logic into a single Bash helper and fixes the
   nested path. Run `50930825667` then executed JUnit: the ART worker had 5/6 tests pass (the remaining
   test expected an internal progress string), and HotSpot had 1 failure because PSS was zero; the
-  large comparison was skipped. The unpushed fix changes the worker assertion to the stable service
-  progress event and adds RSS measurement. ARM64 builds and x86_64 execution are now separate jobs.
-  The local host has no emulator.
+  large comparison was skipped. Later commits changed the worker assertion to the stable service
+  progress event, added RSS measurement, and separated ARM64 builds from x86_64 execution. The later
+  `50933568910` and `50933926431` runs passed the worker instrumentation job. The local host has no
+  emulator.
 - **M3.3 backend integration:** no HotSpot backend is integrated into Sketchware; inline ART remains
   the compatibility control and the isolated ART worker remains opt-in. The diagnostic runner
   invokes R8 CLI with one synthetic program JAR, a stub library, a generated single keep rule,
@@ -208,6 +214,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `d0c8f8a` — add the ARM64 diagnostic APK variant.
 - `4597dd5` — separate x86_64/ARM64 build jobs and extend app-level diagnostics.
 - `fadbc36` — honor cancellation at the HotSpot child-launch boundary.
+- `501f667` — log pinned HotSpot run evidence, reject skipped memory comparisons, and test Activity cancellation.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -225,8 +232,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
   binary are absent. The latest free-space check reports 523 MiB, insufficient for a full HotSpot
-  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; the new workflow
-  changes still need to be pushed and run on CI. No PR is open.
+  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; commit `501f667` is
+  pushed, and CI run `50937790635` has passing builds with emulator jobs still active. No PR is open.
 
 ## Reproduction and measurements
 
@@ -414,8 +421,8 @@ public-domain) notices are present for the PoC.
   here.
 - The standalone HotSpot app and instrumentation Java sources compile; APK/asset assembly remains
   unverified locally because of the current disk constraint. CI runs `50933568910` and `50933926431`
-  provide the previously recorded runtime evidence; the source changes in this session are not yet
-  represented by either run.
+  provide the previously recorded runtime evidence. CI run `50937790635` includes the current source
+  changes; its emulator results are pending.
 - No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
   dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR

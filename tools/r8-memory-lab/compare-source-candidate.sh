@@ -28,8 +28,10 @@ sizes=${SIZES:-10000,100000}
 heaps=${HEAPS:-512m}
 repetitions=${REPETITIONS:-3}
 threads=${R8_THREADS:-4}
-if [[ ! "$repetitions" =~ ^[1-9][0-9]*$ || ! "$threads" =~ ^[1-9][0-9]*$ ]]; then
-    printf 'REPETITIONS and R8_THREADS must be positive integers.\n' >&2
+max_deep_size=${MAX_DEEP_SIZE:-50000}
+if [[ ! "$repetitions" =~ ^[1-9][0-9]*$ || ! "$threads" =~ ^[1-9][0-9]*$ \
+        || ! "$max_deep_size" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    printf 'REPETITIONS and R8_THREADS must be positive integers; MAX_DEEP_SIZE must be a non-negative integer.\n' >&2
     exit 2
 fi
 
@@ -50,14 +52,18 @@ done
 
 baseline_sha=$(sha256sum "$baseline_jar" | cut -d ' ' -f 1)
 experimental_sha=$(sha256sum "$experimental_jar" | cut -d ' ' -f 1)
-printf 'BASELINE_SHA256=%s\nEXPERIMENTAL_SHA256=%s\nSIZES=%s\nHEAPS=%s\nREPETITIONS=%s\nR8_THREADS=%s\nGC=G1\n' \
-    "$baseline_sha" "$experimental_sha" "$sizes" "$heaps" "$repetitions" "$threads" \
+printf 'BASELINE_SHA256=%s\nEXPERIMENTAL_SHA256=%s\nSIZES=%s\nHEAPS=%s\nREPETITIONS=%s\nR8_THREADS=%s\nMAX_DEEP_SIZE=%s\nGC=G1\n' \
+    "$baseline_sha" "$experimental_sha" "$sizes" "$heaps" "$repetitions" "$threads" "$max_deep_size" \
     > "$output_dir/comparison-metadata.txt"
 
 shapes=(binary wide deep mixed)
 for heap in "${heap_sizes[@]}"; do
     for shape in "${shapes[@]}"; do
         for count in "${class_counts[@]}"; do
+            if [[ "$shape" == deep ]] && (( count > max_deep_size )); then
+                printf 'Skipping deep graph with %s classes (MAX_DEEP_SIZE=%s)\n' "$count" "$max_deep_size"
+                continue
+            fi
             for ((repetition = 1; repetition <= repetitions; repetition++)); do
                 if (( repetition % 2 == 1 )); then
                     variants=(baseline experimental)
@@ -80,7 +86,7 @@ for heap in "${heap_sizes[@]}"; do
     done
 done
 
-python3 - "$output_dir" "$sizes" "$heaps" "$repetitions" <<'PY'
+python3 - "$output_dir" "$sizes" "$heaps" "$repetitions" "$max_deep_size" <<'PY'
 import csv
 import itertools
 import pathlib
@@ -91,6 +97,7 @@ root = pathlib.Path(sys.argv[1])
 sizes = [value for value in sys.argv[2].split(",") if value]
 heaps = [value for value in sys.argv[3].split(",") if value]
 repetitions = int(sys.argv[4])
+max_deep_size = int(sys.argv[5])
 shapes = ["binary", "wide", "deep", "mixed"]
 variants = ["baseline", "experimental"]
 records = []
@@ -119,6 +126,7 @@ expected = {
     for heap, shape, size, repetition in itertools.product(
         heaps, shapes, sizes, range(1, repetitions + 1)
     )
+    if shape != "deep" or int(size) <= max_deep_size
 }
 assert set(by_pair) == expected, (len(by_pair), len(expected), sorted(expected - set(by_pair)))
 for key, pair in by_pair.items():
@@ -158,6 +166,8 @@ summary_fields = [
 ]
 summary_rows = []
 for heap, shape, size in itertools.product(heaps, shapes, sizes):
+    if (heap, shape, size, 1) not in by_pair:
+        continue
     pairs = [by_pair[(heap, shape, size, repetition)] for repetition in range(1, repetitions + 1)]
     paired_successes = [
         pair for pair in pairs

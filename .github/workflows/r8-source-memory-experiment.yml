@@ -19,6 +19,11 @@ on:
         required: true
         default: "512m"
         type: string
+      max_deep_size:
+        description: Largest deep-chain workload (higher sizes are skipped to avoid quadratic runtime)
+        required: true
+        default: "50000"
+        type: string
       repetitions:
         description: Repetitions per size, graph shape, and heap
         required: true
@@ -130,6 +135,7 @@ jobs:
         env:
           SIZES: ${{ inputs.sizes || '10000,50000,100000' }}
           HEAPS: ${{ inputs.heaps || '512m' }}
+          MAX_DEEP_SIZE: ${{ inputs.max_deep_size || '50000' }}
           REPETITIONS: ${{ inputs.repetitions || '3' }}
           R8_THREADS: "4"
         run: |

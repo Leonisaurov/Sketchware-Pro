@@ -310,6 +310,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `501f667` — log pinned HotSpot run evidence, reject skipped memory comparisons, and test Activity cancellation.
 - `7a60f4c` — add the pinned R8 source candidate and controlled comparison/profile workflow.
 - `2383957` — record successful baseline/candidate source builds and pending validation status.
+- `583c140` — scope R8 tests to call-graph changes.
+- `0c95fed` — skip the unavailable internal R8 test dependencies.
+- `3b514b1` — invoke the source comparator through Bash.
+- `bdf7b5f` — record the benchmark run and correct its script invocation.
+- `535748e` — record the long-running deep-graph comparison and cancellation.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -436,8 +441,12 @@ historical only; the post-GC dominators could not be indexed or compared in this
   the comparator lacked its executable bit. The workflow now invokes it explicitly with `bash`;
   paired measurements and profiles are still pending. Manual run `51084325405` on commit `bdf7b5f`
   passed both source builds and official non-internal `CallGraph` tests, and has remained in the
-  sequential benchmark step for over 90 minutes; GitHub does not expose live step logs. The run is
-  still active, so no performance result or accepted optimization is claimed.
+  sequential benchmark step for over 2.5 hours; GitHub does not expose live step logs. Its matrix
+  included a 100k `deep` graph, for which the pinned implementation rescans all remaining nodes per
+  wave, so the run was canceled before any final CSV/profile artifact became available. The next
+  workflow revision now caps `deep` at 50k by default while retaining 100k for the other shapes;
+  `MAX_DEEP_SIZE` remains configurable. The comparator/workflow changes have not yet been pushed or
+  rerun, so the candidate has no measured performance result yet.
 - Current R8 `main` snapshot
   `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
   `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements
@@ -565,7 +574,7 @@ public-domain) notices are present for the PoC.
 
 ## Next validation gates
 
-1. Publish the targeted-test workflow update, then inspect its new run after official call-graph
+1. Publish the bounded-depth workflow update, then inspect its new run after official call-graph
    tests, paired benchmarks, HPROF/JFR capture, and MAT reports finish; archive the artifact and
    report all failures as well as successes.
 2. Use the same R8 commit to sweep minimum successful heaps (256/384/512/768/1024 MiB) with at least

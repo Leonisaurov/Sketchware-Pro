@@ -421,8 +421,11 @@ historical only; the post-GC dominators could not be indexed or compared in this
   and pairs repeated workloads with identical inputs, heap, G1, and four workers. It also captures live/post-GC
   HPROFs for both JARs and 50k JFR profiles outside timed comparisons, then generates Eclipse MAT
   suspects/overview/top-components reports. The exact source patch, JAR hashes, run metadata, CSVs,
-  profiles, and reports are retained as a CI artifact. This workflow has not yet run; no source-level
-  result or accepted optimization is claimed.
+  profiles, and reports are retained as a CI artifact. Run `50987519421` on commit `7a60f4c`
+  checked out the pinned source and successfully built both the unmodified baseline and patched
+  candidate; the official R8 test suite is still running, and the benchmark/profiling stages have not
+  started. This confirms patch applicability/buildability only; no source-level performance result or
+  accepted optimization is claimed yet.
 - The prior live and post-GC HPROFs referenced above are absent from this checkout; their MAT figures
   remain historical until the workflow regenerates and re-analyzes comparable dumps. No production R8
   source or Sketchware compiler dependency has been changed, and no experimental R8 JAR is integrated

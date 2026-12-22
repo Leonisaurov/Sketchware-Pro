@@ -192,9 +192,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   only in a build that packages the runtime. The x86_64 CI integration instrumentation calls the
   real `ProjectBuilder` pipeline through AAPT2 resource linking, ECJ Java compilation, and
   `runR8()` in ART and HotSpot, comparing DEX class sets, mapping presence, kept classes, backend
-  phase, and child PID. It then uses Sketchware's DEX packaging and test-key signing methods, installs
-  the generated APK in the emulator, launches its Activity, and checks a visible success marker. The
-  new job has not yet run on CI, so this is test coverage added, not a passing functional result.
+  phase, and child PID. It then uses Sketchware's DEX packaging and test-key signing methods and
+  exports both signed APKs for the emulator host to install and launch; a generated Activity log
+  marker is required for each. The job has not yet completed this validation, so no passing functional
+  result is claimed.
   The first integration run, `50944357960` (`66cd273`), and the regular Android build both failed
   during Gradle configuration because the asset source set initially received a Gradle directory
   `Provider` instead of its resolved `File`; AGP's compatibility extension also did not expose the
@@ -224,12 +225,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   extracted JAR, and the integration test asserts it exists before AAPT2. This LFS correction has not
   yet been validated by CI. The test project uses private `filesDir` paths and logs the AAPT2 call.
   Run `50962433172` passed the normal app build, test fixture ZIP check, and six existing ART tests.
-  The ProjectBuilder test advanced through AAPT2, ECJ, both DEX/mapping assertions, APK creation, and
-  test-key signing, then failed while installing its first (ART) APK: the temp file was under the
-  app-specific external `Android/data` directory, and `UiAutomation` captured no `pm` stderr. It did
-  not reach the HotSpot compile. The test now stages into shared `Downloads` and redirects both
-  streams from `pm install`, so the next run either proceeds through ART and HotSpot or reports the
-  exact install rejection.
+  The ProjectBuilder test advanced through AAPT2, ECJ, ART DEX/mapping, APK creation, and test-key
+  signing, but `UiAutomation.executeShellCommand()` returned empty output for installation and the
+  test stopped before HotSpot. Run `50968325301` reproduced that same install failure after otherwise
+  successful builds; the worker ART suite passed. The instrumentation now exports both APKs and a
+  host-side `adb` script installs/launches them, saving install/launch/app-log results. This revised
+  end-to-end check has not yet run.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

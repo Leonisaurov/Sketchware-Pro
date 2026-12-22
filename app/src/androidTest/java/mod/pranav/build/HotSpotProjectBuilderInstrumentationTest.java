@@ -5,16 +5,11 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
-import android.content.Intent;
 import android.os.Environment;
-import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
-import androidx.test.uiautomator.By;
-import androidx.test.uiautomator.UiDevice;
-import androidx.test.uiautomator.Until;
 
 import dalvik.system.DexFile;
 
@@ -22,7 +17,6 @@ import org.junit.Test;
 import org.junit.Assume;
 import org.junit.runner.RunWith;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -33,7 +27,6 @@ import java.util.HashMap;
 import java.util.Set;
 import java.util.UUID;
 import java.util.TreeSet;
-import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -62,8 +55,8 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         String appPackage = "pro.sketchware.test.hotspot" + projectId.substring("hotspot_ci_".length());
         String dexValidation = "not_checked";
         ProjectBuilder builder = null;
-        File installApk = null;
-        UiDevice device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        File artApk = null;
+        File hotspotApk = null;
         try {
             HashMap<String, Object> metadata = createMetadata(projectId, appPackage);
             yq project = new yq(context, projectDirectory.getAbsolutePath(), metadata);
@@ -127,9 +120,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     Environment.DIRECTORY_DOWNLOADS);
             assertTrue("Emulator Downloads directory is not writable",
                     downloadsDirectory.isDirectory() || downloadsDirectory.mkdirs());
-            installApk = new File(downloadsDirectory, projectId + ".apk");
-            installAndLaunch(context, appPackage, new File(project.finalToInstallApkPath),
-                    installApk, device);
+            artApk = new File(downloadsDirectory, projectId + "-art.apk");
+            hotspotApk = new File(downloadsDirectory, projectId + "-hotspot.apk");
+            stageGeneratedApk(new File(project.finalToInstallApkPath), artApk);
 
             settings.setR8Backend(R8BackendFactory.EMBEDDED_HOTSPOT);
             builder.runR8();
@@ -156,11 +149,13 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             builder.getDexFilesReady();
             builder.buildApk();
             builder.signDebugApk();
-            installAndLaunch(context, appPackage, new File(project.finalToInstallApkPath),
-                    installApk, device);
+            stageGeneratedApk(new File(project.finalToInstallApkPath), hotspotApk);
             dexValidation = "passed";
+            Log.i(TAG, "HOTSPOT_PROJECT_BUILDER_APKS package=" + appPackage
+                    + " art=" + artApk.getAbsolutePath()
+                    + " hotspot=" + hotspotApk.getAbsolutePath());
             Log.i(TAG, "HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED backend=embedded_hotspot"
-                    + " artApkInstalledAndLaunched=true hotspotApkInstalledAndLaunched=true"
+                    + " artApkPackaged=true hotspotApkPackaged=true"
                     + " artClasses=" + artDexClasses.size()
                     + " hotspotClasses=" + hotspotDexClasses.size()
                     + " childPid=" + hotspotDiagnostics.getProcessPid()
@@ -169,11 +164,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     + " dexValidation=" + dexValidation);
         } finally {
             if (builder != null) builder.cancelR8Compilation();
-            if (installApk != null) installApk.delete();
-            try {
-                runShell("pm uninstall " + appPackage);
-            } catch (Exception error) {
-                Log.w(TAG, "Could not uninstall the test-generated application", error);
+            if (!"passed".equals(dexValidation)) {
+                if (artApk != null) artApk.delete();
+                if (hotspotApk != null) hotspotApk.delete();
             }
             deleteRecursively(projectDirectory);
             deleteRecursively(new File(FileUtil.getExternalStorageDir(),
@@ -210,10 +203,12 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         return "package " + packageName + ";\n"
                 + "import android.app.Activity;\n"
                 + "import android.os.Bundle;\n"
+                + "import android.util.Log;\n"
                 + "import android.widget.TextView;\n"
                 + "public final class MainActivity extends Activity {\n"
                 + "  @Override public void onCreate(Bundle state) {\n"
                 + "    super.onCreate(state);\n"
+                + "    Log.i(\"SketchwareProjectBuilderSample\", \"HOTSPOT_PROJECT_APK_OK\");\n"
                 + "    TextView marker = new TextView(this);\n"
                 + "    marker.setText(\"HOTSPOT_PROJECT_APK_OK\");\n"
                 + "    setContentView(marker);\n"
@@ -268,42 +263,17 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         }
     }
 
-    private static void installAndLaunch(Context context, String packageName, File generatedApk,
-            File installApk, UiDevice device) throws Exception {
+    private static void stageGeneratedApk(File generatedApk, File stagedApk) throws Exception {
         assertTrue("ProjectBuilder produced an empty or missing APK: " + generatedApk,
                 generatedApk.isFile() && generatedApk.length() > 0);
         try (FileInputStream input = new FileInputStream(generatedApk);
-                FileOutputStream output = new FileOutputStream(installApk)) {
+                FileOutputStream output = new FileOutputStream(stagedApk)) {
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
         }
         assertTrue("Could not stage generated APK for package installation",
-                installApk.isFile() && installApk.length() > 0);
-        runShell("am force-stop " + packageName);
-        String installOutput = runShell("pm install -r -t -g '"
-                + installApk.getAbsolutePath() + "' 2>&1");
-        assertTrue("Generated Sketchware APK did not install: " + installOutput,
-                installOutput.contains("Success"));
-        Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-        assertNotNull("Generated APK has no launchable Activity", launchIntent);
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(launchIntent);
-        assertTrue("Generated APK Activity did not show its success marker",
-                device.wait(Until.hasObject(By.text("HOTSPOT_PROJECT_APK_OK")),
-                        TimeUnit.SECONDS.toMillis(20)));
-    }
-
-    private static String runShell(String command) throws Exception {
-        try (ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().executeShellCommand(command);
-                FileInputStream input = new FileInputStream(descriptor.getFileDescriptor());
-                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
-            return output.toString(StandardCharsets.UTF_8.name());
-        }
+                stagedApk.isFile() && stagedApk.length() > 0);
     }
 
     private static void deleteRecursively(File file) {

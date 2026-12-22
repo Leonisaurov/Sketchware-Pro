@@ -305,7 +305,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot-project-builder/instrumentation.txt pro.sketchware HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED
+            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot-project-builder/instrumentation.txt pro.sketchware HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED && bash .github/scripts/install-generated-project-apks.sh .ci-artifacts/hotspot-project-builder/logcat.txt .ci-artifacts/hotspot-project-builder
 
       - name: Upload ProjectBuilder logs only
         if: always()

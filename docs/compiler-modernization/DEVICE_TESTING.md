@@ -72,9 +72,10 @@ results.
 ## CI
 
 `.github/workflows/compiler-modernization.yml` runs unit tests and builds Sketchware plus the HotSpot
-diagnostic app and instrumentation APKs on pushes to `feat/compiler-modernization`. A separate API
-35 x86_64 emulator jobs independently install and run the Sketchware and HotSpot instrumentation
-suites, so an experimental runtime-build failure does not hide an ART-worker result. Each build
+diagnostic app and instrumentation APKs on pushes to `feat/compiler-modernization`. Separate API 35
+x86_64 emulator jobs independently install and run the Sketchware and HotSpot instrumentation
+suites, so an experimental runtime-build failure does not hide an ART-worker result. CI also builds
+and uploads an ARM64 HotSpot APK/instrumentation pair, but does not execute that variant. Each build
 uploads its APKs independently, and failures fail the workflow rather than reporting a skipped pass.
 If a hosted runner has no usable virtualization, its emulator job fails and the uploaded APKs can
 still be tested on a physical device using the steps above.

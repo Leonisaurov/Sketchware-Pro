@@ -22,7 +22,7 @@ if (runtimeArtifact == null) {
 
 def fixtureSource = rootProject.file("../r8-memory-lab/SyntheticJarGenerator.java")
 def fixtureClasses = layout.buildDirectory.dir("hotspot-fixture-generator/classes")
-def generatedAssets = layout.buildDirectory.dir("generated/hotspot-assets/assets")
+def generatedAssets = layout.buildDirectory.dir("generated/hotspot-assets/${hotspotAbi}/assets")
 def diagnosticR8 = configurations.create("diagnosticR8")
 
 dependencies {

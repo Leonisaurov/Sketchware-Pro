@@ -117,15 +117,26 @@ jobs:
             -p tools/hotspot-diagnostic \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
+          mkdir -p build/hotspot-diagnostic-artifacts/x86_64
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
+            build/hotspot-diagnostic-artifacts/x86_64/hotspot-diagnostic-debug.apk
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            build/hotspot-diagnostic-artifacts/x86_64/hotspot-diagnostic-debug-androidTest.apk
+          ./gradlew --no-daemon --max-workers=2 \
+            -p tools/hotspot-diagnostic \
+            -PhotspotAbi=arm64-v8a \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+          mkdir -p build/hotspot-diagnostic-artifacts/arm64-v8a
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
+            build/hotspot-diagnostic-artifacts/arm64-v8a/hotspot-diagnostic-debug.apk
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            build/hotspot-diagnostic-artifacts/arm64-v8a/hotspot-diagnostic-debug-androidTest.apk
 
       - name: Stage diagnostic APKs
         if: always()
         run: |
           mkdir -p build/hotspot-diagnostic-artifacts
-          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
-            build/hotspot-diagnostic-artifacts/hotspot-diagnostic-debug.apk 2>/dev/null || true
-          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            build/hotspot-diagnostic-artifacts/hotspot-diagnostic-debug-androidTest.apk 2>/dev/null || true
 
       - name: Upload HotSpot diagnostic APKs
         if: always()
@@ -217,7 +228,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/hotspot-diagnostic-debug.apk diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
+            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/x86_64/hotspot-diagnostic-debug.apk diagnostic-apks/x86_64/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
 
       - name: Upload HotSpot emulator logs and memory diagnostics
         if: always()

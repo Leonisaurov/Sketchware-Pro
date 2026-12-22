@@ -9,8 +9,9 @@ ADB-launched shell is required at runtime.
 ## Build
 
 The build requires the Android SDK platform `android-37.0`, Build Tools `37.0.0`, JDK 17+, network
-access, and enough disk for the runtime archive, the 400,000-class fixture, the APK, and extraction
-on a device. The default ABI is x86_64 for CI; build the physical-device variant with:
+access, and enough disk for both runtime archives, the 400,000-class fixture, APKs, and extraction
+on a device. CI builds/tests x86_64 and also publishes an ARM64 app/instrumentation APK pair for
+physical-device testing. Build just the physical-device variant locally with:
 
 ```sh
 ./gradlew -p tools/hotspot-diagnostic :app:assembleDebug :app:assembleDebugAndroidTest

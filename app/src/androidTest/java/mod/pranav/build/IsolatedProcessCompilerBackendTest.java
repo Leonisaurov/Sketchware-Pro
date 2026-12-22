@@ -72,6 +72,8 @@ public final class IsolatedProcessCompilerBackendTest {
                     .anyMatch(message -> message.contains("R8 is running")));
             assertTrue("Worker did not report its heap limit",
                     result.getDiagnostics().getHeapMaxBytes() > 0);
+            assertTrue("Worker process PSS was not reported",
+                    result.getDiagnostics().getProcessPssKb() > 0);
             int workerPid = result.getDiagnostics().getProcessPid();
             assertTrue("Worker PID was not returned", workerPid > 0);
             assertTrue("R8 ran in the editor process", workerPid != Process.myPid());
@@ -109,8 +111,8 @@ public final class IsolatedProcessCompilerBackendTest {
                     26, 1, new File(testDirectory, "dex").getAbsolutePath(),
                     new File(testDirectory, "mapping.txt").getAbsolutePath());
 
-            CompilationResult result = new IsolatedProcessCompilerBackend(context)
-                    .compile(request, null);
+            IsolatedProcessCompilerBackend backend = new IsolatedProcessCompilerBackend(context);
+            CompilationResult result = backend.compile(request, null);
 
             assertFalse(result.isSuccess());
             assertNotNull(result.getDiagnostics());
@@ -119,6 +121,24 @@ public final class IsolatedProcessCompilerBackendTest {
                     new File(testDirectory, "dex").exists());
             assertFalse("Failed compilation left a mapping file",
                     new File(testDirectory, "mapping.txt").exists());
+            assertTrue("Failed worker PID was not recorded",
+                    result.getDiagnostics().getProcessPid() > 0);
+            assertTrue("Failed worker process PSS was not reported",
+                    result.getDiagnostics().getProcessPssKb() > 0);
+            assertTrue("Failed compiler process retained memory",
+                    awaitWorkerExit(context, result.getDiagnostics().getProcessPid()));
+
+            File programJar = new File(testDirectory, "program.jar");
+            createProgramJar(programJar);
+            CompilationRequest retryRequest = new CompilationRequest("instrumentation-r8-retry",
+                    new String[]{"-keep class sample.Main { public static void main(java.lang.String[]); }"},
+                    new String[0], new String[]{libraryJar.getAbsolutePath()},
+                    new String[]{programJar.getAbsolutePath()}, 26, 1,
+                    new File(testDirectory, "retry-dex").getAbsolutePath(),
+                    new File(testDirectory, "retry-mapping.txt").getAbsolutePath());
+            CompilationResult retryResult = backend.compile(retryRequest, null);
+            assertTrue(retryResult.getDiagnostics().getCategory() + ": "
+                    + retryResult.getDiagnostics().getMessage(), retryResult.isSuccess());
             assertEquals("pro.sketchware", context.getPackageName());
         } finally {
             deleteRecursively(testDirectory);
@@ -181,7 +201,7 @@ public final class IsolatedProcessCompilerBackendTest {
     }
 
     @Test
-    public void busyConcurrentRequestDoesNotKillTheActiveCompilation() throws Exception {
+    public void concurrentRequestsAreSerializedWithoutLosingEitherCompilation() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File testDirectory = new File(context.getCacheDir(), "r8-worker-busy-" + UUID.randomUUID());
         assertTrue("Could not create fixture directory", testDirectory.mkdirs());
@@ -192,6 +212,7 @@ public final class IsolatedProcessCompilerBackendTest {
             createProgramJar(programJar, 5000);
             createLibraryJar(libraryJar);
             CountDownLatch firstWorkerStarted = new CountDownLatch(1);
+            CountDownLatch secondWorkerStarted = new CountDownLatch(1);
             CompilationRequest firstRequest = new CompilationRequest("instrumentation-r8-first",
                     new String[]{"-keep class sample.Main { public static void main(java.lang.String[]); }"},
                     new String[0], new String[]{libraryJar.getAbsolutePath()},
@@ -211,15 +232,20 @@ public final class IsolatedProcessCompilerBackendTest {
                     }));
             assertTrue("First compiler worker did not start",
                     firstWorkerStarted.await(10, TimeUnit.SECONDS));
-            CompilationResult second = callers.submit(() ->
-                    new IsolatedProcessCompilerBackend(context).compile(secondRequest, null))
-                    .get(20, TimeUnit.SECONDS);
-
-            assertFalse(second.isSuccess());
-            assertEquals(BuildDiagnostics.BUSY, second.getDiagnostics().getCategory());
+            Future<CompilationResult> second = callers.submit(() ->
+                    new IsolatedProcessCompilerBackend(context).compile(secondRequest, message -> {
+                        if ("R8 worker started".equals(message)) secondWorkerStarted.countDown();
+                    }));
             CompilationResult firstResult = first.get(60, TimeUnit.SECONDS);
             assertTrue(firstResult.getDiagnostics().getCategory() + ": "
                     + firstResult.getDiagnostics().getMessage(), firstResult.isSuccess());
+            assertTrue("Queued compiler worker did not start",
+                    secondWorkerStarted.await(10, TimeUnit.SECONDS));
+            CompilationResult secondResult = second.get(60, TimeUnit.SECONDS);
+            assertTrue(secondResult.getDiagnostics().getCategory() + ": "
+                    + secondResult.getDiagnostics().getMessage(), secondResult.isSuccess());
+            assertTrue(new File(testDirectory, "first-dex/classes.dex").isFile());
+            assertTrue(new File(testDirectory, "second-dex/classes.dex").isFile());
         } finally {
             callers.shutdownNow();
             deleteRecursively(testDirectory);

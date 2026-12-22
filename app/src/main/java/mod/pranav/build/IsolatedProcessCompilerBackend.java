@@ -23,7 +23,7 @@ public final class IsolatedProcessCompilerBackend implements CompilerBackend {
     private static final long SERVICE_CONNECT_TIMEOUT_SECONDS = 20;
     private static final long COMPILATION_TIMEOUT_SECONDS = 30 * 60;
     private static final long POLL_INTERVAL_MILLIS = 100;
-    private static final Semaphore WORKER_PROCESS_LOCK = new Semaphore(1);
+    private static final Semaphore WORKER_PROCESS_LOCK = new Semaphore(1, true);
 
     private final Context context;
     private volatile CompileSession activeSession;
@@ -171,12 +171,14 @@ public final class IsolatedProcessCompilerBackend implements CompilerBackend {
             }
         };
 
-        if (!WORKER_PROCESS_LOCK.tryAcquire()) {
+        if (!acquireWorkerProcessLock(session)) {
             clearState(session);
-            return session.cancellationRequested
-                    ? cancelledResult()
-                    : failure(BuildDiagnostics.busy(
-                            "An isolated compiler request is already active"));
+            return cancelledResult();
+        }
+        if (session.cancellationRequested) {
+            clearState(session);
+            WORKER_PROCESS_LOCK.release();
+            return cancelledResult();
         }
 
         try {
@@ -278,18 +280,31 @@ public final class IsolatedProcessCompilerBackend implements CompilerBackend {
             return CompilationResult.failure(BuildDiagnostics.serviceDied(
                     "Compiler worker interaction failed: " + error.getMessage()), error);
         } finally {
-            terminateCompilerWorker(session);
-            if (session.bound) {
+            try {
                 try {
-                    context.unbindService(session.connection);
-                } catch (IllegalArgumentException ignored) {
+                    terminateCompilerWorker(session);
+                } catch (RuntimeException error) {
+                    if (session.ownsWorkerProcess && session.workerPid > 0
+                            && session.workerPid != android.os.Process.myPid()) {
+                        try {
+                            android.os.Process.killProcess(session.workerPid);
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
                 }
+                if (session.bound) {
+                    try {
+                        context.unbindService(session.connection);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                if (session.requestSent && !compilationSucceeded) {
+                    cleanupFailedOutputs(request);
+                }
+            } finally {
+                clearState(session);
+                WORKER_PROCESS_LOCK.release();
             }
-            if (session.requestSent && !compilationSucceeded) {
-                cleanupFailedOutputs(request);
-            }
-            clearState(session);
-            WORKER_PROCESS_LOCK.release();
         }
     }
 
@@ -359,6 +374,19 @@ public final class IsolatedProcessCompilerBackend implements CompilerBackend {
                 }
             }
         }
+    }
+
+    private boolean acquireWorkerProcessLock(CompileSession session) {
+        try {
+            while (!session.cancellationRequested) {
+                if (WORKER_PROCESS_LOCK.tryAcquire(POLL_INTERVAL_MILLIS,
+                        TimeUnit.MILLISECONDS)) return true;
+                if (Thread.currentThread().isInterrupted()) return false;
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+        return false;
     }
 
     private boolean isWorkerProcessRunning(CompileSession session) {

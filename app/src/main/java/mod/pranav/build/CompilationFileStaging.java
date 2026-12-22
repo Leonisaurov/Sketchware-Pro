@@ -1,15 +1,17 @@
 package mod.pranav.build;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 final class CompilationFileStaging {
@@ -21,10 +23,12 @@ final class CompilationFileStaging {
     private final File backupMappingFile;
     private final File transactionMarker;
     private final File lockFile;
+    private final String requestId;
     private FileChannel lockChannel;
     private FileLock fileLock;
 
     CompilationFileStaging(CompilationRequest request) {
+        requestId = request.getRequestId();
         outputDirectory = new File(request.getOutputDirectory()).getAbsoluteFile();
         mappingFile = new File(request.getMappingOutput()).getAbsoluteFile();
         File outputParent = outputDirectory.getParentFile();
@@ -57,8 +61,8 @@ final class CompilationFileStaging {
         if (outputParent != null && !outputParent.isDirectory() && !outputParent.mkdirs()) {
             throw new IOException("Could not create R8 output parent: " + outputParent);
         }
-        acquireLock();
         try {
+            acquireLock();
             recoverInterruptedPublish();
             deleteRecursively(stagedOutputDirectory);
             deleteFile(stagedMappingFile);
@@ -86,8 +90,10 @@ final class CompilationFileStaging {
         if (!stagedMappingFile.exists() && !stagedMappingFile.createNewFile()) {
             throw new IOException("R8 did not create its staged mapping file");
         }
+        int originalOutputs = (outputDirectory.exists() ? 1 : 0)
+                | (mappingFile.exists() ? 2 : 0);
         try (FileOutputStream marker = new FileOutputStream(transactionMarker)) {
-            marker.write(1);
+            marker.write(originalOutputs);
             marker.getFD().sync();
         }
 
@@ -128,8 +134,10 @@ final class CompilationFileStaging {
     }
 
     void cleanupStaging() throws IOException {
-        acquireLock();
+        if (!lockOwnerMatches()) return;
+        acquireLock(false);
         try {
+            if (!lockOwnerMatches()) return;
             recoverInterruptedPublish();
             deleteRecursively(stagedOutputDirectory);
             deleteFile(stagedMappingFile);
@@ -139,8 +147,10 @@ final class CompilationFileStaging {
     }
 
     void cleanupFailedOutputs() throws IOException {
-        acquireLock();
+        if (!lockOwnerMatches()) return;
+        acquireLock(false);
         try {
+            if (!lockOwnerMatches()) return;
             recoverInterruptedPublish();
             deleteRecursively(outputDirectory);
             deleteFile(mappingFile);
@@ -152,6 +162,10 @@ final class CompilationFileStaging {
     }
 
     private void acquireLock() throws IOException {
+        acquireLock(true);
+    }
+
+    private void acquireLock(boolean recordOwner) throws IOException {
         if (fileLock != null && fileLock.isValid()) return;
         lockChannel = new RandomAccessFile(lockFile, "rw").getChannel();
         try {
@@ -165,6 +179,21 @@ final class CompilationFileStaging {
             lockChannel.close();
             lockChannel = null;
             throw new IOException("R8 is already compiling to this output path");
+        }
+        if (recordOwner) {
+            byte[] owner = (requestId + "\n").getBytes(StandardCharsets.UTF_8);
+            lockChannel.truncate(0);
+            lockChannel.position(0);
+            ByteBuffer buffer = ByteBuffer.wrap(owner);
+            while (buffer.hasRemaining()) lockChannel.write(buffer);
+            lockChannel.force(true);
+        }
+    }
+
+    private boolean lockOwnerMatches() throws IOException {
+        if (!lockFile.isFile()) return false;
+        try (RandomAccessFile owner = new RandomAccessFile(lockFile, "r")) {
+            return requestId.equals(owner.readLine());
         }
     }
 
@@ -192,10 +221,21 @@ final class CompilationFileStaging {
 
     private void recoverInterruptedPublish() throws IOException {
         if (transactionMarker.exists()) {
-            deleteRecursively(outputDirectory);
-            deleteFile(mappingFile);
-            rollbackPublication(backupOutputDirectory.exists(), backupMappingFile.exists(),
-                    false, false);
+            int originalOutputs;
+            try (FileInputStream marker = new FileInputStream(transactionMarker)) {
+                originalOutputs = marker.read();
+            }
+            boolean hadOutput = (originalOutputs & 1) != 0;
+            boolean hadMapping = (originalOutputs & 2) != 0;
+            boolean outputWasMoved = backupOutputDirectory.exists();
+            boolean mappingWasMoved = backupMappingFile.exists();
+            if (!hadOutput || outputWasMoved) deleteRecursively(outputDirectory);
+            if (!hadMapping || mappingWasMoved) deleteFile(mappingFile);
+            if (outputWasMoved) moveAtomically(backupOutputDirectory, outputDirectory);
+            if (mappingWasMoved) moveAtomically(backupMappingFile, mappingFile);
+            if (!transactionMarker.delete()) {
+                throw new IOException("Could not clear interrupted R8 publication marker");
+            }
             return;
         }
         deleteRecursively(backupOutputDirectory);

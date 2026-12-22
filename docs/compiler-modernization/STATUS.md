@@ -422,15 +422,16 @@ historical only; the post-GC dominators could not be indexed or compared in this
 - `.github/workflows/r8-source-memory-experiment.yml` clones the exact source tag and asserts commit
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`, pins `depot_tools` to
   `5aa429223a9311d10460e5e96947e68abb591119`, builds/tests with JDK 11, and measures both separately
-  built JARs with JDK 21. It runs the official `tools/test.py --no_internal` suite on the candidate
+  built JARs with JDK 21. It runs official `tools/test.py CallGraph` tests on the candidate
   and pairs repeated workloads with identical inputs, heap, G1, and four workers. It also captures live/post-GC
   HPROFs for both JARs and 50k JFR profiles outside timed comparisons, then generates Eclipse MAT
   suspects/overview/top-components reports. The exact source patch, JAR hashes, run metadata, CSVs,
   profiles, and reports are retained as a CI artifact. Run `50987519421` on commit `7a60f4c`
   checked out the pinned source and successfully built both the unmodified baseline and patched
-  candidate; the official R8 test suite is still running, and the benchmark/profiling stages have not
-  started. This confirms patch applicability/buildability only; no source-level performance result or
-  accepted optimization is claimed yet.
+  candidate, but its all-tests `--no_internal` step ran for about 2.5 hours without completing. That
+  broad run was canceled before benchmarks; the workflow now uses the official `CallGraph`-filtered
+  tests and awaits a new run. Only patch applicability/buildability is established; no source-level
+  performance result or accepted optimization is claimed yet.
 - Inspection of the later R8 main-history commit
   [`b14542cc80ed29327f979e3327ea968d1c20747d`](https://r8.googlesource.com/r8/+/b14542cc80ed29327f979e3327ea968d1c20747d)
   found a broader call-graph refactor: `CallGraphBase.extractNodes()` tracks per-node remaining
@@ -558,9 +559,9 @@ public-domain) notices are present for the PoC.
 
 ## Next validation gates
 
-1. Publish the current `STATUS.md` hand-off and inspect run `50987519421` after the official tests,
-   paired benchmarks, HPROF/JFR capture, and MAT reports finish; archive its artifact and report all
-   failures as well as successes.
+1. Publish the targeted-test workflow update, then inspect its new run after official call-graph
+   tests, paired benchmarks, HPROF/JFR capture, and MAT reports finish; archive the artifact and
+   report all failures as well as successes.
 2. Use the same R8 commit to sweep minimum successful heaps (256/384/512/768/1024 MiB) with at least
    three repetitions, then extend to 200k/400k classes where CI time and memory allow.
 3. Accept or reject ProgramMethodSet pre-sizing from paired CPU/memory/results and test evidence;

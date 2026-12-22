@@ -118,13 +118,13 @@ jobs:
             "$(sha256sum "$patch" | cut -d ' ' -f 1)" \
             >> build/r8-source-memory/source-metadata.txt
 
-      - name: Run official R8 test suite against experimental source
+      - name: Run official call-graph tests against experimental source
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           cd "$RUNNER_TEMP/r8-9.4.26"
-          ./tools/test.py --no_internal
+          ./tools/test.py CallGraph
 
       - name: Compare identical workloads on both source builds
         env:

@@ -68,7 +68,7 @@ an accepted optimization.
 
 The `R8 source memory experiment` GitHub Actions workflow checks out that exact source commit,
 builds an unmodified reference JAR and a second JAR with only the patch applied, runs R8's official
-`tools/test.py --no_internal` suite against the candidate, then compares both JARs in the same JDK 21
+`CallGraph`-filtered tests against the candidate, then compares both JARs in the same JDK 21
 measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build guidance. It
 defaults to three repetitions at 10k, 50k, and 100k classes, 512 MiB, G1, four workers, and all four
 graph shapes. Dispatch inputs can extend sizes and heaps (for example `200000,400000` and

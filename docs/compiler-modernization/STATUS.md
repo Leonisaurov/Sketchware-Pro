@@ -100,11 +100,14 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   did start the HotSpot child, apply a 1-GiB heap, run R8 to exit 0, and produce one DEX file. The
   smoke test then failed because PSS was 0 before its `DexFile` validation ran; the 400k/512-MiB
   comparison was skipped below the 2.5-GiB free-memory threshold. This is partial runtime evidence,
-  not a valid-DEX, PSS, 512-MiB, or production-integration result. The checksums match the release
-  `SHA256SUMS`: x86_64 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; ARM64
+  not an ART-validated DEX, PSS, 512-MiB, or production-integration result. Release `SHA256SUMS`:
+  x86_64 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; ARM64
   `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`. Run `50925505464` built and
   uploaded the first x86_64 APKs, but failed before instrumentation. The current local delta adds
-  RSS fallback and a longer 10k smoke fixture; it is not yet remotely verified.
+  RSS fallback and a longer 10k smoke fixture. Run `50933568910` has successfully built and uploaded
+  both x86_64 and ARM64 APK pairs; its HotSpot API 35 test and Sketchware build/unit job are still
+  running. Run `50933926431` (child-launch cancellation fix) is queued. No result has yet validated
+  the updated HotSpot measurement tests.
 - **M2.4 retained memory:** the prior live-Hprof summary identifies retained call-graph/wave data.
   The post-GC HPROF referenced in the previous hand-off is not present at the recorded build path in
   this checkout; its dominators cannot be indexed here, so no overlap conclusion is claimed.
@@ -160,6 +163,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `d0b3cdc` — repair current Android SDK setup and instrumentation result gating.
 - `2802c1e` — harden isolated-worker lifecycle, cancellation, and staged output publication.
 - `7a74c61` — add the separate experimental HotSpot diagnostic app and pinned build inputs.
+- `385c22a` — run instrumentation in a single Bash helper and preserve nested APK artifact paths.
+- `d0c8f8a` — add the ARM64 diagnostic APK variant.
+- `4597dd5` — separate x86_64/ARM64 build jobs and extend app-level diagnostics.
+- `fadbc36` — honor cancellation at the HotSpot child-launch boundary.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.

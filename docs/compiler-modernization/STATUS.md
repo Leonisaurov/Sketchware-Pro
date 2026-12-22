@@ -211,7 +211,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   Run `50953971924` completed the normal Android build/tests and packaged the fixture, but the
   ProjectBuilder instrumentation failed because the test read an `androidTest` asset using the
   target-app Context. It now reads that fixture from the instrumentation Context; the six existing
-  ART worker tests passed in that run, but no ProjectBuilder build was yet completed.
+  ART worker tests passed in that run, but no ProjectBuilder build was yet completed. The ART
+  worker job also failed because it ran the new HotSpot-only test against the default APK without
+  the experimental runtime; the test now uses a JUnit assumption outside the dedicated variant, and
+  the dedicated job still requires its explicit integration-pass marker.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

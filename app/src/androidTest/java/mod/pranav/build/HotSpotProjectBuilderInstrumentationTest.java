@@ -18,6 +18,7 @@ import androidx.test.uiautomator.Until;
 import dalvik.system.DexFile;
 
 import org.junit.Test;
+import org.junit.Assume;
 import org.junit.runner.RunWith;
 
 import java.io.ByteArrayOutputStream;
@@ -48,7 +49,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
 
     @Test
     public void projectBuilderCompilesSameProjectWithArtAndHotSpot() throws Exception {
-        assertTrue("This test requires the CI-only bundled runtime build",
+        Assume.assumeTrue("HotSpot integration runs only in the runtime-enabled CI variant",
                 pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String projectId = "hotspot_ci_" + UUID.randomUUID().toString().replace("-", "");

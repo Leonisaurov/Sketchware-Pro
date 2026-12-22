@@ -53,8 +53,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String projectId = "hotspot_ci_" + UUID.randomUUID().toString().replace("-", "");
-        File projectDirectory = new File(FileUtil.getExternalStorageDir(),
-                ".sketchware/mysc/" + projectId);
+        File projectDirectory = new File(context.getFilesDir(), "hotspot-projects/" + projectId);
         File classesDirectory = new File(projectDirectory, "bin/classes");
         File dexDirectory = new File(projectDirectory, "bin/dex");
         File mappingFile = new File(projectDirectory, "bin/mapping.txt");
@@ -83,6 +82,13 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             customRules.getParentFile().mkdirs();
             writeText(customRules, "-keep class " + appPackage
                     + ".MainActivity { *; }\n-keep class bench.C000000 { *; }\n");
+            File resourceOutputDirectory = new File(project.resourcesApkPath).getParentFile();
+            assertTrue("ProjectBuilder resource output directory is not writable: "
+                    + resourceOutputDirectory, resourceOutputDirectory.isDirectory()
+                    && resourceOutputDirectory.canWrite());
+            Log.i(TAG, "ProjectBuilder test root=" + projectDirectory
+                    + " resourceOutput=" + project.resourcesApkPath
+                    + " writable=" + resourceOutputDirectory.canWrite());
 
             BuiltInLibraries.extractCompileAssets();
             builder = new ProjectBuilder(context, project);

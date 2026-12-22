@@ -215,6 +215,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   worker job also failed because it ran the new HotSpot-only test against the default APK without
   the experimental runtime; the test now uses a JUnit assumption outside the dedicated variant, and
   the dedicated job still requires its explicit integration-pass marker.
+  Run `50956110979` passed the normal build/unit tests and ART worker suite, but the ProjectBuilder
+  job failed in AAPT2 link with `failed to open APK: I/O error` before Java compilation or R8. The
+  test project now uses app-private `filesDir` paths and checks that the AAPT2 output directory is
+  writable; this diagnosis has not yet been rerun.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

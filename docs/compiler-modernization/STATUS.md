@@ -208,6 +208,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   diagnostic build occupied the runner and both Sketchware jobs remained queued. The long diagnostic
   x86_64 regression and ARM64 packaging jobs are now manual-dispatch jobs; pushes prioritize the
   Sketchware build/unit tests, ART worker instrumentation, and full ProjectBuilder HotSpot test.
+  Run `50953033816` failed both Sketchware builds during configuration because Android Library
+  projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
+  `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.
   Run `50948812156` then assembled the app/runtime successfully but failed compiling the new
   instrumentation test: its `ProguardHandler` import was missing and Android's `DexFile` is not
   `AutoCloseable`. Both test-source errors are fixed locally; no emulator execution has succeeded yet.

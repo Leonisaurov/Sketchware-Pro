@@ -1,9 +1,9 @@
 Third-party components used by the shared HotSpot runtime support library
 
 Apache Commons Compress 1.28.0
-Apache Commons Codec 1.19.0
-Apache Commons IO 2.20.0
-Apache Commons Lang 3.18.0
+Apache Commons Codec
+Apache Commons IO
+Apache Commons Lang
 These Apache Software Foundation components are licensed under the Apache License 2.0.
 The license text is in LICENSE-APACHE-2.0.txt. Where present, each dependency's NOTICE file is
 included under third_party_notices/ in the application assets.

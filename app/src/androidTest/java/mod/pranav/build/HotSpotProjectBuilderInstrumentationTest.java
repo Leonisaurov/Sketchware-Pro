@@ -72,6 +72,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             project.N.isDebugBuild = true;
             extractProgramClasses(context, classesDirectory);
             writeText(new File(project.androidManifestPath), manifest(appPackage));
+            writeText(new File(project.resDirectoryPath + "/values/strings.xml"),
+                    "<resources><string name=\"integration_label\">HotSpot integration"
+                            + "</string></resources>\n");
             writeText(new File(project.javaFilesPath + "/" + appPackage.replace('.', '/')
                     + "/MainActivity.java"), mainActivity(appPackage));
             File customRules = new File(project.proguardFilePath);

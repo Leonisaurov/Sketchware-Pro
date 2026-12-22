@@ -263,7 +263,7 @@ android.androidResources.noCompress += ["xz"]
 
 evaluationDependsOn(":hotspot-runtime")
 def hotspotSupportRuntimeClasspath = project(":hotspot-runtime")
-        .configurations.getByName("runtimeClasspath")
+        .configurations.getByName("debugRuntimeClasspath")
 
 tasks.register("prepareHotspotLibraryNotices") {
     inputs.files(hotspotSupportRuntimeClasspath)

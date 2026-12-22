@@ -105,9 +105,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`. Run `50925505464` built and
   uploaded the first x86_64 APKs, but failed before instrumentation. The current local delta adds
   RSS fallback and a longer 10k smoke fixture. Run `50933568910` has successfully built and uploaded
-  both x86_64 and ARM64 APK pairs; its HotSpot API 35 test and Sketchware build/unit job are still
-  running. Run `50933926431` (child-launch cancellation fix) is queued. No result has yet validated
-  the updated HotSpot measurement tests.
+  both x86_64 and ARM64 APK pairs; the Sketchware build/unit job completed successfully and both
+  API 35 emulator tests are still running. Run `50933926431` (child-launch cancellation fix) is
+  queued. No result has yet validated the updated HotSpot measurement tests.
 - **M2.4 retained memory:** the prior live-Hprof summary identifies retained call-graph/wave data.
   The post-GC HPROF referenced in the previous hand-off is not present at the recorded build path in
   this checkout; its dominators cannot be indexed here, so no overlap conclusion is claimed.

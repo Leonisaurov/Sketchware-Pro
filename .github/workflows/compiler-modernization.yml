@@ -171,24 +171,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
           disable-animations: true
           script: |
-            mkdir -p .ci-artifacts/emulator
-            set +e
-            adb install -r diagnostic-apks/sketchware-debug.apk
-            test_status=$?
-            if [[ "$test_status" -eq 0 ]]; then
-              adb install -r diagnostic-apks/sketchware-debug-androidTest.apk
-              test_status=$?
-            fi
-            if [[ "$test_status" -eq 0 ]]; then
-              bash .github/scripts/run-android-instrumentation.sh \
-                pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner \
-                .ci-artifacts/emulator/sketchware-instrumentation.txt
-              test_status=$?
-            fi
-            adb logcat -d > .ci-artifacts/emulator/logcat.txt 2>&1 || true
-            adb shell dumpsys meminfo pro.sketchware \
-              > .ci-artifacts/emulator/meminfo.txt 2>&1 || true
-            exit "$test_status"
+            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug.apk diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/emulator/instrumentation.txt pro.sketchware
 
       - name: Upload emulator logs and memory diagnostics
         if: always()
@@ -234,24 +217,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
           disable-animations: true
           script: |
-            mkdir -p .ci-artifacts/hotspot
-            set +e
-            adb install -r diagnostic-apks/hotspot-diagnostic-debug.apk
-            test_status=$?
-            if [[ "$test_status" -eq 0 ]]; then
-              adb install -r diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk
-              test_status=$?
-            fi
-            if [[ "$test_status" -eq 0 ]]; then
-              bash .github/scripts/run-android-instrumentation.sh \
-                pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner \
-                .ci-artifacts/hotspot/instrumentation.txt
-              test_status=$?
-            fi
-            adb logcat -d > .ci-artifacts/hotspot/logcat.txt 2>&1 || true
-            adb shell dumpsys meminfo pro.sketchware.hotspotdiagnostic \
-              > .ci-artifacts/hotspot/meminfo.txt 2>&1 || true
-            exit "$test_status"
+            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/hotspot-diagnostic-debug.apk diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
 
       - name: Upload HotSpot emulator logs and memory diagnostics
         if: always()

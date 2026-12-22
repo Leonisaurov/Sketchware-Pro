@@ -1,31 +1,40 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-target="$1"
-output="$2"
-mkdir -p "$(dirname "$output")"
+app_apk="$1"
+test_apk="$2"
+target="$3"
+output="$4"
+package="$5"
+log_directory=$(dirname "$output")
+mkdir -p "$log_directory"
 
 set +e
-adb shell am instrument -w -r "$target" 2>&1 | tee "$output"
-adb_status=${PIPESTATUS[0]}
-set -e
-
-if [[ "$adb_status" -ne 0 ]]; then
-  echo "ADB instrumentation command failed with status $adb_status."
-  exit "$adb_status"
+adb install -r "$app_apk"
+test_status=$?
+if [[ "$test_status" -eq 0 ]]; then
+  adb install -r "$test_apk"
+  test_status=$?
 fi
 
-if grep -Eq '^FAILURES!!!|^INSTRUMENTATION_FAILED|^INSTRUMENTATION_STATUS_CODE: -2' "$output"; then
-  echo "JUnit reported an instrumentation failure for $target."
-  exit 1
+if [[ "$test_status" -eq 0 ]]; then
+  adb shell am instrument -w -r "$target" 2>&1 | tee "$output"
+  adb_status=${PIPESTATUS[0]}
+  if [[ "$adb_status" -ne 0 ]]; then
+    echo "ADB instrumentation command failed with status $adb_status."
+    test_status="$adb_status"
+  elif grep -Eq '^FAILURES!!!|^INSTRUMENTATION_FAILED|^INSTRUMENTATION_STATUS_CODE: -2' "$output"; then
+    echo "JUnit reported an instrumentation failure for $target."
+    test_status=1
+  elif ! grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$output"; then
+    echo "Instrumentation did not report a non-empty successful JUnit run for $target."
+    test_status=1
+  elif ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$output"; then
+    echo "Instrumentation did not report successful completion for $target."
+    test_status=1
+  fi
 fi
 
-if ! grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$output"; then
-  echo "Instrumentation did not report a non-empty successful JUnit run for $target."
-  exit 1
-fi
-
-if ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$output"; then
-  echo "Instrumentation did not report successful completion for $target."
-  exit 1
-fi
+adb logcat -d > "$log_directory/logcat.txt" 2>&1 || true
+adb shell dumpsys meminfo "$package" > "$log_directory/meminfo.txt" 2>&1 || true
+exit "$test_status"

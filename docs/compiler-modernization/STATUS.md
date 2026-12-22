@@ -217,11 +217,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   the dedicated job still requires its explicit integration-pass marker.
   Run `50956110979` passed the normal build/unit tests and ART worker suite, but the ProjectBuilder
   job failed in AAPT2 link with `failed to open APK: I/O error` before Java compilation or R8. Its
-  full AAPT2 arguments showed the expected `-I .../files/libs/android.jar`, but logcat confirmed that
-  file was absent. `maybeExtractAndroidJar()` had trusted the cached archive length without checking
-  whether extraction output existed. It now re-extracts when the JAR is absent or empty, and the
-  instrumentation asserts the platform JAR exists before AAPT2. The test project uses private
-  `filesDir` paths and logs the AAPT2 invocation. This fix has not yet been rerun.
+  logcat shows `ziparchive: Unable to open .../files/libs/android.jar`. The source asset
+  `app/src/main/assets/libs/android.jar.zip` in this checkout is a 133-byte Git LFS pointer, not a
+  ZIP archive; the workflows previously used the default `lfs: false` checkout. Both Sketchware
+  build jobs now request LFS objects. `maybeExtractAndroidJar()` also checks for a missing/empty
+  extracted JAR, and the integration test asserts it exists before AAPT2. This LFS correction has not
+  yet been validated by CI. The test project uses private `filesDir` paths and logs the AAPT2 call.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

@@ -272,8 +272,7 @@ tasks.register("prepareHotspotRuntimeAssets") {
         File assetDirectory = hotspotAssets.get().dir("hotspot").asFile
         assetDirectory.mkdirs()
         File runtimeFile = new File(assetDirectory, "openjdk-runtime.tar.xz")
-        String runtimeUrl = "https://github.com/MorpheApp/morphe-jvm/releases/download/"
-                + "${hotspotRuntimeRelease}/${hotspotRuntimeArtifact.archive}"
+        String runtimeUrl = "https://github.com/MorpheApp/morphe-jvm/releases/download/${hotspotRuntimeRelease}/${hotspotRuntimeArtifact.archive}"
         downloadHotspotArtifact.call(runtimeUrl, hotspotRuntimeArtifact.sha256, runtimeFile)
 
         File r8File = new File(assetDirectory, "r8-${hotspotR8Version}.jar")
@@ -305,23 +304,23 @@ tasks.register("compileHotspotFixtureGenerator", JavaCompile) {
     options.release.set(17)
 }
 
-tasks.register("generateHotspotCompilerTestFixtures") {
+def hotspotProgramFixture = layout.buildDirectory.file(
+        "generated/hotspot-test-fixtures/hotspot-test-fixtures/program.jar")
+
+tasks.register("generateHotspotProgramFixture", JavaExec) {
     dependsOn("compileHotspotFixtureGenerator")
-    outputs.dir(hotspotTestFixtures)
-    doLast {
-        File outputDirectory = hotspotTestFixtures.get().dir("hotspot-test-fixtures").asFile
-        outputDirectory.mkdirs()
-        javaexec {
-            classpath = files(hotspotFixtureClasses)
-            mainClass = "SyntheticJarGenerator"
-            args "64", new File(outputDirectory, "program.jar").absolutePath, "binary"
-        }
-        javaexec {
-            classpath = files(hotspotFixtureClasses)
-            mainClass = "SyntheticJarGenerator"
-            args "--library", new File(outputDirectory, "library.jar").absolutePath
-        }
+    classpath = files(hotspotFixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args "64", hotspotProgramFixture.get().asFile.absolutePath, "binary"
+    outputs.file(hotspotProgramFixture)
+    doFirst {
+        hotspotProgramFixture.get().asFile.parentFile.mkdirs()
     }
+}
+
+tasks.register("generateHotspotCompilerTestFixtures") {
+    dependsOn("generateHotspotProgramFixture")
+    outputs.dir(hotspotTestFixtures)
 }
 
 tasks.configureEach { task ->

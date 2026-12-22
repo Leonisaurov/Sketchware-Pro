@@ -200,7 +200,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `Provider` instead of its resolved `File`; AGP's compatibility extension also did not expose the
   `onVariants` method attempted in the first correction. The current source set uses the resolved
   generated-directory `File`, and the emulator script now passes its arguments on one line. Neither
-  correction has passed CI yet.
+  correction has passed CI yet. Run `50947016718` compiled the shared diagnostic APKs for both
+  x86_64 and ARM64, but its main app build exposed two more Gradle task issues: Groovy treated a
+  newline-leading `+` as unary positive, and a generic task called the removed `javaexec()` method.
+  Those are now changed to a single interpolated URL and typed `JavaExec` fixture task; the
+  integration rerun is still pending.
   Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or

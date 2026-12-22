@@ -120,9 +120,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   requires `HOTSPOT_MEMORY_COMPARISON=PASSED`, so a low-memory assumption skip cannot count as a
   successful 512-MiB/1-GiB demonstration. Run
   [`50937790635`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50937790635) was
-  triggered by commit `501f667`; all three build jobs succeeded, while both API 35 emulator jobs
-  were still active at the latest query. It includes the new pass gate and Activity cancellation
-  test, but their results remain pending.
+  triggered by commit `501f667` and completed successfully: all three build jobs passed, ART
+  instrumentation passed 6/6, and HotSpot passed 3/3 including the non-skipped 512-MiB/1-GiB
+  comparison and child cancellation. Exact per-run memory and duration metrics remain unavailable
+  because the run log artifact could not be retrieved.
 - **HotSpot execution record:** run `50933568910` used x86_64 / Android API 35, OpenJDK release
   `jdk-25.0.5.1-3`, R8 `9.4.26` (JAR SHA-256
   `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`), and the x86_64 runtime
@@ -157,8 +158,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   GC/input/fail-fast settings. It has not been run on GitHub, and no R8 version is declared faster.
 - **M2.6 memory budget:** conservative, testable recommendations account for available/total RAM,
   pressure, outside-heap estimate, runtime heap, process architecture, and worker count. Seven unit
-  tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The recommendation
-  is logged but not applied automatically.
+  tests cover 3/4/6/8/12-GB, high pressure, 32-bit, and physical-vs-runtime limits. The original ART
+  path retains its existing recommendation behavior; the new experimental HotSpot path applies the
+  policy to its independent `-Xmx` and rejects starts under insufficient memory pressure.
 - **M2.7 / M3.0 Android CI repair:** runs `50900602904` and `50901160693` failed in “Set up Android
   SDK”; their logs identify the obsolete `sdkmanager tools` package requested by
   `android-actions/setup-android@v3`. Run `50901071806` was cancelled. R8 lab run `50900602733`
@@ -188,10 +190,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   exit code 137 is not mislabeled as Java OOM. `ProjectBuilder` and `ProguardHandler` now select
   original ART (default), isolated ART, or experimental HotSpot; Settings exposes the HotSpot option
   only in a build that packages the runtime. The x86_64 CI integration instrumentation calls the
-  real `ProjectBuilder.runR8()` twice, comparing ART and HotSpot DEX class sets, mapping presence,
-  kept-class validation, backend phase, and child PID. The new job has not yet run on CI. It does not
-  yet exercise the entire editor flow through resource/Java compilation, APK packaging, installation,
-  and launch; no full generated APK functional equivalence is claimed. Runtime-enabled x86_64 and
+  real `ProjectBuilder` pipeline through AAPT2 resource linking, ECJ Java compilation, and
+  `runR8()` in ART and HotSpot, comparing DEX class sets, mapping presence, kept classes, backend
+  phase, and child PID. It then uses Sketchware's DEX packaging and test-key signing methods, installs
+  the generated APK in the emulator, launches its Activity, and checks a visible success marker. The
+  new job has not yet run on CI, so this is test coverage added, not a passing functional result.
+  Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or
   physical ARM64 validation is implied.

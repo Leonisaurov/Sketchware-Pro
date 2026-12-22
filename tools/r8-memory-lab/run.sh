@@ -17,6 +17,7 @@ heap=${HEAP:-512m}
 gc=${GC:-G1}
 threads=${R8_THREADS:-4}
 sizes=${SIZES:-1000,10000,50000,100000}
+graph_shape=${GRAPH_SHAPE:-binary}
 fail_fast_oom=${FAIL_FAST_OOM:-0}
 jfr=${JFR:-0}
 
@@ -39,6 +40,11 @@ if [[ "$gc" != G1 && "$gc" != Serial ]]; then
 fi
 if [[ ! "$threads" =~ ^[1-9][0-9]*$ ]]; then
     printf 'R8_THREADS must be a positive integer\n' >&2
+    exit 2
+fi
+if [[ "$graph_shape" != binary && "$graph_shape" != wide \
+        && "$graph_shape" != deep && "$graph_shape" != mixed ]]; then
+    printf 'GRAPH_SHAPE must be binary, wide, deep, or mixed\n' >&2
     exit 2
 fi
 if [[ "$fail_fast_oom" != 0 && "$fail_fast_oom" != 1 ]]; then
@@ -74,6 +80,7 @@ library_sha256=$(sha256sum "$library_jar" | cut -d ' ' -f 1)
         "$("$java_bin" -version 2>&1 | head -n 1)" "$JAVA_HOME"
     printf 'HEAP=%s\nGC=%s\nR8_THREADS=%s\nFAIL_FAST_OOM=%s\nJFR=%s\nMIN_API=26\n' \
         "$heap" "$gc" "$threads" "$fail_fast_oom" "$jfr"
+    printf 'GRAPH_SHAPE=%s\n' "$graph_shape"
     printf 'AVAILABLE_PROCESSORS=%s\nMEMTOTAL_KB=%s\nMEMAVAILABLE_KB=%s\n' \
         "$(nproc)" "$(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo)" \
         "$(awk '$1 == "MemAvailable:" { print $2 }' /proc/meminfo)"
@@ -92,7 +99,7 @@ library_sha256=$(sha256sum "$library_jar" | cut -d ' ' -f 1)
     uname -a
 } > "$output_dir/metadata.txt"
 
-printf 'r8_version,r8_sha256,library_sha256,classes,input_sha256,input_bytes,heap,gc,threads,outcome,exit_code,elapsed_seconds,max_rss_kb,gc_pause_ms,peak_post_gc_used_heap_kb,final_post_gc_used_heap_kb,last_full_gc_used_heap_kb,gc_pause_count,dex_files,dex_bytes\n' \
+printf 'r8_version,r8_sha256,library_sha256,graph_shape,classes,input_sha256,input_bytes,heap,gc,threads,outcome,exit_code,elapsed_seconds,max_rss_kb,gc_pause_ms,peak_post_gc_used_heap_kb,final_post_gc_used_heap_kb,last_full_gc_used_heap_kb,gc_pause_count,dex_files,dex_bytes\n' \
     > "$output_dir/results.csv"
 
 cleanup_output() {
@@ -109,16 +116,17 @@ for count in "${class_counts[@]}"; do
         exit 2
     fi
 
-    input_jar="$output_dir/inputs/classes-$count.jar"
-    keep_rules="$output_dir/inputs/keep-$count.pro"
+    input_jar="$output_dir/inputs/classes-$graph_shape-$count.jar"
+    keep_rules="$output_dir/inputs/keep-$graph_shape-$count.pro"
     if [[ ! -e "$input_jar" ]]; then
-        "$java_bin" -cp "$classes_dir" SyntheticJarGenerator "$count" "$input_jar"
+        "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
+            "$count" "$input_jar" "$graph_shape"
     fi
     if [[ ! -e "$keep_rules" ]]; then
         printf -- '-keep class bench.C000000 { public static void run(); }\n' > "$keep_rules"
     fi
 
-    run_dir="$output_dir/runs/classes-$count"
+    run_dir="$output_dir/runs/shape-$graph_shape-classes-$count"
     mkdir -- "$run_dir"
     active_dex_dir=$(mktemp -d "$output_dir/dex-output.XXXXXX")
     time_file="$run_dir/time.txt"
@@ -219,14 +227,14 @@ PY
         dex_bytes=$(du -sb -- "$active_dex_dir" | cut -f 1)
     fi
 
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
-        "$r8_version" "$r8_sha256" "$library_sha256" "$count" "$input_sha256" "$input_bytes" \
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+        "$r8_version" "$r8_sha256" "$library_sha256" "$graph_shape" "$count" "$input_sha256" "$input_bytes" \
         "$heap" "$gc" "$threads" "$outcome" "$exit_code" "$elapsed_seconds" \
         "$max_rss_kb" "$gc_pause_ms" "$peak_post_gc_used_heap_kb" "$final_post_gc_used_heap_kb" \
         "$last_full_gc_used_heap_kb" "$gc_pause_count" "$dex_files" "$dex_bytes" \
         >> "$output_dir/results.csv"
-    printf '%s classes: %s (exit %s), %s s, max RSS %s KiB, GC pauses %s ms\n' \
-        "$count" "$outcome" "$exit_code" "$elapsed_seconds" "$max_rss_kb" "$gc_pause_ms"
+    printf '%s %s-graph classes: %s (exit %s), %s s, max RSS %s KiB, GC pauses %s ms\n' \
+        "$graph_shape" "$count" "$outcome" "$exit_code" "$elapsed_seconds" "$max_rss_kb" "$gc_pause_ms"
 
     rm -rf -- "$active_dex_dir"
     active_dex_dir=

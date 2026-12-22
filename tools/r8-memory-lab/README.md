@@ -1,10 +1,10 @@
 # R8 heap stress laboratory
 
 This offline harness measures the same R8 command-line compiler against deterministic synthetic
-program jars. It builds a binary tree of classes whose only method calls `android.util.Log.d` with
-a unique message and then calls its children; keeping the root makes the full acyclic program
-reachable while the side effects prevent the optimizer from deleting the workload. The input JAR
-is generated once per class count and its SHA-256 is recorded for repeatable comparisons.
+program jars. The default `binary` graph preserves the original acyclic tree and input hashes. The
+generator can also make `wide`, `deep`, and `mixed` forward-call trees for controlled topology
+comparisons; every class is reachable from the kept root and logs a unique message so shrinking
+cannot discard the workload. The input JAR's SHA-256 is recorded for repeatable comparisons.
 
 The harness is intentionally not an Android/ART reproduction: it runs R8 on the host JDK, uses
 minimal `java.lang.Object`, `java.lang.String`, and `android.util.Log` library stubs, and reports
@@ -45,6 +45,18 @@ count/size in `results.csv`. GC-log values are not exact live-object counts; fai
 leave a high post-pause value, and some runs have no full GC. `metadata.txt` captures host RAM and
 cgroup limits. Per-run stderr and raw GC logs are retained; temporary DEX output is removed after
 its size is recorded. Do not compare runs if their `input_sha256` values differ.
+
+For call-graph topology inputs, set `GRAPH_SHAPE` to `binary` (the unchanged default), `wide`,
+`deep`, or `mixed`. The selected shape is recorded in `metadata.txt` and `results.csv`, and its
+input JAR and run directory have shape-specific names. For example:
+
+```sh
+JAVA_HOME=/path/to/jdk-21 GRAPH_SHAPE=wide SIZES=1000,10000 HEAP=1g GC=G1 R8_THREADS=4 \
+  tools/r8-memory-lab/run.sh /path/to/r8-9.4.26.jar build/r8-9.4.26-wide-1g-4t
+```
+
+These are deterministic fixture generators, not measured Experiment A/B results. Compare identical
+R8 source commits and input sizes before drawing memory or CPU conclusions.
 
 The generated classes are minimal Java 8 class files, not a model of library-heavy apps. Add real
 JAR/APK workloads and ART execution before using this harness to support device-level conclusions.

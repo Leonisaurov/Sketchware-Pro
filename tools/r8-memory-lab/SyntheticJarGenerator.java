@@ -9,6 +9,7 @@ import java.util.jar.JarOutputStream;
 public final class SyntheticJarGenerator {
     private static final String PACKAGE = "bench/";
     private static final String CLASS_FORMAT = "C%06d";
+    private static final int[] MIXED_FANOUTS = {1, 8, 2, 16, 4, 1, 32, 2};
 
     private SyntheticJarGenerator() {}
 
@@ -17,14 +18,20 @@ public final class SyntheticJarGenerator {
             writeMinimalLibrary(Path.of(args[1]));
             return;
         }
-        if (args.length != 2) {
+        if (args.length < 2 || args.length > 3) {
             throw new IllegalArgumentException(
-                    "usage: SyntheticJarGenerator <class-count> <output.jar> | --library <output.jar>");
+                    "usage: SyntheticJarGenerator <class-count> <output.jar> [binary|wide|deep|mixed] "
+                            + "| --library <output.jar>");
         }
 
         int classCount = Integer.parseInt(args[0]);
         if (classCount < 1 || classCount > 1_000_000) {
             throw new IllegalArgumentException("class-count must be between 1 and 1000000");
+        }
+        String shape = args.length == 3 ? args[2] : "binary";
+        if (!shape.equals("binary") && !shape.equals("wide")
+                && !shape.equals("deep") && !shape.equals("mixed")) {
+            throw new IllegalArgumentException("shape must be binary, wide, deep, or mixed");
         }
 
         Path output = Path.of(args[1]);
@@ -35,14 +42,28 @@ public final class SyntheticJarGenerator {
 
         try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(output))) {
             DataOutputStream data = new DataOutputStream(jar);
+            int nextChildIndex = 1;
             for (int i = 0; i < classCount; i++) {
                 String name = className(i);
-                String firstChild = classNameIfPresent(i, 1, classCount);
-                String secondChild = classNameIfPresent(i, 2, classCount);
+                String[] children;
+                if (shape.equals("binary")) {
+                    String firstChild = classNameIfPresent(i, 1, classCount);
+                    String secondChild = classNameIfPresent(i, 2, classCount);
+                    children = firstChild == null ? new String[0]
+                            : secondChild == null ? new String[]{firstChild}
+                            : new String[]{firstChild, secondChild};
+                } else {
+                    int fanout = fanout(shape, i);
+                    int childCount = Math.min(fanout, classCount - nextChildIndex);
+                    children = new String[childCount];
+                    for (int child = 0; child < childCount; child++) {
+                        children[child] = className(nextChildIndex++);
+                    }
+                }
                 JarEntry entry = new JarEntry(name + ".class");
                 entry.setTime(0L);
                 jar.putNextEntry(entry);
-                writeClass(data, name, firstChild, secondChild);
+                writeClass(data, name, children);
                 data.flush();
                 jar.closeEntry();
             }
@@ -139,21 +160,22 @@ public final class SyntheticJarGenerator {
         return childIndex < classCount ? className((int) childIndex) : null;
     }
 
-    private static void writeClass(DataOutputStream out, String name, String firstChild, String secondChild)
+    private static int fanout(String shape, int classIndex) {
+        if (shape.equals("wide")) return 32;
+        if (shape.equals("deep")) return 1;
+        return MIXED_FANOUTS[classIndex % MIXED_FANOUTS.length];
+    }
+
+    private static void writeClass(DataOutputStream out, String name, String[] children)
             throws IOException {
-        int childCount = firstChild == null ? 0 : secondChild == null ? 1 : 2;
+        int childCount = children.length;
         out.writeInt(0xCAFEBABE);
         out.writeShort(0);
         out.writeShort(52);
         int nextPoolIndex = 8;
-        int firstMethodRef = 0;
-        int secondMethodRef = 0;
-        if (firstChild != null) {
-            firstMethodRef = nextPoolIndex + 3;
-            nextPoolIndex += 4;
-        }
-        if (secondChild != null) {
-            secondMethodRef = nextPoolIndex + 3;
+        int[] childMethodRefs = new int[childCount];
+        for (int i = 0; i < childCount; i++) {
+            childMethodRefs[i] = nextPoolIndex + 3;
             nextPoolIndex += 4;
         }
 
@@ -178,12 +200,9 @@ public final class SyntheticJarGenerator {
         writeUtf8(out, "Code");               // #7
 
         int childPoolIndex = 8;
-        if (firstChild != null) {
-            writeMethodReference(out, firstChild, childPoolIndex);
+        for (String child : children) {
+            writeMethodReference(out, child, childPoolIndex);
             childPoolIndex += 4;
-        }
-        if (secondChild != null) {
-            writeMethodReference(out, secondChild, childPoolIndex);
         }
 
         writeUtf8(out, "android/util/Log");
@@ -217,11 +236,8 @@ public final class SyntheticJarGenerator {
         out.writeByte(0x12); out.writeByte(messageString); // ldc unique message
         out.writeByte(0xB8); out.writeShort(logMethodRef); // invokestatic Log.d
         out.writeByte(0x57);                    // pop the log priority
-        if (firstChild != null) {
-            out.writeByte(0xB8); out.writeShort(firstMethodRef); // invokestatic firstChild.run()
-        }
-        if (secondChild != null) {
-            out.writeByte(0xB8); out.writeShort(secondMethodRef); // invokestatic secondChild.run()
+        for (int childMethodRef : childMethodRefs) {
+            out.writeByte(0xB8); out.writeShort(childMethodRef); // invokestatic child.run()
         }
         out.writeByte(0xB1);                    // return
         out.writeShort(0);                     // exception table

@@ -99,7 +99,7 @@ library_sha256=$(sha256sum "$library_jar" | cut -d ' ' -f 1)
     uname -a
 } > "$output_dir/metadata.txt"
 
-printf 'r8_version,r8_sha256,library_sha256,graph_shape,classes,input_sha256,input_bytes,heap,gc,threads,outcome,exit_code,elapsed_seconds,max_rss_kb,gc_pause_ms,peak_post_gc_used_heap_kb,final_post_gc_used_heap_kb,last_full_gc_used_heap_kb,gc_pause_count,dex_files,dex_bytes\n' \
+printf 'r8_version,r8_sha256,library_sha256,graph_shape,classes,input_sha256,input_bytes,heap,gc,threads,outcome,exit_code,elapsed_seconds,max_rss_kb,gc_pause_ms,peak_post_gc_used_heap_kb,final_post_gc_used_heap_kb,last_full_gc_used_heap_kb,gc_pause_count,dex_files,dex_bytes,user_cpu_seconds,system_cpu_seconds\n' \
     > "$output_dir/results.csv"
 
 cleanup_output() {
@@ -139,7 +139,7 @@ for count in "${class_counts[@]}"; do
     fi
 
     set +e
-    /usr/bin/time -f '%e,%M' -o "$time_file" \
+    /usr/bin/time -f '%e,%M,%U,%S' -o "$time_file" \
         "$java_bin" "${run_java_options[@]}" \
         "-Xlog:gc:file=$gc_log:uptime,level,tags" \
         -cp "$r8_jar" com.android.tools.r8.R8 \
@@ -175,12 +175,16 @@ PY
     fi
 
     time_line=$(tail -n 1 "$time_file")
-    if [[ "$time_line" =~ ^([0-9]+([.][0-9]+)?),([0-9]+)$ ]]; then
+    if [[ "$time_line" =~ ^([0-9]+([.][0-9]+)?),([0-9]+),([0-9]+([.][0-9]+)?),([0-9]+([.][0-9]+)?)$ ]]; then
         elapsed_seconds=${BASH_REMATCH[1]}
         max_rss_kb=${BASH_REMATCH[3]}
+        user_cpu_seconds=${BASH_REMATCH[4]}
+        system_cpu_seconds=${BASH_REMATCH[6]}
     else
         elapsed_seconds=NA
         max_rss_kb=NA
+        user_cpu_seconds=NA
+        system_cpu_seconds=NA
     fi
 
     gc_metrics=$(python3 - "$gc_log" <<'PY'
@@ -227,14 +231,16 @@ PY
         dex_bytes=$(du -sb -- "$active_dex_dir" | cut -f 1)
     fi
 
-    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+    printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
         "$r8_version" "$r8_sha256" "$library_sha256" "$graph_shape" "$count" "$input_sha256" "$input_bytes" \
         "$heap" "$gc" "$threads" "$outcome" "$exit_code" "$elapsed_seconds" \
         "$max_rss_kb" "$gc_pause_ms" "$peak_post_gc_used_heap_kb" "$final_post_gc_used_heap_kb" \
         "$last_full_gc_used_heap_kb" "$gc_pause_count" "$dex_files" "$dex_bytes" \
+        "$user_cpu_seconds" "$system_cpu_seconds" \
         >> "$output_dir/results.csv"
-    printf '%s %s-graph classes: %s (exit %s), %s s, max RSS %s KiB, GC pauses %s ms\n' \
-        "$graph_shape" "$count" "$outcome" "$exit_code" "$elapsed_seconds" "$max_rss_kb" "$gc_pause_ms"
+    printf '%s %s-graph classes: %s (exit %s), %s s, CPU %s user/%s system s, max RSS %s KiB, GC pauses %s ms\n' \
+        "$graph_shape" "$count" "$outcome" "$exit_code" "$elapsed_seconds" \
+        "$user_cpu_seconds" "$system_cpu_seconds" "$max_rss_kb" "$gc_pause_ms"
 
     rm -rf -- "$active_dex_dir"
     active_dex_dir=

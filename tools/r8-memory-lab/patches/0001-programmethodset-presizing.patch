@@ -1,0 +1,21 @@
+diff --git a/src/main/java/com/android/tools/r8/ir/conversion/callgraph/CallGraph.java b/src/main/java/com/android/tools/r8/ir/conversion/callgraph/CallGraph.java
+--- a/src/main/java/com/android/tools/r8/ir/conversion/callgraph/CallGraph.java
++++ b/src/main/java/com/android/tools/r8/ir/conversion/callgraph/CallGraph.java
+@@ -97,7 +97,15 @@ public class CallGraph extends CallGraphBase<Node> {
+   private ProgramMethodSet extractNodes(Predicate<Node> predicate, Consumer<Node> clean) {
++    int selectedNodes = 0;
++    if (!InternalOptions.DETERMINISTIC_DEBUGGING) {
++      for (Node node : nodes.values()) {
++        if (predicate.test(node)) {
++          selectedNodes++;
++        }
++      }
++    }
+     ProgramMethodSet result =
+         InternalOptions.DETERMINISTIC_DEBUGGING
+             ? SortedProgramMethodSet.create()
+-            : ProgramMethodSet.create();
++            : ProgramMethodSet.create(selectedNodes);
+     Set<Node> removed = Sets.newIdentityHashSet();
+     Iterator<Node> nodeIterator = nodes.values().iterator();
+     while (nodeIterator.hasNext()) {

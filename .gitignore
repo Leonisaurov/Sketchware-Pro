@@ -27,6 +27,7 @@ local.properties
 
 # Patch Files
 *.patch
+!tools/r8-memory-lab/patches/*.patch
 # Android Studio Navigation editor temp files
 .navigation/
 

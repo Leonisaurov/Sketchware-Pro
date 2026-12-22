@@ -1,0 +1,216 @@
+name: R8 source memory experiment
+
+on:
+  push:
+    branches:
+      - feat/compiler-modernization
+    paths:
+      - ".github/workflows/r8-source-memory-experiment.yml"
+      - "tools/r8-memory-lab/**"
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: Comma-separated deterministic workload sizes
+        required: true
+        default: "10000,50000,100000"
+        type: string
+      heaps:
+        description: Comma-separated identical Xmx values for both builds
+        required: true
+        default: "512m"
+        type: string
+      repetitions:
+        description: Repetitions per size, graph shape, and heap
+        required: true
+        default: "3"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+
+permissions:
+  contents: read
+
+jobs:
+  source-build-and-compare:
+    name: R8 9.4.26 baseline vs ProgramMethodSet candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out Sketchware experiment harness
+        uses: actions/checkout@v4
+
+      - name: Install R8 source-build JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+
+      - name: Install pinned measurement and MAT JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install pinned depot_tools for R8 dependencies
+        env:
+          DEPOT_TOOLS_COMMIT: 5aa429223a9311d10460e5e96947e68abb591119
+        run: |
+          set -euo pipefail
+          depot_tools="$RUNNER_TEMP/depot_tools"
+          git init "$depot_tools"
+          git -C "$depot_tools" remote add origin https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          git -C "$depot_tools" fetch --depth 1 origin "$DEPOT_TOOLS_COMMIT"
+          git -C "$depot_tools" checkout --detach FETCH_HEAD
+          test "$(git -C "$depot_tools" rev-parse HEAD)" = "$DEPOT_TOOLS_COMMIT"
+          printf '%s\n' "$depot_tools" >> "$GITHUB_PATH"
+          printf 'DEPOT_TOOLS_UPDATE=0\n' >> "$GITHUB_ENV"
+
+      - name: Check out exact official R8 source
+        env:
+          R8_SOURCE_COMMIT: bf6e13e25526b25c119a16066d5ea88c53347cfb
+          DEPOT_TOOLS_COMMIT: 5aa429223a9311d10460e5e96947e68abb591119
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/r8-9.4.26"
+          git clone --depth 1 --branch 9.4.26 https://r8.googlesource.com/r8 "$source_dir"
+          actual_commit=$(git -C "$source_dir" rev-parse HEAD)
+          test "$actual_commit" = "$R8_SOURCE_COMMIT"
+          mkdir -p build/r8-source-memory
+          printf 'R8_SOURCE_COMMIT=%s\nDEPOT_TOOLS_COMMIT=%s\nBUILD_JDK=%s\nRUN_JDK=%s\n' \
+            "$actual_commit" \
+            "$DEPOT_TOOLS_COMMIT" \
+            "$("$JAVA_HOME_11_X64/bin/java" -version 2>&1 | head -n 1)" \
+            "$("$JAVA_HOME_21_X64/bin/java" -version 2>&1 | head -n 1)" \
+            > build/r8-source-memory/source-metadata.txt
+
+      - name: Build unmodified reference from pinned source
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/r8-9.4.26"
+          export JAVA_HOME="$JAVA_HOME_11_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          (cd "$source_dir" && ./tools/gradle.py r8)
+          baseline=build/r8-source-memory/r8-9.4.26-baseline.jar
+          test -s "$source_dir/build/libs/r8.jar"
+          cp "$source_dir/build/libs/r8.jar" "$baseline"
+          printf 'BASELINE_SHA256=%s\n' "$(sha256sum "$baseline" | cut -d ' ' -f 1)" \
+            >> build/r8-source-memory/source-metadata.txt
+
+      - name: Apply isolated candidate and build experimental R8
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/r8-9.4.26"
+          patch="$GITHUB_WORKSPACE/tools/r8-memory-lab/patches/0001-programmethodset-presizing.patch"
+          export JAVA_HOME="$JAVA_HOME_11_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          git -C "$source_dir" apply --check "$patch"
+          git -C "$source_dir" apply "$patch"
+          git -C "$source_dir" diff --check
+          git -C "$source_dir" diff > build/r8-source-memory/programmethodset-presizing.patch
+          (cd "$source_dir" && ./tools/gradle.py clean r8)
+          experimental=build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar
+          test -s "$source_dir/build/libs/r8.jar"
+          cp "$source_dir/build/libs/r8.jar" "$experimental"
+          printf 'EXPERIMENTAL_SHA256=%s\nPATCH_SHA256=%s\n' \
+            "$(sha256sum "$experimental" | cut -d ' ' -f 1)" \
+            "$(sha256sum "$patch" | cut -d ' ' -f 1)" \
+            >> build/r8-source-memory/source-metadata.txt
+
+      - name: Run official R8 test suite against experimental source
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_11_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cd "$RUNNER_TEMP/r8-9.4.26"
+          ./tools/test.py --no_internal
+
+      - name: Compare identical workloads on both source builds
+        env:
+          SIZES: ${{ inputs.sizes || '10000,50000,100000' }}
+          HEAPS: ${{ inputs.heaps || '512m' }}
+          REPETITIONS: ${{ inputs.repetitions || '3' }}
+          R8_THREADS: "4"
+        run: |
+          set -euo pipefail
+          tools/r8-memory-lab/compare-source-candidate.sh \
+            build/r8-source-memory/r8-9.4.26-baseline.jar \
+            build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar \
+            build/r8-source-memory/comparison
+
+      - name: Capture separate live, post-GC, and allocation profiles
+        run: |
+          set -euo pipefail
+          profile_root=build/r8-source-memory/profiles
+          generator_classes="$RUNNER_TEMP/r8-profile-generator"
+          input_jar="$RUNNER_TEMP/r8-profile-inputs/classes-100000-binary.jar"
+          mkdir -p "$profile_root" "$generator_classes" "$(dirname "$input_jar")"
+          javac -d "$generator_classes" tools/r8-memory-lab/SyntheticJarGenerator.java
+          java -cp "$generator_classes" SyntheticJarGenerator 100000 "$input_jar" binary
+
+          for variant in baseline experimental; do
+            if [[ "$variant" == baseline ]]; then
+              r8_jar=build/r8-source-memory/r8-9.4.26-baseline.jar
+            else
+              r8_jar=build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar
+            fi
+            JAVA_HOME="$JAVA_HOME" HEAP=512m GC=G1 R8_THREADS=4 \
+              DUMP_DURING_RUN_MS=15000 \
+              bash tools/r8-memory-lab/heap_dump.sh \
+                "$r8_jar" "$profile_root/live-100k-4t-$variant" "$input_jar"
+            JAVA_HOME="$JAVA_HOME" HEAP=512m GC=G1 R8_THREADS=2 \
+              DUMP_DURING_RUN_MS=0 \
+              bash tools/r8-memory-lab/heap_dump.sh \
+                "$r8_jar" "$profile_root/post-gc-100k-2t-$variant" "$input_jar"
+            JAVA_HOME="$JAVA_HOME" HEAP=512m GC=G1 R8_THREADS=4 SIZES=50000 \
+              GRAPH_SHAPE=binary FAIL_FAST_OOM=1 JFR=1 \
+              bash tools/r8-memory-lab/run.sh \
+                "$r8_jar" "$profile_root/jfr-50k-4t-$variant"
+          done
+
+      - name: Analyze HPROFs with Eclipse MAT
+        run: |
+          set -euo pipefail
+          mat_zip="$RUNNER_TEMP/mat-1.17.0.zip"
+          mat_dir="$RUNNER_TEMP/mat-1.17.0"
+          curl --fail --location --retry 3 \
+            https://download.eclipse.org/mat/1.17.0/rcp/MemoryAnalyzer-1.17.0.20260601-linux.gtk.x86_64.zip \
+            --output "$mat_zip"
+          mkdir -p "$mat_dir"
+          unzip -q "$mat_zip" -d "$mat_dir"
+          if [[ -x "$mat_dir/ParseHeapDump.sh" ]]; then
+            parse_heap_dump="$mat_dir/ParseHeapDump.sh"
+          elif [[ -x "$mat_dir/mat/ParseHeapDump.sh" ]]; then
+            parse_heap_dump="$mat_dir/mat/ParseHeapDump.sh"
+          else
+            printf 'MAT ParseHeapDump.sh was not found in the release archive.\n' >&2
+            exit 1
+          fi
+          mat_ini="$(dirname "$parse_heap_dump")/MemoryAnalyzer.ini"
+          printf '\n-Xmx4g\n' >> "$mat_ini"
+          for profile_dir in \
+            build/r8-source-memory/profiles/live-100k-4t-baseline \
+            build/r8-source-memory/profiles/live-100k-4t-experimental \
+            build/r8-source-memory/profiles/post-gc-100k-2t-baseline \
+            build/r8-source-memory/profiles/post-gc-100k-2t-experimental; do
+            (
+              cd "$profile_dir"
+              "$parse_heap_dump" retained.hprof \
+                org.eclipse.mat.api:suspects \
+                org.eclipse.mat.api:overview \
+                org.eclipse.mat.api:top_components
+            )
+          done
+
+      - name: Upload source builds, measurements, and run diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-source-memory-${{ github.run_id }}
+          path: |
+            build/r8-source-memory/**
+            !build/r8-source-memory/**/inputs/**
+            !build/r8-source-memory/**/generator-classes/**
+          if-no-files-found: warn
+          retention-days: 30

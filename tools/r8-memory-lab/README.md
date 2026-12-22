@@ -58,6 +58,36 @@ JAVA_HOME=/path/to/jdk-21 GRAPH_SHAPE=wide SIZES=1000,10000 HEAP=1g GC=G1 R8_THR
 These are deterministic fixture generators, not measured Experiment A/B results. Compare identical
 R8 source commits and input sizes before drawing memory or CPU conclusions.
 
+## Source-level R8 experiment
+
+`patches/0001-programmethodset-presizing.patch` is an isolated, reproducible candidate against the
+official R8 `9.4.26` source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`. It counts selected
+call-graph nodes before extracting a wave and passes that count to `ProgramMethodSet.create(int)`.
+This avoids repeated backing-map growth but adds a full graph traversal, so it is an experiment, not
+an accepted optimization.
+
+The `R8 source memory experiment` GitHub Actions workflow checks out that exact source commit,
+builds an unmodified reference JAR and a second JAR with only the patch applied, runs R8's official
+`tools/test.py --no_internal` suite against the candidate, then compares both JARs in the same JDK 21
+measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build guidance. It
+defaults to three repetitions at 10k, 50k, and 100k classes, 512 MiB, G1, four workers, and all four
+graph shapes. Dispatch inputs can extend sizes and heaps (for example `200000,400000` and
+`256m,384m,512m,768m,1024m`). The paired CSV records all outcomes; the summary reports medians,
+median absolute deviation, paired deltas, user/system CPU time, RSS, GC-log heap observations,
+elapsed time, and DEX size. JFR is deliberately off during timings. A Java OOM, stack overflow, or
+process kill remains a classified result rather than being hidden or treated as a successful compile.
+
+Profiling is a separate phase after normal comparisons: it captures paired live and post-GC HPROFs
+for both builds and a paired 50k JFR allocation recording, then runs Eclipse MAT 1.17.0 reports
+(`suspects`, `overview`, and `top_components`) on each HPROF. Profiling times and process RSS must
+not be mixed into the normal benchmark summary. Compare MAT's retained-size/dominator data separately
+from JFR allocation sampling and from runtime heap/GC-log snapshots.
+
+Run the workflow manually to explore additional sizes and heaps. Do not accept the patch solely
+because it builds: compare repeated outcomes and CPU cost across `binary`, `wide`, `deep`, and
+`mixed`, and keep the original R8 artifact as the control. HPROFs and JFR files are diagnostics, not
+performance runs; retained-memory claims must cite the MAT reports and the exact profile metadata.
+
 The generated classes are minimal Java 8 class files, not a model of library-heavy apps. Add real
 JAR/APK workloads and ART execution before using this harness to support device-level conclusions.
 

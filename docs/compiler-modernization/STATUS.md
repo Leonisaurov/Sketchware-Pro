@@ -40,7 +40,7 @@ review.
   official repository. Work is on the independent branch `feat/compiler-modernization`.
 - Base commit: `5dd72b428c476d8407684a92be283d0e14034720` (2026-12-20). No main/default branch was
   changed. The feature branch contains the initial diagnostics and synthetic R8 lab.
-- Current checkpoint at session start: `5feb182` (`docs: record HotSpot CI evidence and pending run`); work remains
+- Current checkpoint at session start: `eb528b0` (`docs: record HotSpot APK installation status`); work remains
   on `feat/compiler-modernization`, with `origin` pointing to Leonisaurov's fork and `upstream` to
   Sketchware-Pro. No upstream PR has been opened.
 - Current Gradle catalog pins `com.android.tools:r8:9.4.26`; the relevant issue report used R8
@@ -194,8 +194,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `runR8()` in ART and HotSpot, comparing DEX class sets, mapping presence, kept classes, backend
   phase, and child PID. It then uses Sketchware's DEX packaging and test-key signing methods and
   exports both signed APKs for the emulator host to install and launch; a generated Activity log
-  marker is required for each. The job has not yet completed this validation, so no passing functional
-  result is claimed.
+  marker is required for each. At this point in the run history, no passing functional result had yet
+  been recorded; the successful follow-up is documented below.
   The HotSpot CLI writes inline request rules before file-based configuration files, matching
   `R8Compiler`'s `addProguardConfiguration()` then `addProguardConfigurationFiles()` ordering.
   The first integration run, `50944357960` (`66cd273`), and the regular Android build both failed
@@ -246,10 +246,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `-Xmx2715811840`. Both generated APKs were signed and staged in `Downloads`. Host-side installation
   then failed because `system_server` could not read the FUSE-backed file, despite shell access; the
   helper now copies each file to `/data/local/tmp` before `pm install`. APK install and Activity
-  execution remain unverified.
-  Follow-up run `50974472057` on `6970bb1` is still in progress at “Build Sketchware with controlled
-  HotSpot runtime assets”; the main build/unit job is queued. GitHub does not expose live step logs
-  until the job finishes, so no result is inferred from this run yet.
+  execution were verified by follow-up run `50974472057` on `6970bb15e860e4bec392119b0cf6a8fdf09c6dd0`:
+  the real ProjectBuilder integration passed 7/7 instrumentation tests, and both generated APKs
+  installed and launched successfully on the API 35 x86_64 emulator. The Android build/unit job and
+  the separate R8 worker instrumentation job also succeeded; the latter passed 7/7 tests. This closes
+  the basic ProjectBuilder/HotSpot validation gate; it is not evidence about the experimental R8
+  memory changes planned below.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.
@@ -403,16 +405,29 @@ historical only; the post-GC dominators could not be indexed or compared in this
   in the obfuscated `shaking` package).
 - The R8 source `LICENSE` is BSD-3-Clause (the `LICENSE` file's 3-clause conditions); see the
   [official source at `9.5.35`](https://r8.googlesource.com/r8/+/f581d8714500a4ea958184bb76ed0841eb452e3e/LICENSE).
-- `CallGraph.extractNodes()` currently constructs a default `ProgramMethodSet` and fills it after
-  testing each node. `ProgramMethodSet.create(int)` already supports capacity-aware identity sets;
-  a concrete candidate is to pre-count selected leaves and pre-size the wave set, reducing
-  `IdentityHashMap` resizes/temporary arrays. This should target allocation churn, not the retained
-  final wave array. A two-pass scan may cost CPU on deep graphs, so it remains unimplemented until
-  repeated benchmarks on both broad and deep call graphs show a net benefit. Lazy wave extraction
-  was rejected as a candidate because it could retain graph edges while methods are processed.
-- No R8 source was modified. Keep any future R8 experiment in the separate source checkout and
-  compare it to the same commit, JDK, heap, GC, inputs, workers, and OOM behavior before proposing
-  it upstream.
+- At the exact `9.4.26` source commit above, `CallGraph.extractNodes()` constructs a default
+  `ProgramMethodSet` and fills it after testing each node. `ProgramMethodSet.create(int)` already
+  supports capacity-aware identity sets. The isolated candidate in
+  `tools/r8-memory-lab/patches/0001-programmethodset-presizing.patch` pre-counts selected nodes and
+  passes that count as the initial set capacity. It may avoid backing-map growth/temporary arrays,
+  but adds a graph traversal and cannot reduce final-wave retained memory by itself; it is not
+  accepted until controlled binary/wide/deep/mixed runs establish net benefit without meaningful CPU
+  regression. Lazy wave extraction remains rejected because it could retain graph edges while methods
+  are processed.
+- `.github/workflows/r8-source-memory-experiment.yml` clones the exact source tag and asserts commit
+  `bf6e13e25526b25c119a16066d5ea88c53347cfb`, pins `depot_tools` to
+  `5aa429223a9311d10460e5e96947e68abb591119`, builds/tests with JDK 11, and measures both separately
+  built JARs with JDK 21. It runs the official `tools/test.py --no_internal` suite on the candidate
+  and pairs repeated workloads with identical inputs, heap, G1, and four workers. It also captures live/post-GC
+  HPROFs for both JARs and 50k JFR profiles outside timed comparisons, then generates Eclipse MAT
+  suspects/overview/top-components reports. The exact source patch, JAR hashes, run metadata, CSVs,
+  profiles, and reports are retained as a CI artifact. This workflow has not yet run; no source-level
+  result or accepted optimization is claimed.
+- The prior live and post-GC HPROFs referenced above are absent from this checkout; their MAT figures
+  remain historical until the workflow regenerates and re-analyzes comparable dumps. No production R8
+  source or Sketchware compiler dependency has been changed, and no experimental R8 JAR is integrated
+  into the app. Preserve the official R8 as control; do not propose an upstream change before the
+  same-commit measurements and behavior tests are reviewed.
 
 ## Morphe and other project references
 

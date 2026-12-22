@@ -236,7 +236,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   class sets; it failed only because `bench.C000000` was expected by name after the test wrote its
   `-keep` rule to `yq.proguardFilePath` rather than `ProguardHandler.getCustomProguardRules()`. The
   fixture now writes to Sketchware's actual configured custom-rules path, preserving the strict name
-  assertion. The instrumentation now exports both APKs and a host-side `adb` script installs and
+  assertion. The synthetic program classes are also injected after ECJ completes so compiler cleanup
+  cannot remove them. The instrumentation now exports both APKs and a host-side `adb` script installs and
   launches them, saving install/launch/app-log results. Neither the corrected rule test nor the new
   host install step has passed CI yet.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library

@@ -69,8 +69,6 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             writeText(new File(projectProguard.getCustomProguardRules()),
                     "-keep class " + appPackage + ".MainActivity { *; }\n"
                             + "-keep class bench.C000000 { *; }\n");
-            extractProgramClasses(InstrumentationRegistry.getInstrumentation().getContext(),
-                    classesDirectory);
             writeText(new File(project.androidManifestPath), manifest(appPackage));
             writeText(new File(project.resDirectoryPath + "/values/strings.xml"),
                     "<resources><string name=\"integration_label\">HotSpot integration"
@@ -96,6 +94,8 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             builder.maybeExtractAapt2();
             builder.compileResources();
             builder.compileJavaCode();
+            extractProgramClasses(InstrumentationRegistry.getInstrumentation().getContext(),
+                    classesDirectory);
             ProguardHandler settings = builder.proguard;
             settings.setProguardEnabled(true);
             settings.setR8Enabled(true);

@@ -434,8 +434,10 @@ historical only; the post-GC dominators could not be indexed or compared in this
   AGSA archive; the log recommends Gradle property `-Pno_internal`. Run `51005473400` then passed
   both builds and official `--no_internal CallGraph` tests, but stopped before any workload because
   the comparator lacked its executable bit. The workflow now invokes it explicitly with `bash`;
-  paired measurements and profiles are still pending. Candidate call-graph tests pass, but no
-  performance result or accepted optimization is claimed.
+  paired measurements and profiles are still pending. Manual run `51084325405` on commit `bdf7b5f`
+  passed both source builds and official non-internal `CallGraph` tests, and has remained in the
+  sequential benchmark step for over 90 minutes; GitHub does not expose live step logs. The run is
+  still active, so no performance result or accepted optimization is claimed.
 - Current R8 `main` snapshot
   `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
   `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements

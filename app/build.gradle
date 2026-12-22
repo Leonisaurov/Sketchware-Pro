@@ -325,7 +325,7 @@ tasks.register("generateHotspotCompilerTestFixtures") {
 
 tasks.configureEach { task ->
     if (task.name == "preBuild") task.dependsOn("prepareHotspotRuntimeAssets")
-    if (task.name == "mergeDebugAndroidTestAssets") {
+    if (task.name == "generateDebugAndroidTestAssets") {
         task.dependsOn("generateHotspotCompilerTestFixtures")
     }
 }

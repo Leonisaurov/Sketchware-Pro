@@ -211,6 +211,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   Run `50948812156` then assembled the app/runtime successfully but failed compiling the new
   instrumentation test: its `ProguardHandler` import was missing and Android's `DexFile` is not
   `AutoCloseable`. Both test-source errors are fixed locally; no emulator execution has succeeded yet.
+  Run `50949815357` compiled both APKs and all tests, and six existing ART instrumentation tests
+  passed, but the new ProjectBuilder test failed to find its generated JAR asset. CI showed the
+  fixture generation ran after AGP's generated Android-test-assets task; the dependency now runs
+  before that task, and the workflow checks the APK ZIP entry before emulator launch. This fix is
+  awaiting CI.
   Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or

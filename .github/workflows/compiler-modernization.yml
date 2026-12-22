@@ -272,6 +272,10 @@ jobs:
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
 
+      - name: Verify the generated R8 fixture is packaged
+        run: |
+          python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"; name="assets/hotspot-test-fixtures/program.jar"; archive=zipfile.ZipFile(apk); names=archive.namelist(); print("Fixture present:", name in names); sys.exit(0 if name in names else 1)'
+
       - name: Enable KVM when the runner exposes it
         run: |
           if [[ -e /dev/kvm ]]; then

@@ -316,6 +316,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `bdf7b5f` — record the benchmark run and correct its script invocation.
 - `535748e` — record the long-running deep-graph comparison and cancellation.
 - `90cb331` — bound the default deep-graph workload and rerun the source comparison.
+- `1bd2615` — record the bounded workflow run and current CI status.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -446,8 +447,9 @@ historical only; the post-GC dominators could not be indexed or compared in this
   included a 100k `deep` graph, for which the pinned implementation rescans all remaining nodes per
   wave, so the run was canceled before any final CSV/profile artifact became available. The next
   workflow revision now caps `deep` at 50k by default while retaining 100k for the other shapes;
-  `MAX_DEEP_SIZE` remains configurable. This revision was pushed as `90cb331`; automatic run
-  `51119302357` is queued and no comparison artifact or candidate performance result is available yet.
+  `MAX_DEEP_SIZE` remains configurable. This revision was pushed as `90cb331`; run `51119302357`
+  checked out the pinned source successfully, passed setup, and is currently building the unmodified
+  baseline JAR. No candidate test, comparison artifact, or performance result is available yet.
 - Current R8 `main` snapshot
   `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
   `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements

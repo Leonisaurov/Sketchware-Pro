@@ -196,6 +196,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   exports both signed APKs for the emulator host to install and launch; a generated Activity log
   marker is required for each. The job has not yet completed this validation, so no passing functional
   result is claimed.
+  The HotSpot CLI writes inline request rules before file-based configuration files, matching
+  `R8Compiler`'s `addProguardConfiguration()` then `addProguardConfigurationFiles()` ordering.
   The first integration run, `50944357960` (`66cd273`), and the regular Android build both failed
   during Gradle configuration because the asset source set initially received a Gradle directory
   `Provider` instead of its resolved `File`; AGP's compatibility extension also did not expose the

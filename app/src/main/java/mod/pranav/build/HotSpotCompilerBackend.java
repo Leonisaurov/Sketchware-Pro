@@ -175,6 +175,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         arguments.add(Integer.toString(request.getMinApi()));
         arguments.add("--thread-count");
         arguments.add(Integer.toString(Math.max(1, request.getWorkerCount())));
+        arguments.add("--pg-conf");
+        arguments.add(inlineRules.getAbsolutePath());
         for (String library : request.getLibraryFiles()) {
             arguments.add("--lib");
             arguments.add(library);
@@ -183,8 +185,6 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             arguments.add("--pg-conf");
             arguments.add(configuration);
         }
-        arguments.add("--pg-conf");
-        arguments.add(inlineRules.getAbsolutePath());
         arguments.add("--pg-map-output");
         arguments.add(staging.getStagedMappingFile().getAbsolutePath());
         arguments.add("--output");

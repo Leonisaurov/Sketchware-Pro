@@ -40,6 +40,7 @@ import a.a.a.ProjectBuilder;
 import a.a.a.yq;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.jbk.build.BuiltInLibraries;
+import mod.jbk.util.LogUtil;
 import mod.hey.studios.project.ProjectSettings;
 import pro.sketchware.utility.FileUtil;
 
@@ -92,6 +93,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
 
             BuiltInLibraries.extractCompileAssets();
             builder = new ProjectBuilder(context, project);
+            LogUtil.setLogToLogcatToo(true);
             builder.buildBuiltInLibraryInformation();
             builder.maybeExtractAapt2();
             builder.compileResources();

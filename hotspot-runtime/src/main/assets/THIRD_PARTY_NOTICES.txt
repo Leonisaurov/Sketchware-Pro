@@ -9,8 +9,17 @@ The license text is in LICENSE-APACHE-2.0.txt. Each dependency's META-INF/LICENS
 files, where present, are included under third_party_notices/ in the application assets.
 
 XZ for Java 1.10
-License: BSD Zero Clause License (0BSD). This permissive license does not require retaining or
-reproducing copyright or license notices. Project: https://tukaani.org/xz/java.html
+License: BSD Zero Clause License (0BSD). Project: https://tukaani.org/xz/java.html
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+OF THIS SOFTWARE.
 
 The OpenJDK runtime and R8 are not part of this shared library's default assets. Experimental builds
 that include them also include their pinned metadata and the diagnostic component's notices; they

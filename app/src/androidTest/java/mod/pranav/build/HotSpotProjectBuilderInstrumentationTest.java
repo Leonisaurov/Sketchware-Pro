@@ -92,6 +92,10 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     + " writable=" + resourceOutputDirectory.canWrite());
 
             BuiltInLibraries.extractCompileAssets();
+            File androidJar = new File(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH,
+                    "android.jar");
+            assertTrue("Sketchware did not extract its compile platform android.jar: " + androidJar,
+                    androidJar.isFile() && androidJar.length() > 0);
             builder = new ProjectBuilder(context, project);
             LogUtil.setLogToLogcatToo(true);
             builder.buildBuiltInLibraryInformation();

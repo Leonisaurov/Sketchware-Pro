@@ -617,12 +617,15 @@ public class BuiltInLibraries {
     public static void maybeExtractAndroidJar(@NonNull BuildProgressReceiver... receivers) {
         String androidJarArchiveName = "android.jar.zip";
         String androidJarPath = new File(EXTRACTED_COMPILE_ASSETS_PATH, androidJarArchiveName).getAbsolutePath();
-        if (ProjectBuilder.hasFileChanged("libs" + File.separator + androidJarArchiveName, androidJarPath)) {
+        File androidJar = new File(EXTRACTED_COMPILE_ASSETS_PATH, "android.jar");
+        boolean archiveChanged = ProjectBuilder.hasFileChanged(
+                "libs" + File.separator + androidJarArchiveName, androidJarPath);
+        if (archiveChanged || !androidJar.isFile() || androidJar.length() == 0) {
             for (BuildProgressReceiver receiver : receivers) {
                 receiver.onProgress("Extracting built-in android.jar...", 7);
             }
             /* Delete android.jar */
-            new oB().c(EXTRACTED_COMPILE_ASSETS_PATH.getAbsolutePath() + File.separator + "android.jar");
+            new oB().c(androidJar.getAbsolutePath());
             /* Extract android.jar.zip to android.jar */
             new KB().a(androidJarPath, EXTRACTED_COMPILE_ASSETS_PATH.getAbsolutePath());
         }

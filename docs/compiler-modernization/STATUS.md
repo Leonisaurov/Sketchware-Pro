@@ -247,6 +247,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   then failed because `system_server` could not read the FUSE-backed file, despite shell access; the
   helper now copies each file to `/data/local/tmp` before `pm install`. APK install and Activity
   execution remain unverified.
+  Follow-up run `50974472057` on `6970bb1` is still in progress at “Build Sketchware with controlled
+  HotSpot runtime assets”; the main build/unit job is queued. GitHub does not expose live step logs
+  until the job finishes, so no result is inferred from this run yet.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

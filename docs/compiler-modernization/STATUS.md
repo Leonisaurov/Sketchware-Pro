@@ -229,10 +229,16 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   Run `50962433172` passed the normal app build, test fixture ZIP check, and six existing ART tests.
   The ProjectBuilder test advanced through AAPT2, ECJ, ART DEX/mapping, APK creation, and test-key
   signing, but `UiAutomation.executeShellCommand()` returned empty output for installation and the
-  test stopped before HotSpot. Run `50968325301` reproduced that same install failure after otherwise
-  successful builds; the worker ART suite passed. The instrumentation now exports both APKs and a
-  host-side `adb` script installs/launches them, saving install/launch/app-log results. This revised
-  end-to-end check has not yet run.
+  test stopped before HotSpot. Run `50968325301` reproduced that install failure after otherwise
+  successful builds; the worker ART suite passed. Run `50970261186` then completed six of seven
+  ProjectBuilder/worker instrumentation tests. Its ProjectBuilder test successfully ran both ART and
+  HotSpot R8, generated nonempty mappings, reported a separate HotSpot child PID, and matched DEX
+  class sets; it failed only because `bench.C000000` was expected by name after the test wrote its
+  `-keep` rule to `yq.proguardFilePath` rather than `ProguardHandler.getCustomProguardRules()`. The
+  fixture now writes to Sketchware's actual configured custom-rules path, preserving the strict name
+  assertion. The instrumentation now exports both APKs and a host-side `adb` script installs and
+  launches them, saving install/launch/app-log results. Neither the corrected rule test nor the new
+  host install step has passed CI yet.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

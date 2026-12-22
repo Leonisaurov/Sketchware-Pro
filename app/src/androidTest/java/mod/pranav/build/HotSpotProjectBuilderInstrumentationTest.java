@@ -65,6 +65,10 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             project.projectSettings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "26");
             project.projectSettings.setValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, "35");
             project.N.isDebugBuild = true;
+            ProguardHandler projectProguard = new ProguardHandler(projectId);
+            writeText(new File(projectProguard.getCustomProguardRules()),
+                    "-keep class " + appPackage + ".MainActivity { *; }\n"
+                            + "-keep class bench.C000000 { *; }\n");
             extractProgramClasses(InstrumentationRegistry.getInstrumentation().getContext(),
                     classesDirectory);
             writeText(new File(project.androidManifestPath), manifest(appPackage));
@@ -73,10 +77,6 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                             + "</string></resources>\n");
             writeText(new File(project.javaFilesPath + "/" + appPackage.replace('.', '/')
                     + "/MainActivity.java"), mainActivity(appPackage));
-            File customRules = new File(project.proguardFilePath);
-            customRules.getParentFile().mkdirs();
-            writeText(customRules, "-keep class " + appPackage
-                    + ".MainActivity { *; }\n-keep class bench.C000000 { *; }\n");
             File resourceOutputDirectory = new File(project.resourcesApkPath).getParentFile();
             assertTrue("ProjectBuilder resource output directory is not writable: "
                     + resourceOutputDirectory, resourceOutputDirectory.isDirectory()

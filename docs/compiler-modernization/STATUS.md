@@ -208,6 +208,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   diagnostic build occupied the runner and both Sketchware jobs remained queued. The long diagnostic
   x86_64 regression and ARM64 packaging jobs are now manual-dispatch jobs; pushes prioritize the
   Sketchware build/unit tests, ART worker instrumentation, and full ProjectBuilder HotSpot test.
+  Run `50953971924` completed the normal Android build/tests and packaged the fixture, but the
+  ProjectBuilder instrumentation failed because the test read an `androidTest` asset using the
+  target-app Context. It now reads that fixture from the instrumentation Context; the six existing
+  ART worker tests passed in that run, but no ProjectBuilder build was yet completed.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

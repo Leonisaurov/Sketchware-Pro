@@ -70,7 +70,8 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             project.projectSettings.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "26");
             project.projectSettings.setValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, "35");
             project.N.isDebugBuild = true;
-            extractProgramClasses(context, classesDirectory);
+            extractProgramClasses(InstrumentationRegistry.getInstrumentation().getContext(),
+                    classesDirectory);
             writeText(new File(project.androidManifestPath), manifest(appPackage));
             writeText(new File(project.resDirectoryPath + "/values/strings.xml"),
                     "<resources><string name=\"integration_label\">HotSpot integration"

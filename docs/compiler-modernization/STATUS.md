@@ -431,9 +431,11 @@ historical only; the post-GC dominators could not be indexed or compared in this
   candidate, but its all-tests `--no_internal` step ran for about 2.5 hours without completing. That
   broad run was canceled before benchmarks. Follow-up `51003092819` also built both JARs, but its
   test command omitted `--no_internal` and stopped before test execution while fetching the private
-  AGSA archive; the log recommends Gradle property `-Pno_internal`. The workflow now combines
-  `--no_internal` with the `CallGraph` filter and awaits another run. Only patch applicability and
-  buildability are established; no candidate test or performance result is claimed yet.
+  AGSA archive; the log recommends Gradle property `-Pno_internal`. Run `51005473400` then passed
+  both builds and official `--no_internal CallGraph` tests, but stopped before any workload because
+  the comparator lacked its executable bit. The workflow now invokes it explicitly with `bash`;
+  paired measurements and profiles are still pending. Candidate call-graph tests pass, but no
+  performance result or accepted optimization is claimed.
 - Inspection of the later R8 main-history commit
   [`b14542cc80ed29327f979e3327ea968d1c20747d`](https://r8.googlesource.com/r8/+/b14542cc80ed29327f979e3327ea968d1c20747d)
   found a broader call-graph refactor: `CallGraphBase.extractNodes()` tracks per-node remaining

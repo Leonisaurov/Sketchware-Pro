@@ -66,6 +66,10 @@ jobs:
           :app:assembleDebugAndroidTest \
           :app:testDebugUnitTest
 
+      - name: Verify third-party notices are packaged
+        run: |
+          python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/debug/app-debug.apk"; required={"assets/THIRD_PARTY_NOTICES.txt", "assets/LICENSE-APACHE-2.0.txt"}; present=set(zipfile.ZipFile(apk).namelist()); missing=required-present; print("Missing third-party license assets:", sorted(missing)); sys.exit(0 if not missing else 1)'
+
       - name: Stage diagnostic APKs
         if: always()
         run: |

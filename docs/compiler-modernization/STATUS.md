@@ -215,7 +215,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   passed, but the new ProjectBuilder test failed to find its generated JAR asset. CI showed the
   fixture generation ran after AGP's generated Android-test-assets task; the dependency now runs
   before that task, and the workflow checks the APK ZIP entry before emulator launch. This fix is
-  awaiting CI.
+  awaiting CI. The same missing-fixture failure recurred in `50951685708`, showing that a dependency
+  on the generated-assets task alone was too late; the generator is now also attached to `preBuild`
+  for Android-test invocations. The workflow additionally verifies the Apache license and third-party
+  notice assets in the default Sketchware APK; transitive Apache NOTICE files are copied into assets
+  by a dedicated build task. These latest changes have not yet been validated by CI.
   Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or

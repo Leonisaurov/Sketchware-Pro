@@ -26,6 +26,7 @@ if (hotspotRuntimeEnabled && hotspotRuntimeArtifact == null) {
 def hotspotAssets = layout.buildDirectory.dir("generated/hotspot-assets/${hotspotAbi}/assets")
 def hotspotTestFixtures = layout.buildDirectory.dir("generated/hotspot-test-fixtures")
 def hotspotFixtureClasses = layout.buildDirectory.dir("hotspot-fixture-generator/classes")
+def hotspotLibraryNoticesAssets = layout.buildDirectory.dir("generated/hotspot-library-notices/assets")
 def hotspotR8 = configurations.create("hotspotRuntimeR8")
 
 def hotspotSha256 = { File source ->
@@ -256,8 +257,45 @@ dependencies {
 }
 
 android.sourceSets.main.assets.srcDir(hotspotAssets.get().asFile)
+android.sourceSets.main.assets.srcDir(hotspotLibraryNoticesAssets.get().asFile)
 android.sourceSets.androidTest.assets.srcDir(hotspotTestFixtures.get().asFile)
 android.androidResources.noCompress += ["xz"]
+
+evaluationDependsOn(":hotspot-runtime")
+def hotspotSupportRuntimeClasspath = project(":hotspot-runtime")
+        .configurations.getByName("runtimeClasspath")
+
+tasks.register("prepareHotspotLibraryNotices") {
+    inputs.files(hotspotSupportRuntimeClasspath)
+    outputs.dir(hotspotLibraryNoticesAssets)
+    doLast {
+        File noticeDirectory = hotspotLibraryNoticesAssets.get()
+                .dir("third_party_notices").asFile
+        delete(noticeDirectory)
+        noticeDirectory.mkdirs()
+        hotspotSupportRuntimeClasspath.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+            if (!artifact.file.isFile() || !artifact.file.name.endsWith(".jar")) return
+            java.util.zip.ZipFile archive = new java.util.zip.ZipFile(artifact.file)
+            try {
+                Enumeration<? extends java.util.zip.ZipEntry> entries = archive.entries()
+                while (entries.hasMoreElements()) {
+                    java.util.zip.ZipEntry entry = entries.nextElement()
+                    if (entry.isDirectory()
+                            || !(entry.name ==~ /META-INF\/NOTICE(\.txt|\.md)?/)) continue
+                    String artifactName = artifact.moduleVersion.id.name
+                    String artifactVersion = artifact.moduleVersion.id.version
+                    File outputFile = new File(noticeDirectory,
+                            artifactName + "-" + artifactVersion + "-NOTICE.txt")
+                    archive.getInputStream(entry).withCloseable { input ->
+                        outputFile.withOutputStream { output -> output << input }
+                    }
+                }
+            } finally {
+                archive.close()
+            }
+        }
+    }
+}
 
 tasks.register("prepareHotspotRuntimeAssets") {
     inputs.property("hotspotAbi", hotspotAbi)
@@ -324,7 +362,14 @@ tasks.register("generateHotspotCompilerTestFixtures") {
 }
 
 tasks.configureEach { task ->
-    if (task.name == "preBuild") task.dependsOn("prepareHotspotRuntimeAssets")
+    if (task.name == "preBuild") {
+        task.dependsOn("prepareHotspotRuntimeAssets", "prepareHotspotLibraryNotices")
+        if (gradle.startParameter.taskNames.any {
+            it.toLowerCase(java.util.Locale.ROOT).contains("androidtest")
+        }) {
+            task.dependsOn("generateHotspotCompilerTestFixtures")
+        }
+    }
     if (task.name == "generateDebugAndroidTestAssets") {
         task.dependsOn("generateHotspotCompilerTestFixtures")
     }

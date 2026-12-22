@@ -171,6 +171,7 @@ final class HotSpotDiagnosticRunner {
         long pid = Long.parseLong(new String(java.nio.file.Files.readAllBytes(pidFile.toPath()),
                 StandardCharsets.UTF_8).trim());
         activeChildPid.set(pid);
+        if (cancellationRequested.get()) cancel();
         listener.onProgress("Started OpenJDK child pid=" + pid + " heap=" + heapMiB + " MiB");
         AtomicLong peakPssKb = new AtomicLong(-1);
         AtomicLong peakRssKb = new AtomicLong(-1);

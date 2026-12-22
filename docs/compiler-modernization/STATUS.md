@@ -422,16 +422,18 @@ historical only; the post-GC dominators could not be indexed or compared in this
 - `.github/workflows/r8-source-memory-experiment.yml` clones the exact source tag and asserts commit
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`, pins `depot_tools` to
   `5aa429223a9311d10460e5e96947e68abb591119`, builds/tests with JDK 11, and measures both separately
-  built JARs with JDK 21. It runs official `tools/test.py CallGraph` tests on the candidate
+  built JARs with JDK 21. It runs official `tools/test.py --no_internal CallGraph` tests on the candidate
   and pairs repeated workloads with identical inputs, heap, G1, and four workers. It also captures live/post-GC
   HPROFs for both JARs and 50k JFR profiles outside timed comparisons, then generates Eclipse MAT
   suspects/overview/top-components reports. The exact source patch, JAR hashes, run metadata, CSVs,
   profiles, and reports are retained as a CI artifact. Run `50987519421` on commit `7a60f4c`
   checked out the pinned source and successfully built both the unmodified baseline and patched
   candidate, but its all-tests `--no_internal` step ran for about 2.5 hours without completing. That
-  broad run was canceled before benchmarks; the workflow now uses the official `CallGraph`-filtered
-  tests and awaits a new run. Only patch applicability/buildability is established; no source-level
-  performance result or accepted optimization is claimed yet.
+  broad run was canceled before benchmarks. Follow-up `51003092819` also built both JARs, but its
+  test command omitted `--no_internal` and stopped before test execution while fetching the private
+  AGSA archive; the log recommends Gradle property `-Pno_internal`. The workflow now combines
+  `--no_internal` with the `CallGraph` filter and awaits another run. Only patch applicability and
+  buildability are established; no candidate test or performance result is claimed yet.
 - Inspection of the later R8 main-history commit
   [`b14542cc80ed29327f979e3327ea968d1c20747d`](https://r8.googlesource.com/r8/+/b14542cc80ed29327f979e3327ea968d1c20747d)
   found a broader call-graph refactor: `CallGraphBase.extractNodes()` tracks per-node remaining

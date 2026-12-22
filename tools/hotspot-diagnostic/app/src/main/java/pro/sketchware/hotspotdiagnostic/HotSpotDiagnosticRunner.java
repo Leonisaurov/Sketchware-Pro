@@ -8,6 +8,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -53,9 +54,9 @@ final class HotSpotDiagnosticRunner {
                 result = compile(heapMiB, classCount, listener);
             } catch (Throwable error) {
                 result = cancellationRequested.get()
-                        ? new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, 0, 0,
+                        ? new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, -1, 0, 0,
                                 null, error.toString())
-                        : new HotSpotRunResult("APP_FAILURE", -1, -1, false, -1, -1, 0, 0,
+                        : new HotSpotRunResult("APP_FAILURE", -1, -1, false, -1, -1, -1, 0, 0,
                                 null, error.toString());
             }
             listener.onCompleted(result);
@@ -82,7 +83,7 @@ final class HotSpotDiagnosticRunner {
         listener.onProgress("Checking pinned runtime and unpacking if needed");
         HotSpotRuntimeInstaller.RuntimeFiles runtime = installer.prepare();
         if (cancellationRequested.get()) {
-            return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, 0, 0,
+            return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, -1, 0, 0,
                     null, "Cancelled before starting HotSpot");
         }
         File programJar = installer.copyProgramFixture(runtime, classCount);
@@ -161,7 +162,7 @@ final class HotSpotDiagnosticRunner {
             if (process.isAlive()) process.destroyForcibly();
             activeProcess.compareAndSet(process, null);
             if (cancellationRequested.get()) {
-                return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1,
+                return new HotSpotRunResult("CANCELLED", -1, -1, true, -1, -1, -1,
                         System.currentTimeMillis() - startMillis, 0, null,
                         "Cancelled before HotSpot reported its PID");
             }
@@ -172,8 +173,9 @@ final class HotSpotDiagnosticRunner {
         activeChildPid.set(pid);
         listener.onProgress("Started OpenJDK child pid=" + pid + " heap=" + heapMiB + " MiB");
         AtomicLong peakPssKb = new AtomicLong(-1);
+        AtomicLong peakRssKb = new AtomicLong(-1);
         AtomicBoolean sample = new AtomicBoolean(true);
-        Thread sampler = new Thread(() -> sampleProcess(pid, peakPssKb, sample, listener),
+        Thread sampler = new Thread(() -> sampleProcess(pid, peakPssKb, peakRssKb, sample, listener),
                 "hotspot-memory-sampler");
         sampler.start();
 
@@ -237,37 +239,65 @@ final class HotSpotDiagnosticRunner {
                 : combinedOutput.contains("OutOfMemoryError") ? "OUT_OF_MEMORY"
                 : exitCode == 137 ? "PROCESS_KILLED" : "R8_FAILURE";
         long peak = peakPssKb.get();
+        long peakRss = peakRssKb.get();
         listener.onProgress("Finished child pid=" + pid + " status=" + status
-                + " peakPssKb=" + peak + " dexFiles=" + dexFileCount);
+                + " peakPssKb=" + peak + " peakRssKb=" + peakRss
+                + " dexFiles=" + dexFileCount);
         return new HotSpotRunResult(status, exitCode, pid, childExited, maximumHeapBytes, peak,
-                System.currentTimeMillis() - startMillis, dexFileCount, dexFile, combinedOutput);
+                peakRss, System.currentTimeMillis() - startMillis, dexFileCount, dexFile,
+                combinedOutput);
     }
 
-    private void sampleProcess(long pid, AtomicLong peakPssKb, AtomicBoolean sample,
-            Listener listener) {
+    private void sampleProcess(long pid, AtomicLong peakPssKb, AtomicLong peakRssKb,
+            AtomicBoolean sample, Listener listener) {
         ActivityManager activityManager = (ActivityManager) context.getSystemService(
                 Context.ACTIVITY_SERVICE);
-        if (activityManager == null) return;
         int processId = (int) pid;
+        long nextProgressTime = 0;
         while (sample.get()) {
             try {
-                Debug.MemoryInfo[] memory = activityManager.getProcessMemoryInfo(
-                        new int[]{processId});
-                if (memory != null && memory.length > 0) {
-                    long current = memory[0].getTotalPss();
-                    long peak = peakPssKb.accumulateAndGet(current, Math::max);
-                    if (current == peak) {
-                        listener.onProgress("HotSpot child pid=" + processId
-                                + " PSS=" + current + " KiB");
-                    }
+                long pss = readPssKb(activityManager, processId);
+                if (pss >= 0) peakPssKb.accumulateAndGet(pss, Math::max);
+                long rss = readRssKb(processId);
+                if (rss >= 0) peakRssKb.accumulateAndGet(rss, Math::max);
+                long now = System.currentTimeMillis();
+                if (now >= nextProgressTime && (pss > 0 || rss > 0)) {
+                    listener.onProgress("HotSpot child pid=" + processId + " PSS=" + pss
+                            + " KiB RSS=" + rss + " KiB");
+                    nextProgressTime = now + 1000;
                 }
-                Thread.sleep(1000);
+                Thread.sleep(100);
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException ignored) {
             }
         }
+    }
+
+    private static long readPssKb(ActivityManager activityManager, int processId) {
+        if (activityManager == null) return -1;
+        try {
+            Debug.MemoryInfo[] memory = activityManager.getProcessMemoryInfo(
+                    new int[]{processId});
+            return memory == null || memory.length == 0 ? -1 : memory[0].getTotalPss();
+        } catch (RuntimeException ignored) {
+            return -1;
+        }
+    }
+
+    private static long readRssKb(int processId) {
+        try (BufferedReader status = new BufferedReader(
+                new FileReader("/proc/" + processId + "/status"))) {
+            String line;
+            while ((line = status.readLine()) != null) {
+                if (!line.startsWith("VmRSS:")) continue;
+                String[] fields = line.trim().split("\\s+");
+                return Long.parseLong(fields[1]);
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+        return -1;
     }
 
     private static void appendOutput(StringBuilder output, String line) {

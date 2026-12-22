@@ -9,6 +9,7 @@ final class HotSpotRunResult {
     final boolean childExited;
     final long maximumHeapBytes;
     final long peakPssKb;
+    final long peakRssKb;
     final long elapsedMillis;
     final int dexFileCount;
     final File dexFile;
@@ -16,13 +17,15 @@ final class HotSpotRunResult {
 
     HotSpotRunResult(String status, int exitCode, long processId, boolean childExited,
             long maximumHeapBytes,
-            long peakPssKb, long elapsedMillis, int dexFileCount, File dexFile, String output) {
+            long peakPssKb, long peakRssKb, long elapsedMillis, int dexFileCount,
+            File dexFile, String output) {
         this.status = status;
         this.exitCode = exitCode;
         this.processId = processId;
         this.childExited = childExited;
         this.maximumHeapBytes = maximumHeapBytes;
         this.peakPssKb = peakPssKb;
+        this.peakRssKb = peakRssKb;
         this.elapsedMillis = elapsedMillis;
         this.dexFileCount = dexFileCount;
         this.dexFile = dexFile;
@@ -40,6 +43,7 @@ final class HotSpotRunResult {
                 + " childExited=" + childExited
                 + " maxHeapBytes=" + maximumHeapBytes
                 + " peakPssKb=" + peakPssKb
+                + " peakRssKb=" + peakRssKb
                 + " elapsedMs=" + elapsedMillis
                 + " dexFiles=" + dexFileCount
                 + " dex=" + (dexFile != null && dexFile.isFile() ? dexFile.length() : 0);

@@ -8,7 +8,6 @@ on:
       - '.github/workflows/compiler-modernization.yml'
       - '.github/scripts/**'
       - 'app/**'
-      - 'docs/compiler-modernization/**'
       - 'gradle/**'
       - 'build.gradle'
       - 'gradle.properties'
@@ -117,33 +116,76 @@ jobs:
             -p tools/hotspot-diagnostic \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
-          mkdir -p build/hotspot-diagnostic-artifacts/x86_64
+          mkdir -p build/hotspot-diagnostic-x86_64-artifacts
           cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
-            build/hotspot-diagnostic-artifacts/x86_64/hotspot-diagnostic-debug.apk
+            build/hotspot-diagnostic-x86_64-artifacts/hotspot-diagnostic-debug.apk
           cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            build/hotspot-diagnostic-artifacts/x86_64/hotspot-diagnostic-debug-androidTest.apk
-          ./gradlew --no-daemon --max-workers=2 \
-            -p tools/hotspot-diagnostic \
-            -PhotspotAbi=arm64-v8a \
-            :app:assembleDebug \
-            :app:assembleDebugAndroidTest
-          mkdir -p build/hotspot-diagnostic-artifacts/arm64-v8a
-          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
-            build/hotspot-diagnostic-artifacts/arm64-v8a/hotspot-diagnostic-debug.apk
-          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            build/hotspot-diagnostic-artifacts/arm64-v8a/hotspot-diagnostic-debug-androidTest.apk
+            build/hotspot-diagnostic-x86_64-artifacts/hotspot-diagnostic-debug-androidTest.apk
 
       - name: Stage diagnostic APKs
         if: always()
         run: |
-          mkdir -p build/hotspot-diagnostic-artifacts
+          mkdir -p build/hotspot-diagnostic-x86_64-artifacts
 
       - name: Upload HotSpot diagnostic APKs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: compiler-modernization-hotspot-apks-${{ github.sha }}
-          path: build/hotspot-diagnostic-artifacts/*
+          path: build/hotspot-diagnostic-x86_64-artifacts/*
+          if-no-files-found: warn
+          retention-days: 14
+
+  hotspot-diagnostic-arm64-build:
+    name: Build HotSpot diagnostic ARM64 APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install compile SDK and build tools
+        run: |
+          sdkmanager --install \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'platform-tools'
+
+      - name: Build experimental HotSpot ARM64 APKs
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            -p tools/hotspot-diagnostic \
+            -PhotspotAbi=arm64-v8a \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+
+      - name: Stage ARM64 diagnostic APKs
+        if: always()
+        run: |
+          mkdir -p build/hotspot-diagnostic-arm64-artifacts
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
+            build/hotspot-diagnostic-arm64-artifacts/hotspot-diagnostic-arm64-debug.apk 2>/dev/null || true
+          cp tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            build/hotspot-diagnostic-arm64-artifacts/hotspot-diagnostic-arm64-debug-androidTest.apk 2>/dev/null || true
+
+      - name: Upload HotSpot ARM64 diagnostic APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-modernization-hotspot-arm64-apks-${{ github.sha }}
+          path: build/hotspot-diagnostic-arm64-artifacts/*
           if-no-files-found: warn
           retention-days: 14
 
@@ -179,7 +221,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
             bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug.apk diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/emulator/instrumentation.txt pro.sketchware
@@ -225,10 +267,10 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/x86_64/hotspot-diagnostic-debug.apk diagnostic-apks/x86_64/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
+            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/hotspot-diagnostic-debug.apk diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
 
       - name: Upload HotSpot emulator logs and memory diagnostics
         if: always()

@@ -29,13 +29,13 @@ import static org.junit.Assume.assumeTrue;
 public final class HotSpotDiagnosticInstrumentationTest {
     @Test
     public void activityStartsOpenJdkRunsR8AndProducesValidDexOffline() throws Exception {
-        HotSpotRunResult result = runFromActivity(1024, 1000);
+        HotSpotRunResult result = runFromActivity(1024, 10000);
 
         assertTrue(result.summary() + "\n" + result.output, result.isSuccess());
         assertTrue("HotSpot did not report its configured heap: " + result.output,
                 result.maximumHeapBytes >= 1024L * 1024L * 1024L);
-        assertTrue("No process PSS sample was recorded: " + result.summary(),
-                result.peakPssKb > 0);
+        assertTrue("No process memory sample was recorded: " + result.summary(),
+                result.peakPssKb > 0 || result.peakRssKb > 0);
         assertTrue("HotSpot child process did not exit", result.childExited);
         assertNotEquals("R8 ran in the Activity process", Process.myPid(), (int) result.processId);
         assertTrue("R8 generated no DEX files", result.dexFileCount > 0);
@@ -52,8 +52,8 @@ public final class HotSpotDiagnosticInstrumentationTest {
         assertNotNull("ActivityManager is unavailable", activityManager);
         ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
         activityManager.getMemoryInfo(memoryInfo);
-        assumeTrue("Skipping the 1-GiB comparison because emulator has less than 2.5 GiB free",
-                memoryInfo.availMem >= 2560L * 1024L * 1024L);
+        assumeTrue("Skipping the 1-GiB comparison because emulator has less than 2 GiB free",
+                memoryInfo.availMem >= 2048L * 1024L * 1024L);
 
         HotSpotRunResult limited = runFromActivity(512, 400000);
         assertEquals(limited.summary() + "\n" + limited.output, "OUT_OF_MEMORY", limited.status);

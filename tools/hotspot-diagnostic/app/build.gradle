@@ -99,6 +99,14 @@ tasks.register("generateHotspotSmokeFixture", JavaExec) {
     outputs.file(generatedAssets.map { it.file("hotspot/fixtures/program-1000.jar") })
 }
 
+tasks.register("generateHotspotMemoryFixture", JavaExec) {
+    dependsOn("compileHotspotFixtureGenerator")
+    classpath = files(fixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args("10000", generatedAssets.map { it.file("hotspot/fixtures/program-10000.jar").asFile }.get())
+    outputs.file(generatedAssets.map { it.file("hotspot/fixtures/program-10000.jar") })
+}
+
 tasks.register("generateHotspotLibraryFixture", JavaExec) {
     dependsOn("compileHotspotFixtureGenerator")
     classpath = files(fixtureClasses)
@@ -109,7 +117,7 @@ tasks.register("generateHotspotLibraryFixture", JavaExec) {
 
 tasks.register("prepareHotspotArtifacts") {
     dependsOn("generateHotspotProgramFixture", "generateHotspotSmokeFixture",
-            "generateHotspotLibraryFixture")
+            "generateHotspotMemoryFixture", "generateHotspotLibraryFixture")
     outputs.dir(generatedAssets)
     doLast {
         def assetDirectory = generatedAssets.get().dir("hotspot").asFile

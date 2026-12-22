@@ -69,7 +69,7 @@ public final class IsolatedProcessCompilerBackendTest {
             assertEquals(BuildDiagnostics.SUCCESS, result.getDiagnostics().getCategory());
             assertTrue("R8 returned no DEX files", !result.getDexPaths().isEmpty());
             assertTrue("Worker progress was not delivered", progress.stream()
-                    .anyMatch(message -> message.contains("R8 is running")));
+                    .anyMatch(message -> message.equals("R8 worker started")));
             assertTrue("Worker did not report its heap limit",
                     result.getDiagnostics().getHeapMaxBytes() > 0);
             assertTrue("Worker process PSS was not reported",

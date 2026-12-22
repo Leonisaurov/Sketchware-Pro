@@ -62,9 +62,13 @@ adb install -r tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/
 adb shell am instrument -w -r pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+For CI-built APKs, download the `compiler-modernization-hotspot-arm64-apks-<commit>` artifact and
+install `hotspot-diagnostic-arm64-debug.apk` plus
+`hotspot-diagnostic-arm64-debug-androidTest.apk` from it.
+
 The build needs network access and substantial free disk for the runtime, R8, fixture, and APK. After
 installation, the app's compiler inputs are bundled and the test runs offline. The 400k-class
-512-MiB/1-GiB comparison only runs when Android reports at least 2.5 GiB free; a skipped comparison
+512-MiB/1-GiB comparison only runs when Android reports at least 2 GiB free; a skipped comparison
 is not evidence that the larger heap succeeds. See `tools/hotspot-diagnostic/README.md` for runtime
 provenance, hashes, licensing, and limitations. CI x86_64 results are not physical Samsung ARM64
 results.

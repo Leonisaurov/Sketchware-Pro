@@ -89,17 +89,22 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   switch is opt-in and off by default. Both paths use the same `R8Compiler` and request options.
   Cancellation no longer falls back to D8; callbacks are request-scoped, IPC bundles are capped at
   512 KiB, DEX/mapping are staged and transactionally published, and a stable output lock supports
-  interruption recovery while rejecting concurrent writes to the same paths. The backend reports
-  the worker PID and explicitly kills its process; emulator execution and post-build process metrics
-  remain pending.
+  interruption recovery while rejecting concurrent writes to the same paths. A fair cancelable
+  client queue serializes concurrent projects; `BUSY` responses do not claim process ownership. The
+  backend reports the worker PID and explicitly kills its process; emulator execution and post-build
+  process metrics remain pending.
 - **M3.2 HotSpot PoC:** an independent `tools/hotspot-diagnostic/` Android app now pins the Morphe
   OpenJDK 25 x86_64/ARM64 artifacts, verifies hashes, packages R8 `9.4.26`, and contains an Activity
   launcher for its native child. App and instrumentation sources compile locally; the full APK was
-  not assembled locally because the 20-GiB filesystem was full. CI run `50925505464` did build and
-  upload the x86_64 APKs, but its emulator script failed before instrumentation; no HotSpot JVM has
-  yet run inside Android, so the PoC is not called functional. The checksums match the release
+  not assembled locally because the 20-GiB filesystem was full. In run `50930825667`, the Activity
+  did start the HotSpot child, apply a 1-GiB heap, run R8 to exit 0, and produce one DEX file. The
+  smoke test then failed because PSS was 0 before its `DexFile` validation ran; the 400k/512-MiB
+  comparison was skipped below the 2.5-GiB free-memory threshold. This is partial runtime evidence,
+  not a valid-DEX, PSS, 512-MiB, or production-integration result. The checksums match the release
   `SHA256SUMS`: x86_64 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; ARM64
-  `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`.
+  `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`. Run `50925505464` built and
+  uploaded the first x86_64 APKs, but failed before instrumentation. The current local delta adds
+  RSS fallback and a longer 10k smoke fixture; it is not yet remotely verified.
 - **M2.4 retained memory:** the prior live-Hprof summary identifies retained call-graph/wave data.
   The post-GC HPROF referenced in the previous hand-off is not present at the recorded build path in
   this checkout; its dominators cannot be indexed here, so no overlap conclusion is claimed.
@@ -121,7 +126,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   to JitPack, and its emulator job was skipped. Run `50925505464` at `7a74c61` fixed resolution:
   Sketchware build/unit tests (11 passed) and HotSpot APK build succeeded, but both emulator jobs
   failed before JUnit. The action split multiline shell commands, and the Sketchware APKs were nested
-  in the artifact path; current unpushed changes address both. The local host has no emulator.
+  in the artifact path; commit `385c22a` moves this logic into a single Bash helper and fixes the
+  nested path. Run `50930825667` then executed JUnit: the ART worker had 5/6 tests pass (the remaining
+  test expected an internal progress string), and HotSpot had 1 failure because PSS was zero; the
+  large comparison was skipped. The unpushed fix changes the worker assertion to the stable service
+  progress event and adds RSS measurement. ARM64 builds and x86_64 execution are now separate jobs.
+  The local host has no emulator.
 - **M3.3 backend integration:** no HotSpot backend is integrated into Sketchware; inline ART remains
   the compatibility control and the isolated ART worker remains opt-in.
 - **M3.4 R8 internals:** the lab generator now emits deterministic `binary`, `wide`, `deep`, and

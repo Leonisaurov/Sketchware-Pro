@@ -22,11 +22,12 @@ The APK contains the verified Morphe/Termux OpenJDK runtime archive, R8 JAR, and
 and library fixtures. First launch expands the runtime into the app's private files directory.
 All subsequent compiler inputs are local; no network access is needed to run tests.
 
-The main screen launches a 1,000-class smoke compile. Instrumentation additionally runs the
-400,000-class workload with `-Xmx512m` and, when the emulator reports adequate available memory,
-with a 1-GiB heap. It records the child PID, configured HotSpot heap, sampled process PSS, exit reason,
-and DEX validation. This is evidence for the diagnostic app/runtime only, not for Sketchware's
-production integration or a physical Samsung device.
+The main screen launches a 1,000-class smoke compile. Instrumentation additionally runs a 10,000-
+class memory-sampling smoke and the 400,000-class workload with `-Xmx512m` and, when the emulator
+reports adequate available memory, with a 1-GiB heap. It records the child PID, configured HotSpot
+heap, sampled process PSS/RSS, exit reason, and validates every emitted DEX through ART. This is
+evidence for the diagnostic app/runtime only, not for Sketchware's production integration or a
+physical Samsung device.
 
 ## Runtime and licensing
 
@@ -47,3 +48,6 @@ and tap **Run R8 smoke test**. For the memory experiment, run the instrumented s
 at least 2 GiB available to the app; the test refuses to claim a 512-MiB comparison if the device
 cannot safely attempt the 1-GiB run. Save the on-screen summary and instrumentation log. A result on
 CI x86_64 is not a Samsung ARM64 / Android 13 result.
+
+CI uploads the ARM64 pair separately as `compiler-modernization-hotspot-arm64-apks-<commit>`; that
+build artifact is for physical-device testing and is not run by the x86_64 emulator job.

@@ -282,8 +282,8 @@ tasks.register("prepareHotspotLibraryNotices") {
                     java.util.zip.ZipEntry entry = entries.nextElement()
                     if (entry.isDirectory()
                             || !(entry.name ==~ /META-INF\/NOTICE(\.txt|\.md)?/)) continue
-                    String artifactName = artifact.moduleVersion.id.name
-                    String artifactVersion = artifact.moduleVersion.id.version
+                    String artifactName = artifact.moduleVersion.name
+                    String artifactVersion = artifact.moduleVersion.version
                     File outputFile = new File(noticeDirectory,
                             artifactName + "-" + artifactVersion + "-NOTICE.txt")
                     archive.getInputStream(entry).withCloseable { input ->

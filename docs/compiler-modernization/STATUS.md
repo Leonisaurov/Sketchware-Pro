@@ -283,8 +283,9 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `f5bd11073ad831d0774037fb29454011f7177517af0c67511d65c0cdc349ec98`; 64-class `wide`, `deep`,
   and `mixed` fixture hashes are `4a72e85bdffa690d36165bcf3437e1bc9ee8aebaf58720a4afe7d9ee8b39335c`,
   `d52f4148e292d21322184a6c5d99b7f1e9111ef1779a7ff93dbfc1b30ee6facf`, and
-  `eac077cb987293284fa8dcd35b871ab25aea3b9390e554cbcfcba617c2575fb3`. No R8 pre-sizing/call-graph
-  experiment or CPU/heap comparison was run, and no R8 source was changed.
+  `eac077cb987293284fa8dcd35b871ab25aea3b9390e554cbcfcba617c2575fb3`. At this M3.4 checkpoint,
+  no R8 pre-sizing/call-graph experiment or CPU/heap comparison had been run, and no R8 source had
+  been changed.
 - **M3.5 corpus / M3.6 cache:** real AndroidX/Firebase/reflection/multidex APK fixtures and a full
   R8-result cache have not been implemented. The only new workload here is the diagnostic app's
   generated 1k/400k fixture; it is not evidence for a real application corpus.
@@ -307,6 +308,8 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `4597dd5` — separate x86_64/ARM64 build jobs and extend app-level diagnostics.
 - `fadbc36` — honor cancellation at the HotSpot child-launch boundary.
 - `501f667` — log pinned HotSpot run evidence, reject skipped memory comparisons, and test Activity cancellation.
+- `7a60f4c` — add the pinned R8 source candidate and controlled comparison/profile workflow.
+- `2383957` — record successful baseline/candidate source builds and pending validation status.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -320,13 +323,15 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   runtime/device execution. `bash .github/scripts/test-run-android-instrumentation.sh` passed both
   the required-pass and rejected-skip cases; `bash -n` and `git diff --check` also passed.
 - The new `R8HeapDumpHarness.java` compiled against the pinned R8 JAR SHA-256 and
-  `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
-  are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
+  `heap_dump.sh` completed a 1k-class post-GC smoke dump. A prior hand-off separately reported 100k
+  live/post-GC runs and MAT evidence; those HPROFs and their `baseline.csv` are absent here, so the
+  old retained-size figures remain historical until regenerated. Dump-generation timing is not
+  benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
   binary are absent. The latest free-space check reports 523 MiB, insufficient for a full HotSpot
-  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; the current HotSpot
-  ProjectBuilder CI run is pending after this implementation. Runtime-bearing APKs are not uploaded
-  until the redistribution obligations are cleared. No PR is open.
+  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; CI run `50974472057`
+  closed the basic ProjectBuilder/API 35 x86_64 gate as recorded above. Runtime-bearing APKs are not
+  uploaded until redistribution obligations are cleared. No PR is open.
 
 ## Reproduction and measurements
 
@@ -426,6 +431,15 @@ historical only; the post-GC dominators could not be indexed or compared in this
   candidate; the official R8 test suite is still running, and the benchmark/profiling stages have not
   started. This confirms patch applicability/buildability only; no source-level performance result or
   accepted optimization is claimed yet.
+- Inspection of the later R8 main-history commit
+  [`b14542cc80ed29327f979e3327ea968d1c20747d`](https://r8.googlesource.com/r8/+/b14542cc80ed29327f979e3327ea968d1c20747d)
+  found a broader call-graph refactor: `CallGraphBase.extractNodes()` tracks per-node remaining
+  degree, carries the next wave in a list, and clears the node map after extraction. The commit
+  subject is `Use identity equality and striped storage for DexProto`; it also adds wave tests for
+  full and partial graphs, a library-subinterface runtime case, and a class-merging cycle case, but
+  does not state or measure a call-graph memory benefit. This is a useful follow-up lead, not an
+  independently attributable memory patch; do not port it until a minimal diff, behavioral coverage,
+  and same-commit memory evidence are established.
 - The prior live and post-GC HPROFs referenced above are absent from this checkout; their MAT figures
   remain historical until the workflow regenerates and re-analyzes comparable dumps. No production R8
   source or Sketchware compiler dependency has been changed, and no experimental R8 JAR is integrated
@@ -530,8 +544,9 @@ public-domain) notices are present for the PoC.
   here.
 - The standalone HotSpot app and instrumentation Java sources compile; APK/asset assembly remains
   unverified locally because of the current disk constraint. CI runs `50933568910` and `50933926431`
-  provide the previously recorded runtime evidence. CI run `50937790635` includes the current source
-  changes; its emulator results are pending.
+  provide earlier runtime evidence. Their emulator/install validation was superseded by successful
+  run `50974472057`, recorded above; the basic ProjectBuilder/HotSpot gate is closed and is not being
+  repeated for the R8 memory work.
 - No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
   dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR
@@ -543,17 +558,16 @@ public-domain) notices are present for the PoC.
 
 ## Next validation gates
 
-1. Publish the current changes and record the new Actions run IDs. Require a green build, unit
-   tests, emulator startup, and non-empty successful instrumentation output; retain APKs even if
-   the emulator job fails.
-2. Verify the ART worker's progress, cancellation, output cleanup, PID termination, and real-project
-   equivalence on API 35, then repeat on Samsung ARM64 / Android 13 using `DEVICE_TESTING.md`.
-3. Build and install real AndroidX/Firebase/multidex/reflection/annotation fixtures with removable
-   classes; preserve hashes and prove expected behavior and shrinking.
-4. Complete both controlled R8 9.4.26 experiments on the same source commit; index the post-GC HPROF
-   and compare retained graph dominators before changing R8.
-5. Execute repeated worker/heap benchmarks with native/PSS/system pressure measurements; do not
-   infer a version win from exploratory runs.
-6. Run the HotSpot app-level smoke and 512-MiB/1-GiB tests on CI x86_64 and the Samsung ARM64 device.
-   Keep this backend experimental until those results and licensing review support integration; no
-   full-result R8 cache has been implemented.
+1. Publish the current `STATUS.md` hand-off and inspect run `50987519421` after the official tests,
+   paired benchmarks, HPROF/JFR capture, and MAT reports finish; archive its artifact and report all
+   failures as well as successes.
+2. Use the same R8 commit to sweep minimum successful heaps (256/384/512/768/1024 MiB) with at least
+   three repetitions, then extend to 200k/400k classes where CI time and memory allow.
+3. Accept or reject ProgramMethodSet pre-sizing from paired CPU/memory/results and test evidence;
+   investigate the attributed graph-refactor lead and other dominators separately rather than
+   porting broad changes speculatively.
+4. Build a realistic shrinking/obfuscation and runtime-behavior corpus before integrating any
+   accepted R8 candidate into a development-only Sketchware variant. Keep official R8 as control;
+   do not open upstream pull requests yet.
+5. Continue native/PSS and device-level measurements separately; the current source experiment's
+   RSS/Java-heap reports do not establish native-memory or Android capacity improvements.

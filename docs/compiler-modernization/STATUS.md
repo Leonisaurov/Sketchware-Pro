@@ -204,7 +204,10 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   x86_64 and ARM64, but its main app build exposed two more Gradle task issues: Groovy treated a
   newline-leading `+` as unary positive, and a generic task called the removed `javaexec()` method.
   Those are now changed to a single interpolated URL and typed `JavaExec` fixture task; the
-  integration rerun is still pending.
+  integration rerun is still pending. Run `50948285976` (commit `893588c`) was cancelled while the
+  diagnostic build occupied the runner and both Sketchware jobs remained queued. The long diagnostic
+  x86_64 regression and ARM64 packaging jobs are now manual-dispatch jobs; pushes prioritize the
+  Sketchware build/unit tests, ART worker instrumentation, and full ProjectBuilder HotSpot test.
   Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or

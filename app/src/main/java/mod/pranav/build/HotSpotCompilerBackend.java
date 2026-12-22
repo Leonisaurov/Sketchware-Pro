@@ -52,6 +52,11 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + "HotSpot runtime; use the CI-only hotspotRuntimeEnabled build variant.");
             }
             runtime = new HotSpotRuntimeInstaller(context).prepare();
+            if (!pro.sketchware.BuildConfig.HOTSPOT_ABI.equals(runtime.abi)) {
+                throw new IOException("Bundled HotSpot ABI " + runtime.abi
+                        + " does not match the selected build ABI "
+                        + pro.sketchware.BuildConfig.HOTSPOT_ABI);
+            }
             if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
 
             BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetManager.estimateHotSpot(

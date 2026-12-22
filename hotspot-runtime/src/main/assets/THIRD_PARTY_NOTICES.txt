@@ -5,8 +5,8 @@ Apache Commons Codec
 Apache Commons IO
 Apache Commons Lang
 These Apache Software Foundation components are licensed under the Apache License 2.0.
-The license text is in LICENSE-APACHE-2.0.txt. Where present, each dependency's NOTICE file is
-included under third_party_notices/ in the application assets.
+The license text is in LICENSE-APACHE-2.0.txt. Each dependency's META-INF/LICENSE and META-INF/NOTICE
+files, where present, are included under third_party_notices/ in the application assets.
 
 XZ for Java 1.10
 License: BSD Zero Clause License (0BSD). This permissive license does not require retaining or

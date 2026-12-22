@@ -237,9 +237,16 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `-keep` rule to `yq.proguardFilePath` rather than `ProguardHandler.getCustomProguardRules()`. The
   fixture now writes to Sketchware's actual configured custom-rules path, preserving the strict name
   assertion. The synthetic program classes are also injected after ECJ completes so compiler cleanup
-  cannot remove them. The instrumentation now exports both APKs and a host-side `adb` script installs and
-  launches them, saving install/launch/app-log results. Neither the corrected rule test nor the new
-  host install step has passed CI yet.
+  cannot remove them; both changes were verified by the passing integration test in `50971913755`.
+  The instrumentation exports both signed APKs for a host-side `adb` script that saves install,
+  launch, and app-log results; that host installation/launch still fails and remains pending.
+  In run `50971913755`, the integration instrumentation passed all seven tests and logged
+  `HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED`: ART and HotSpot each emitted 65 classes, their DEX
+  class sets matched, the mapping was 3,929 bytes, and HotSpot ran in child PID `4328` with
+  `-Xmx2715811840`. Both generated APKs were signed and staged in `Downloads`. Host-side installation
+  then failed because `system_server` could not read the FUSE-backed file, despite shell access; the
+  helper now copies each file to `/data/local/tmp` before `pm install`. APK install and Activity
+  execution remain unverified.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.

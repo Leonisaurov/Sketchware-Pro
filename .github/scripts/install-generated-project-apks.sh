@@ -54,6 +54,8 @@ cleanup() {
   fi
   if [[ -n "$art_apk" && -n "$hotspot_apk" ]]; then
     adb shell rm -f "$art_apk" "$hotspot_apk" \
+      "/data/local/tmp/$(basename "$art_apk")" \
+      "/data/local/tmp/$(basename "$hotspot_apk")" \
       >"$output_directory/remove-test-apks.txt" 2>&1 || true
   fi
 }
@@ -62,6 +64,8 @@ trap cleanup EXIT
 install_and_launch() {
   local backend="$1"
   local apk_path="$2"
+  local install_path="/data/local/tmp/$(basename "$apk_path")"
+  local copy_output
   local install_output
   local launch_output
   local attempt
@@ -70,9 +74,17 @@ install_and_launch() {
     printf '%s APK is not readable by adb shell: %s\n' "$backend" "$apk_path" >&2
     return 1
   fi
+  if ! copy_output=$(adb shell cp "$apk_path" "$install_path" 2>&1); then
+    printf '%s APK staging copy failed:\n%s\n' "$backend" "$copy_output" >&2
+    printf '%s\n' "$copy_output" >"$output_directory/${backend}-stage.txt"
+    return 1
+  fi
+  adb shell chmod 644 "$install_path"
+  printf 'Staged %s APK at %s\n%s\n' "$backend" "$install_path" "$copy_output" \
+    | tee "$output_directory/${backend}-stage.txt"
   adb shell am force-stop "$package_name"
   adb logcat -c
-  if ! install_output=$(adb shell pm install -r -t -g "$apk_path" 2>&1); then
+  if ! install_output=$(adb shell pm install -r -t -g "$install_path" 2>&1); then
     printf '%s APK installation command failed:\n%s\n' "$backend" "$install_output" >&2
     printf '%s\n' "$install_output" >"$output_directory/${backend}-install.txt"
     return 1

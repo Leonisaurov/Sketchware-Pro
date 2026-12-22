@@ -68,10 +68,15 @@ install `hotspot-diagnostic-arm64-debug.apk` plus
 
 The build needs network access and substantial free disk for the runtime, R8, fixture, and APK. After
 installation, the app's compiler inputs are bundled and the test runs offline. The 400k-class
-512-MiB/1-GiB comparison only runs when Android reports at least 2 GiB free; a skipped comparison
-is not evidence that the larger heap succeeds. See `tools/hotspot-diagnostic/README.md` for runtime
-provenance, hashes, licensing, and limitations. CI x86_64 results are not physical Samsung ARM64
-results.
+512-MiB/1-GiB comparison only runs when Android reports at least 2 GiB free. A low-memory skip is
+logged as `HOTSPOT_MEMORY_COMPARISON=SKIPPED` and is never evidence that either heap completed; CI
+requires `HOTSPOT_MEMORY_COMPARISON=PASSED` in the emulator log before accepting the comparison.
+Each completed test logs ABI, Android API/release, pinned runtime and R8 hashes, configured heap,
+available memory, elapsed time, PSS/RSS (`unavailable` when sampling returned no value), exit
+classification, and DEX validation. Instrumentation also cancels a child immediately after its PID
+is reported and verifies the runner returns `CANCELLED` after the child exits. See
+`tools/hotspot-diagnostic/README.md` for provenance, licensing, and limitations. CI x86_64 results
+are not physical Samsung ARM64 results.
 
 ## CI
 
@@ -80,6 +85,7 @@ diagnostic app and instrumentation APKs on pushes to `feat/compiler-modernizatio
 x86_64 emulator jobs independently install and run the Sketchware and HotSpot instrumentation
 suites, so an experimental runtime-build failure does not hide an ART-worker result. CI also builds
 and uploads an ARM64 HotSpot APK/instrumentation pair, but does not execute that variant. Each build
-uploads its APKs independently, and failures fail the workflow rather than reporting a skipped pass.
+uploads its APKs independently. The HotSpot CI job rejects a successful JUnit summary if the 400k
+memory comparison was skipped or its explicit pass marker is absent.
 If a hosted runner has no usable virtualization, its emulator job fails and the uploaded APKs can
 still be tested on a physical device using the steps above.

@@ -1,6 +1,6 @@
 # Sketchware Pro compiler modernization — status
 
-Research snapshot: 2026-12-21. This file is the hand-off record for the next implementation and
+Research snapshot: 2026-12-22. This file is the hand-off record for the next implementation and
 validation pass. Source comments, proposals, and this report are written in English for upstream
 review.
 
@@ -40,7 +40,7 @@ review.
   official repository. Work is on the independent branch `feat/compiler-modernization`.
 - Base commit: `5dd72b428c476d8407684a92be283d0e14034720` (2026-12-20). No main/default branch was
   changed. The feature branch contains the initial diagnostics and synthetic R8 lab.
-- Current checkpoint at session start: `a2dcb69` (`docs: record passing R8 memory CI`); work remains
+- Current checkpoint at session start: `6d10948` (`docs: record in-progress Android instrumentation`); work remains
   on `feat/compiler-modernization`, with `origin` pointing to Leonisaurov's fork and `upstream` to
   Sketchware-Pro. No upstream PR has been opened.
 - Current Gradle catalog pins `com.android.tools:r8:9.4.26`; the relevant issue report used R8
@@ -93,21 +93,57 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   client queue serializes concurrent projects; `BUSY` responses do not claim process ownership. The
   backend reports the worker PID and explicitly kills its process; emulator execution and post-build
   process metrics remain pending.
-- **M3.2 HotSpot PoC:** an independent `tools/hotspot-diagnostic/` Android app now pins the Morphe
-  OpenJDK 25 x86_64/ARM64 artifacts, verifies hashes, packages R8 `9.4.26`, and contains an Activity
-  launcher for its native child. App and instrumentation sources compile locally; the full APK was
-  not assembled locally because the 20-GiB filesystem was full. In run `50930825667`, the Activity
-  did start the HotSpot child, apply a 1-GiB heap, run R8 to exit 0, and produce one DEX file. The
-  smoke test then failed because PSS was 0 before its `DexFile` validation ran; the 400k/512-MiB
-  comparison was skipped below the 2.5-GiB free-memory threshold. This is partial runtime evidence,
-  not an ART-validated DEX, PSS, 512-MiB, or production-integration result. Release `SHA256SUMS`:
-  x86_64 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; ARM64
-  `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`. Run `50925505464` built and
-  uploaded the first x86_64 APKs, but failed before instrumentation. The current local delta adds
-  RSS fallback and a longer 10k smoke fixture. Run `50933568910` has successfully built and uploaded
-  both x86_64 and ARM64 APK pairs; the Sketchware build/unit job completed successfully and both
-  API 35 emulator tests are still running. Run `50933926431` (child-launch cancellation fix) is
-  queued. No result has yet validated the updated HotSpot measurement tests.
+- **M3.2 HotSpot PoC:** the independent `tools/hotspot-diagnostic/` app pins Morphe OpenJDK
+  `jdk-25.0.5.1-3` for x86_64/ARM64 and R8 `9.4.26`, verifies archive/JAR hashes, and launches the
+  HotSpot child from an Activity. In run
+  [`50933568910`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50933568910), the
+  Sketchware build/unit job, both HotSpot APK builds, the ARM64 APK build, and both API 35 x86_64
+  emulator jobs completed successfully. HotSpot instrumentation passed 2/2 tests, including the
+  non-skipped 400k-class comparison: the 512-MiB run produced the expected HotSpot OOM; the same
+  input completed at 1 GiB and ART `DexFile` found the kept fixture class. The 10k-class/1-GiB smoke
+  also completed and its DEX was validated. This proves the diagnostic path on the API 35 x86_64
+  emulator, not integration into Sketchware, physical ARM64 behavior, or a full project APK.
+  Runtime archive SHA-256: x86_64
+  `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; ARM64
+  `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3`. R8 `9.4.26` JAR SHA-256:
+  `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`. The run's exact available
+  memory, per-process PSS/RSS peaks, and elapsed times are not accessible from this checkout:
+  GitHub API metadata is public, but downloading the run artifact logs returned HTTP 401. They are
+  recorded as unavailable, not inferred from the passing result.
+  [`50933926431`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/50933926431), on
+  `fadbc36`, has now completed successfully: all three build jobs and both API 35 emulator jobs are
+  green. Its logs predate the new explicit `HOTSPOT_MEMORY_COMPARISON=PASSED` gate, so this workflow
+  success does not independently prove whether the memory comparison skipped; artifact logs remain
+  unavailable. The local instrumentation update
+  now logs the architecture, Android version/API, pinned hashes, configured heap, available memory,
+  peak PSS/RSS (`unavailable` if unsampled), duration, exit state, and DEX validation. CI additionally
+  requires `HOTSPOT_MEMORY_COMPARISON=PASSED`, so a low-memory assumption skip cannot count as a
+  successful 512-MiB/1-GiB demonstration. This local update has not yet been run in CI.
+- **HotSpot execution record:** run `50933568910` used x86_64 / Android API 35, OpenJDK release
+  `jdk-25.0.5.1-3`, R8 `9.4.26` (JAR SHA-256
+  `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`), and the x86_64 runtime
+  archive SHA-256 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`.
+
+  | Run / case | Heap | Available memory | Peak RSS / PSS | Time | Compilation / DEX validation |
+  |---|---:|---|---|---|---|
+  | `50933568910`, 10k smoke | 1 GiB | Not available in accessible logs | Not available | Not available | R8 success; ART `DexFile` validation passed |
+  | `50933568910`, 400k comparison | 512 MiB | At least 2 GiB at admission; exact value unavailable | Not available | Not available | Expected HotSpot OOM observed; no DEX expected |
+  | `50933568910`, 400k comparison | 1 GiB | Exact value unavailable | Not available | Not available | R8 success; ART `DexFile` found kept `bench.C000000` |
+  | `50933926431`, workflow | 1 GiB smoke; 512 MiB/1 GiB comparison config | Exact values unavailable | Not available | Not available | All five jobs succeeded; per-run DEX and skip evidence unavailable; predates explicit pass gate |
+
+  The artifact API returned HTTP 401 when retrieving the emulator log archive, so unavailable
+  measurements are intentionally not estimated. The 400k comparison in `50933568910` was confirmed
+  as executed, not skipped. Local source now emits a structured log record for each run and the CI helper
+  requires the explicit comparison-pass marker; those changes have not yet been validated by a new
+  CI run.
+- **M4.0 PoC lifecycle audit:** `HotSpotRuntimeInstaller` checks the ABI and pinned archive/R8
+  hashes, extracts into a staging directory, and publishes the runtime marker only after extraction.
+  `HotSpotDiagnosticRunner` launches the JVM through `/system/bin/sh`, obtains the child PID through
+  a file, captures compiler output to a file, samples PSS/RSS, enforces a 20-minute timeout, and
+  kills the child plus launcher on cancellation. It distinguishes HotSpot's textual
+  `OutOfMemoryError` from exit 137 (`PROCESS_KILLED`), but cannot attribute an external kill to
+  Android low-memory killing versus another signal; output is not streamed as structured R8 IPC.
+  The new instrumentation cancellation case checks child termination, but it has not yet run in CI.
 - **M2.4 retained memory:** the prior live-Hprof summary identifies retained call-graph/wave data.
   The post-GC HPROF referenced in the previous hand-off is not present at the recorded build path in
   this checkout; its dominators cannot be indexed here, so no overlap conclusion is claimed.
@@ -136,7 +172,12 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   progress event and adds RSS measurement. ARM64 builds and x86_64 execution are now separate jobs.
   The local host has no emulator.
 - **M3.3 backend integration:** no HotSpot backend is integrated into Sketchware; inline ART remains
-  the compatibility control and the isolated ART worker remains opt-in.
+  the compatibility control and the isolated ART worker remains opt-in. The diagnostic runner
+  invokes R8 CLI with one synthetic program JAR, a stub library, a generated single keep rule,
+  `--min-api 26`, four threads, release mode, and a fixture output directory. It does not consume
+  `CompilationRequest` rules/config files, Sketchware program/library lists, mapping path, or project
+  switches; therefore it is explicitly not an adapter or an equivalence test for the production
+  compiler.
 - **M3.4 R8 internals:** the lab generator now emits deterministic `binary`, `wide`, `deep`, and
   `mixed` graphs and records `graph_shape` in run metadata/CSV. Small 64-class JARs were parsed with
   `javap`; root child counts are 2/32/1/1 respectively (plus each root's log call). The default
@@ -173,18 +214,19 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   `:app:assembleDebugAndroidTest` also completed successfully; this only compiles/packages the
   instrumentation APK and is not an emulator run. Debug works without Google Services JSON; release
   assembly without real Firebase config fails with the intended explicit requirement.
-- HotSpot source command
-  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 3 -m 3G -r 512M ./gradlew -p tools/hotspot-diagnostic --no-daemon --max-workers=2 -x :app:prepareHotspotArtifacts :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac`
-  completed successfully. The `-x` deliberately skipped downloads/fixture generation, so this is
-  source compilation only, not a diagnostic APK or runtime execution.
+- Latest HotSpot source command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 3 -m 2G -r 512M ./gradlew -p tools/hotspot-diagnostic --offline --no-daemon --max-workers=2 -x :app:prepareHotspotArtifacts :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac`
+  completed with `BUILD SUCCESSFUL`; it compiles the Activity and instrumentation sources. The `-x`
+  deliberately skipped downloads and fixture/runtime generation, so this is not an APK build or
+  runtime/device execution. `bash .github/scripts/test-run-android-instrumentation.sh` passed both
+  the required-pass and rejected-skip cases; `bash -n` and `git diff --check` also passed.
 - The new `R8HeapDumpHarness.java` compiled against the pinned R8 JAR SHA-256 and
   `heap_dump.sh` completed a 1k-class post-GC smoke dump. The 100k live/post-GC runs and MAT evidence
   are separately recorded in `baseline.csv` and above; dump-generation timing is not benchmark data.
 - Local Android devices: direct SDK `adb devices -l` reports no devices; `/dev/kvm` and the emulator
-  binary are absent. The full HotSpot artifact build hit `No space left on device`; only the build
-  output created in this pass was removed, leaving prior artifacts untouched. No Android emulator or
-  physical-device result exists yet. The workflow changes have not been pushed; record the new run
-  ID, instrumentation counts, and each job's conclusion after Actions completes. No PR is open.
+  binary are absent. The latest free-space check reports 523 MiB, insufficient for a full HotSpot
+  runtime/fixture/APK build. No local APK or physical ARM64 result was produced; the new workflow
+  changes still need to be pushed and run on CI. No PR is open.
 
 ## Reproduction and measurements
 
@@ -348,9 +390,14 @@ The local `LICENSE.md` describes Sketchware Pro as source-available, not open-so
 BSD-style; Morphe manager and patcher are GPL-3.0; the `morphe-jvm` repository metadata says MIT,
 but its OpenJDK runtime derives from GPL-2.0 with the Classpath Exception and its patches need
 per-file review; `apkc`/`apkc-web` are MIT; `termux-nix` is GPL-3.0; `apkc-emulador` has no
-declared license. No third-party implementation code was copied. The separate diagnostic module
-prepares a pinned runtime only for its experimental APK; it is not integrated or redistributed by
-Sketchware Pro.
+declared license. The separate diagnostic notices pin runtime source and recipe archive URLs and
+retain upstream legal notices during extraction, but a complete review of every bundled OpenJDK
+patch/file and a source-delivery offer for a Sketchware distribution have not been completed.
+Sketchware Pro's source-available statement is not a grant to relicense its own code. No third-party
+implementation code was copied. The diagnostic module remains independent; bundling the runtime
+into Sketchware Pro is blocked until provenance, per-file obligations, and corresponding-source
+delivery are confirmed. R8 (BSD-3-Clause), Commons Compress (Apache-2.0), and XZ for Java (0BSD /
+public-domain) notices are present for the PoC.
 
 ## Environment and blockers
 
@@ -365,10 +412,10 @@ Sketchware Pro.
   0 failures/skips. `:app:assembleDebug` succeeds at a 4-GiB local build limit, and
   `:app:assembleDebugAndroidTest` is built; its six worker regression tests compile but are not executed
   here.
-- The standalone HotSpot app and instrumentation Java sources compile, but APK/asset assembly is
-  blocked locally by `No space left on device` (42 MiB available at the last check). Run
-  `50925505464` built and uploaded the x86_64 APKs; no runtime/instrumentation evidence exists. The
-  revised emulator shell/layout changes are not pushed and need a new Actions run.
+- The standalone HotSpot app and instrumentation Java sources compile; APK/asset assembly remains
+  unverified locally because of the current disk constraint. CI runs `50933568910` and `50933926431`
+  provide the previously recorded runtime evidence; the source changes in this session are not yet
+  represented by either run.
 - No Internet dependency was added to Sketchware's build/runtime path. Gradle CI may download
   dependencies; builds initiated by Sketchware on-device remain offline.
 - `.github/workflows/r8-memory-lab.yml` runs the host-only synthetic suite against pinned R8 JAR

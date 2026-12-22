@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+helper="$(cd "$(dirname "$0")" && pwd)/run-android-instrumentation.sh"
+temporary_directory=$(mktemp -d)
+trap 'rm -rf "$temporary_directory"' EXIT
+
+adb() {
+  if [[ "${1:-}" == install ]]; then
+    return 0
+  fi
+  if [[ "${1:-}" == shell && "${2:-}" == am && "${3:-}" == instrument ]]; then
+    printf 'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
+    return 0
+  fi
+  if [[ "${1:-}" == shell && "${2:-}" == dumpsys ]]; then
+    printf 'mock meminfo\n'
+    return 0
+  fi
+  if [[ "${1:-}" == logcat ]]; then
+    printf '%s\n' "${FAKE_LOGCAT:-}"
+    return 0
+  fi
+  return 1
+}
+export -f adb
+
+run_helper() {
+  FAKE_LOGCAT="$1" bash "$helper" app.apk test.apk target \
+      "$temporary_directory/instrumentation.txt" sample.package \
+      HOTSPOT_MEMORY_COMPARISON=PASSED \
+      >"$temporary_directory/driver-output.txt" 2>&1
+}
+
+if ! run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED'; then
+  printf 'Instrumentation evidence gate rejected the explicit pass marker.\n' >&2
+  exit 1
+fi
+
+if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=SKIPPED'; then
+  printf 'Instrumentation evidence gate accepted a skipped memory comparison.\n' >&2
+  exit 1
+fi
+
+printf 'Instrumentation memory-evidence gate tests passed.\n'

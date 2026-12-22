@@ -35,6 +35,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test instrumentation memory-evidence gate
+        run: bash .github/scripts/test-run-android-instrumentation.sh
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -270,7 +273,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/hotspot-diagnostic-debug.apk diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic
+            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/hotspot-diagnostic-debug.apk diagnostic-apks/hotspot-diagnostic-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic HOTSPOT_MEMORY_COMPARISON=PASSED
 
       - name: Upload HotSpot emulator logs and memory diagnostics
         if: always()

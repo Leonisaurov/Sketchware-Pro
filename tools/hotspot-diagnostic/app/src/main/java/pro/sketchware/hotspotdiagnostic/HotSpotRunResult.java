@@ -41,11 +41,15 @@ final class HotSpotRunResult {
                 + " exit=" + exitCode
                 + " pid=" + processId
                 + " childExited=" + childExited
-                + " maxHeapBytes=" + maximumHeapBytes
-                + " peakPssKb=" + peakPssKb
-                + " peakRssKb=" + peakRssKb
+                + " maxHeapBytes=" + metric(maximumHeapBytes)
+                + " peakPssKb=" + metric(peakPssKb)
+                + " peakRssKb=" + metric(peakRssKb)
                 + " elapsedMs=" + elapsedMillis
                 + " dexFiles=" + dexFileCount
                 + " dex=" + (dexFile != null && dexFile.isFile() ? dexFile.length() : 0);
+    }
+
+    private static String metric(long value) {
+        return value < 0 ? "unavailable" : Long.toString(value);
     }
 }

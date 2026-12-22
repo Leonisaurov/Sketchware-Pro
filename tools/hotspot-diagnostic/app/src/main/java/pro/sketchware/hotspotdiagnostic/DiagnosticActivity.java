@@ -15,6 +15,10 @@ public final class DiagnosticActivity extends Activity {
         void onResult(HotSpotRunResult result);
     }
 
+    interface ProgressListener {
+        void onProgress(String message);
+    }
+
     private HotSpotDiagnosticRunner runner;
     private TextView status;
     private EditText heapMiB;
@@ -78,6 +82,15 @@ public final class DiagnosticActivity extends Activity {
         runDiagnostic(heapMiB, classCount, listener);
     }
 
+    void runDiagnosticForTest(int heapMiB, int classCount, ProgressListener progressListener,
+            ResultListener resultListener) {
+        runDiagnostic(heapMiB, classCount, progressListener, resultListener);
+    }
+
+    void cancelDiagnosticForTest() {
+        if (runner != null) runner.cancel();
+    }
+
     private void runFromInput(int classCount) {
         try {
             int heap = Integer.parseInt(heapMiB.getText().toString().trim());
@@ -89,6 +102,11 @@ public final class DiagnosticActivity extends Activity {
     }
 
     private void runDiagnostic(int heap, int classCount, ResultListener resultListener) {
+        runDiagnostic(heap, classCount, null, resultListener);
+    }
+
+    private void runDiagnostic(int heap, int classCount, ProgressListener progressListener,
+            ResultListener resultListener) {
         if (running) {
             status.setText("A compiler process is already running.");
             return;
@@ -98,6 +116,7 @@ public final class DiagnosticActivity extends Activity {
         runner.run(heap, classCount, new HotSpotDiagnosticRunner.Listener() {
             @Override
             public void onProgress(String message) {
+                if (progressListener != null) progressListener.onProgress(message);
                 runOnUiThread(() -> status.setText(message));
             }
 

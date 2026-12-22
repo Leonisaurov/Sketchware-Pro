@@ -196,9 +196,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   the generated APK in the emulator, launches its Activity, and checks a visible success marker. The
   new job has not yet run on CI, so this is test coverage added, not a passing functional result.
   The first integration run, `50944357960` (`66cd273`), and the regular Android build both failed
-  during Gradle configuration because AGP 9.4.1 rejects `Provider` arguments to the legacy
-  `android.sourceSets` assets API. The asset registration has been changed to the official Variant
-  API; the rerun for `127e733` is queued and has not validated this correction yet.
+  during Gradle configuration because the asset source set initially received a Gradle directory
+  `Provider` instead of its resolved `File`; AGP's compatibility extension also did not expose the
+  `onVariants` method attempted in the first correction. The current source set uses the resolved
+  generated-directory `File`, and the emulator script now passes its arguments on one line. Neither
+  correction has passed CI yet.
   Runtime-enabled x86_64 and
   ARM64 assets are downloaded only during controlled Gradle builds and SHA-256 verified; CI does not
   publish APKs containing the runtime while redistribution review is pending. No license approval or

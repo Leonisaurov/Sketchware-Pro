@@ -255,11 +255,8 @@ dependencies {
     androidTestImplementation "androidx.test.uiautomator:uiautomator:2.3.0"
 }
 
-androidComponents.onVariants { variant ->
-    variant.sources.assets?.addStaticSourceDirectory(hotspotAssets.get().asFile.absolutePath)
-    variant.androidTest?.sources?.assets?.addStaticSourceDirectory(
-            hotspotTestFixtures.get().asFile.absolutePath)
-}
+android.sourceSets.main.assets.srcDir(hotspotAssets.get().asFile)
+android.sourceSets.androidTest.assets.srcDir(hotspotTestFixtures.get().asFile)
 android.androidResources.noCompress += ["xz"]
 
 tasks.register("prepareHotspotRuntimeAssets") {

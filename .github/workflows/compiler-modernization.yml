@@ -142,12 +142,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh \
-              tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk \
-              tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-              pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner \
-              .ci-artifacts/hotspot/instrumentation.txt \
-              pro.sketchware.hotspotdiagnostic HOTSPOT_MEMORY_COMPARISON=PASSED
+            bash .github/scripts/run-android-instrumentation.sh tools/hotspot-diagnostic/app/build/outputs/apk/debug/app-debug.apk tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot/instrumentation.txt pro.sketchware.hotspotdiagnostic HOTSPOT_MEMORY_COMPARISON=PASSED
 
       - name: Upload HotSpot regression logs only
         if: always()
@@ -296,12 +291,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh \
-              app/build/outputs/apk/debug/app-debug.apk \
-              app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-              pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner \
-              .ci-artifacts/hotspot-project-builder/instrumentation.txt \
-              pro.sketchware HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED
+            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/hotspot-project-builder/instrumentation.txt pro.sketchware HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED
 
       - name: Upload ProjectBuilder logs only
         if: always()

@@ -436,15 +436,15 @@ historical only; the post-GC dominators could not be indexed or compared in this
   the comparator lacked its executable bit. The workflow now invokes it explicitly with `bash`;
   paired measurements and profiles are still pending. Candidate call-graph tests pass, but no
   performance result or accepted optimization is claimed.
-- Inspection of the later R8 main-history commit
-  [`b14542cc80ed29327f979e3327ea968d1c20747d`](https://r8.googlesource.com/r8/+/b14542cc80ed29327f979e3327ea968d1c20747d)
-  found a broader call-graph refactor: `CallGraphBase.extractNodes()` tracks per-node remaining
-  degree, carries the next wave in a list, and clears the node map after extraction. The commit
-  subject is `Use identity equality and striped storage for DexProto`; it also adds wave tests for
-  full and partial graphs, a library-subinterface runtime case, and a class-merging cycle case, but
-  does not state or measure a call-graph memory benefit. This is a useful follow-up lead, not an
-  independently attributable memory patch; do not port it until a minimal diff, behavioral coverage,
-  and same-commit memory evidence are established.
+- Current R8 `main` snapshot
+  `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
+  `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements
+  neighbor counters rather than removing reciprocal edges as each wave is processed; the call graph
+  therefore retains those edges until extraction completes, a possible CPU win but a memory-peak
+  risk. Gitiles file-history pages require sign-in, and public GitHub mirrors stop before this change,
+  so the introducing commit and its exact original tests could not be independently attributed in
+  this session. No main-snapshot code has been ported; continue only with a documented adaptation,
+  official leaf/root tests, and same-commit memory evidence.
 - The prior live and post-GC HPROFs referenced above are absent from this checkout; their MAT figures
   remain historical until the workflow regenerates and re-analyzes comparable dumps. No production R8
   source or Sketchware compiler dependency has been changed, and no experimental R8 JAR is integrated

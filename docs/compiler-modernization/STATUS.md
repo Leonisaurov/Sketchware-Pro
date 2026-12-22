@@ -211,9 +211,11 @@ snapshots, not peak memory; the application does not change R8's heap limit.
   Run `50953033816` failed both Sketchware builds during configuration because Android Library
   projects do not create a generic `runtimeClasspath`; the notice collector now uses the module's
   `debugRuntimeClasspath`. No compilation or instrumentation ran in that attempt.
-  Run `50953325277` was cancelled while queued after source review caught an incorrect Gradle
-  `ResolvedArtifact` property in the notice collector; it now reads the module version's name and
-  version directly. No build attempt was made in that run.
+  Run `50953325277` was cancelled while queued after source review questioned the
+  `ResolvedArtifact.moduleVersion.id` accessor, but that accessor was correct; the subsequent change
+  to `moduleVersion.name` caused the failure in run `50953465565`. The collector now reads name and
+  version from `moduleVersion.id` again. The Android build job failed before compilation, and the
+  ProjectBuilder job remained queued.
   Run `50948812156` then assembled the app/runtime successfully but failed compiling the new
   instrumentation test: its `ProguardHandler` import was missing and Android's `DexFile` is not
   `AutoCloseable`. Both test-source errors are fixed locally; no emulator execution has succeeded yet.

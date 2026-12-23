@@ -64,6 +64,32 @@ on:
           - "2"
           - "4"
           - "8"
+  workflow_call:
+    inputs:
+      workload:
+        required: false
+        default: representative
+        type: string
+      heaps:
+        required: false
+        default: 64m,96m,128m,256m,384m
+        type: string
+      initial_heap:
+        required: false
+        default: default
+        type: string
+      gc:
+        required: false
+        default: G1
+        type: string
+      compact_object_headers:
+        required: false
+        default: default
+        type: string
+      workers:
+        required: false
+        default: "4"
+        type: string
 
 permissions:
   contents: read

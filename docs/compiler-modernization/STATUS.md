@@ -702,8 +702,9 @@ public-domain) notices are present for the PoC.
 1. Keep A and B rejected; if revisiting either, run `tools/test.py --no_internal CallGraph` on the
    exact source patch first. B has only a local runtime overlay and lacks that official test result.
 2. The corpus workflow's `workflow_dispatch` remains unavailable because its file is not on `main`;
-   the matching feature-branch push still has no Actions run. Preserve the branch, do not merge to
-   `main`, and diagnose the missing push event without trigger-only commits.
+   the matching feature-branch push still has no Actions run. A branch-local reusable-workflow
+   caller is prepared in `compiler-modernization.yml`; execute it after publishing and preserve the
+   branch without merging to `main`.
 3. Keep the 2026-12-23 R8 9.4.26/OpenJDK 25 measurements as the first local baseline, not a CI or
    Android result. Follow up with CI after the next useful push; repeat only the unfinished
    multidex/configuration cases and retain all partial CSVs.
@@ -775,11 +776,19 @@ public-domain) notices are present for the PoC.
 
 - **Actions:** At the start of this follow-up, branch `feat/compiler-modernization` was at `4d2318f`.
   That commit changed a path in the corpus workflow's push filter, but produced no Actions run/check
-  suite. The fork Actions API reported `enabled=true`, `allowed_actions=all`; `gh auth status`
-  reported `repo` and `workflow` scopes. Manual `workflow_dispatch` returned HTTP 404 because this
-  workflow is not registered from `main`. The reason the matching push was not scheduled is still
-  unknown; no owner-only setting is evidenced by the available API. Do not change the default branch
-  or merge this feature branch to `main`.
+  suite. The subsequent published commits `f1a3371` and `b10f3e6` also have no run; `gh run list`
+  shows the latest feature-branch runs at `90cb331`. The fork Actions API reports `enabled=true`,
+  `allowed_actions=all`; `gh auth status` reports `repo` and `workflow` scopes. Manual
+  `workflow_dispatch` for the corpus file returns HTTP 404 because it is not registered from `main`.
+  The reason the matching pushes were not scheduled is still unknown; no owner-only setting is
+  evidenced by the available API. Do not change the default branch or merge this feature branch to
+  `main`.
+- **Branch-local Actions route:** Added `workflow_call` to the existing corpus workflow and three
+  sequential jobs in the already-registered Android workflow. A manual dispatch on the feature
+  branch runs representative (`64m,96m`), then scaled (`64m,96m,128m`), then multidex
+  (`128m,192m,256m,384m`); the dispatch skips unrelated emulator/ARM64 jobs but retains Android
+  build/unit tests. This fallback has not yet been dispatched; the workflow push/manual execution
+  result must be recorded after publication.
 - **Builder and dependencies:** Fixed `build-corpus.sh`'s invalid `df -PB1 --output=avail` invocation
   (`-P` is incompatible with GNU `df --output`). The follow-up validated the nine pre-existing
   program/dependency JARs against `corpus.sha256`; all are `OK`. A fresh Maven/Gradle corpus build
@@ -789,5 +798,8 @@ public-domain) notices are present for the PoC.
 - **Corpus baseline:** `representative` (1,660 classes) completed three runs at 96 MiB after three OOMs at 64 MiB; `scaled` (11,660 classes) completed three at 128 MiB after three OOMs at both 64 and 96 MiB. `multidex` (67,660 classes) had three OOMs at 128/192/256 MiB and three successful 384-MiB runs (two from the preserved partial sweep and one follow-up); the lowest tested stable heap is 384 MiB. Each workload's DEX/mapping verifier passed, including keep preservation, dead-code removal, obfuscation and three DEX files for multidex. Detailed repeated rows are retained in the workload CSVs and `hotspot-comparison-summary.csv`.
 - **HotSpot comparisons:** At fixed representative inputs, heap, G1 and four workers, compact headers enabled retained the 96-MiB minimum and lowered the median from 7.16 s / 261,852 KiB RSS / 1,027.063 ms GC to 3.90 s / 250,848 KiB / 648.943 ms; DEX stayed 121,135 bytes. Serial GC retained the same minimum and used less RSS (245,484 KiB) but was slower (8.88 s) with 5,388.292 ms GC. Reducing Xms from 48 to 32 MiB retained the 96-MiB minimum (4.71 s / 253,576 KiB); one worker retained the minimum with 6.53 s / 259,384 KiB. These are isolated preliminary comparisons, not Android results; no combined tuning was accepted.
 - **JFR/profile:** Preserved the successful scaled run's 2,329,405-byte JFR at `scaled-jfr-profile.jfr` (SHA-256 `37fc1ff1a5bdfbe8c7fecf449e6c432487b4cd5690590fd03419a29645bae88f`). It contains 2,887 allocation samples and 545 execution samples; `IdentityHashMap.init(int)` accounts for 22.22% of sampled allocation pressure. GC pause view totals 1.16 s over 131 pauses. The CLI has no `--printmemoryuse`, the CPU-time-hot-methods view has no events, and the obfuscated stacks lack phase/source attribution; no internal R8 candidate is justified yet. This is whole-run profiling, not the requested phase profile.
-- **Experimental cache:** Added a HotSpot-only, Gradle-property opt-in (`hotspotResultCacheEnabled`, default false) result cache. SHA-256 keys cover source/library/config file contents, inline rules, min API, workers, R8 version/JAR, runtime release/hash and ABI; untracked file-valued ProGuard directives bypass caching. It stores all DEX files and mapping in a checksum-verified ZIP, publishes via atomic move, discards corrupt entries, removes stale temp files and evicts least-recently-used entries above 128 MiB. Seven isolated OpenJDK 25 JUnit tests passed for hit/miss, key invalidation, corruption, cancellation, atomic publication, cleanup and the storage limit. Full Android Gradle integration tests were not run because of disk headroom; `HOTSPOT_RESULT_CACHE_ENABLED` defaults false, and ART/official R8 behavior is unchanged.
-- **Current limits:** The corpus `push` workflow itself has still not run on GitHub, and its push-event cause remains unresolved. The exact Gradle corpus build, CI workflow execution, phase-specific R8 profile, Android HotSpot measurements, and internal R8 optimization experiment remain outstanding; no source candidate was integrated without evidence.
+- **Experimental cache:** The HotSpot-only result cache is already committed in `b10f3e6`; no duplicate implementation was added in this follow-up. It is gated by Gradle property `hotspotResultCacheEnabled` (default false). SHA-256 keys cover source/library/config contents, inline rules, min API, workers, R8 version/JAR, runtime release/hash and ABI; untracked file-valued ProGuard directives bypass caching. It stores all DEX files and mapping in a checksum-verified ZIP, publishes via atomic move, discards corrupt entries, removes stale temporary files and evicts least-recently-used entries above 128 MiB. Seven isolated OpenJDK 25 JUnit tests passed in this follow-up for hit/miss, key invalidation, corruption, cancellation, atomic publication, cleanup and the storage limit. Full Android Gradle integration tests were not run because of disk headroom; ART and official R8 behavior remain unchanged.
+- **Current limits:** At this checkpoint, the corpus `push` workflow still has not run on GitHub and
+  its push-event cause remains unresolved. The branch-local CI dispatch, exact Gradle corpus build,
+  phase-specific R8 profile, Android HotSpot measurements, and internal R8 optimization experiment
+  remain outstanding; no source candidate was integrated without evidence.

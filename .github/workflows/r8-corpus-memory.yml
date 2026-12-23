@@ -24,15 +24,16 @@ on:
       heaps:
         description: Ascending heap limits in MiB (one to five values)
         required: true
-        default: 128m,256m,384m,512m,1024m
+        default: 64m,96m,128m,256m,384m
         type: string
       initial_heap:
-        description: Initial JVM heap; default leaves HotSpot's ergonomics unchanged
+        description: Initial JVM heap; 32m reduces the measured OpenJDK 25 default of 48 MiB
         required: true
         default: default
         type: choice
         options:
           - default
+          - 32m
           - 64m
       gc:
         description: HotSpot collector for every run in this sweep
@@ -128,7 +129,7 @@ jobs:
       - name: Search minimum stable heap and verify DEX behavior
         env:
           CORPUS_WORKLOAD: ${{ inputs.workload || 'representative' }}
-          HEAPS: ${{ inputs.heaps || '128m,256m,384m,512m,1024m' }}
+          HEAPS: ${{ inputs.heaps || '64m,96m,128m,256m,384m' }}
           INITIAL_HEAP: ${{ inputs.initial_heap || 'default' }}
           GC: ${{ inputs.gc || 'G1' }}
           COMPACT_OBJECT_HEADERS: ${{ inputs.compact_object_headers || 'default' }}

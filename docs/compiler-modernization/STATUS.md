@@ -701,24 +701,17 @@ public-domain) notices are present for the PoC.
 
 1. Keep A and B rejected; if revisiting either, run `tools/test.py --no_internal CallGraph` on the
    exact source patch first. B has only a local runtime overlay and lacks that official test result.
-2. The repository-level Actions permission is enabled, but the new corpus workflow is not currently
-   registered on the default branch and cannot be dispatched from this feature branch. Once it is
-   available to Actions, run one workload/configuration at a time and preserve partial CSVs. Extend
-   to 200k/400k only when representative/scaled cases fit explicit budgets; keep `deep` out of the
-   default matrix because its 1k baseline exceeded 30 minutes.
-3. Continue tracing JFR-heavy `WorkList`, `AffectedValues`, and class-initialization collections from
-   exact R8 9.4.26 source. Do not patch `WorkList` until its source, allocation sizes, and identity
-   requirements are verified; preserve current negative results as controls.
-4. Validate the new representative/10k/multidex corpus and its keep/obfuscation checks in CI. Only
-   validate behavior for an optimization candidate after it shows a repeatable memory benefit. No
-   R8 candidate is currently integrated; retain official R8 as the Sketchware control and do not
-   open upstream PRs.
-5. Continue PSS/native and Android device measurements separately. Current process RSS, Java heap,
-   MAT, and JFR evidence does not establish native-memory or Android capacity improvement. A
-   one-time repository Actions-permissions check on 2026-12-23 returned `enabled=true`, but
-   `gh workflow list --all` showed only two active default-branch workflows, neither R8-related.
-   Dispatching `r8-corpus-memory.yml` returned HTTP 404 because that file exists only on this feature
-   branch; no corpus run or result artifact was created.
+2. The corpus workflow's `workflow_dispatch` remains unavailable because its file is not on `main`;
+   the matching feature-branch push still has no Actions run. Preserve the branch, do not merge to
+   `main`, and diagnose the missing push event without trigger-only commits.
+3. Keep the 2026-12-23 R8 9.4.26/OpenJDK 25 measurements as the first local baseline, not a CI or
+   Android result. Follow up with CI after the next useful push; repeat only the unfinished
+   multidex/configuration cases and retain all partial CSVs.
+4. The scaled JFR profile points to `IdentityHashMap` allocation but has no R8 phase boundaries or
+   source attribution. Do not patch `WorkList`, `AffectedValues`, or class initialization until a
+   phase-aware profile identifies a justified candidate; A/B remain rejected.
+5. Continue Android backend HotSpot measurements separately. Current Linux HotSpot results do not
+   establish Android capacity or performance improvement; ART and official R8 remain the defaults.
 
 ## M4.3 follow-up — 2026-12-23
 
@@ -748,14 +741,53 @@ public-domain) notices are present for the PoC.
   source commit is `f581d8714500a4ea958184bb76ed0841eb452e3e`. Direct Gitiles reads of
   `CallGraphBase` and its source directory returned HTTP 400, so provenance/semantic analysis of
   `remainingDegree`/`nextWave` was not completed and no source change was copied.
-- Static checks passed: `bash -n` for the modified shell scripts, Python AST parsing for
-  the DEX verifier, and `git diff --check`. Gradle resolution, corpus generation, DEX checks, minimum
-  heap, RSS, GC, HotSpot compact-header/collector comparisons, and three-run runtime measurements
-  have **not** been executed yet: local free space was only 391,962,624 bytes, below the corpus
-  builder's 1-GiB preflight, and branch-specific CI could not be dispatched before its workflow is
-  present on the default branch. No optimization candidate was accepted or modified.
+- At this checkpoint, Gradle resolution, corpus generation, DEX checks, minimum heap, RSS, GC,
+  HotSpot comparisons, and three-run measurements had not yet been executed because local free space
+  was below the corpus builder's 1-GiB preflight and branch-specific CI was not dispatchable. The
+  later M4.4 execution below supersedes this checkpoint without replacing its files or rejected
+  candidates.
 - No equivalent stage-boundary HPROF/JFR instrumentation has been added; the existing captures still
   cannot compare dominators across R8 stages. WorkList/AffectedValues/ClassInitializationAnalysis,
   later CallGraphBase attribution and semantics, and the complete-result R8 cache remain unmeasured
   and unimplemented. Official R8 remains the production dependency. These are explicit follow-ups,
   not inferred improvements.
+
+## M4.3 follow-up — 2026-12-23 (corpus Actions push attempt)
+
+- The fork `Leonisaurov/Sketchware-Pro` still has default branch `main`; the feature branch was at
+  `7846e70` and advanced to `4d2318f` (`ci: capture effective HotSpot runtime flags`). The published
+  commit changes `.github/workflows/r8-corpus-memory.yml`, a path explicitly included in that
+  workflow's push filter. The branch and path conditions match.
+- The authenticated account is `Leonisaurov`; `gh auth status` reports `repo` and `workflow` scopes.
+  The repository Actions API reports `enabled=true` and `allowed_actions=all`. GitHub accepted the
+  push, but there is no Actions run/check suite for `4d2318f`; only unrelated third-party check suites
+  are present. The corpus workflow is absent from the default-branch workflow list.
+- `gh workflow run r8-corpus-memory.yml --ref feat/compiler-modernization` returns HTTP 404 because
+  the workflow is not on the default branch. This is expected for `workflow_dispatch`; GitHub's
+  published event documentation says `push` workflows can run before merge, so the 404 does not
+  explain why the matching push created no run. No evidence points to an incorrect branch/path
+  filter, disabled repository Actions, or insufficient GitHub token scopes. The reason for the
+  missing push run remains undetermined; do not make further trigger-only commits or change `main`.
+- This was the initial Actions diagnosis at commit `4d2318f`; its push had no Actions run. The next
+  execution and all results obtained afterward are recorded below.
+
+## M4.4 follow-up — 2026-12-23 (corpus execution and cache experiment)
+
+- **Actions:** At the start of this follow-up, branch `feat/compiler-modernization` was at `4d2318f`.
+  That commit changed a path in the corpus workflow's push filter, but produced no Actions run/check
+  suite. The fork Actions API reported `enabled=true`, `allowed_actions=all`; `gh auth status`
+  reported `repo` and `workflow` scopes. Manual `workflow_dispatch` returned HTTP 404 because this
+  workflow is not registered from `main`. The reason the matching push was not scheduled is still
+  unknown; no owner-only setting is evidenced by the available API. Do not change the default branch
+  or merge this feature branch to `main`.
+- **Builder and dependencies:** Fixed `build-corpus.sh`'s invalid `df -PB1 --output=avail` invocation
+  (`-P` is incompatible with GNU `df --output`). The follow-up validated the nine pre-existing
+  program/dependency JARs against `corpus.sha256`; all are `OK`. A fresh Maven/Gradle corpus build
+  was not run because only 395 MB remained, below the builder's 1-GiB preflight; the existing
+  `/data/workspace/` corpus and `workspace/` repository data were not removed or overwritten.
+- **Runtime and reproducibility:** Actual runs used official R8 9.4.26 (`870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`) and OpenJDK `25.0.5.1` on Android API 35 library inputs. The measured `tcr` scope was capped at 3 GiB; effective flags were `UseCompactObjectHeaders=false`, G1 on, Serial/Parallel off, initial heap 48 MiB, maximum heap 768 MiB, four online processors and four R8 workers. Runtime evidence is in `docs/compiler-modernization/results/r8-9.4.26-openjdk-25/runtime-defaults.txt`.
+- **Corpus baseline:** `representative` (1,660 classes) completed three runs at 96 MiB after three OOMs at 64 MiB; `scaled` (11,660 classes) completed three at 128 MiB after three OOMs at both 64 and 96 MiB. `multidex` (67,660 classes) had three OOMs at 128/192/256 MiB and three successful 384-MiB runs (two from the preserved partial sweep and one follow-up); the lowest tested stable heap is 384 MiB. Each workload's DEX/mapping verifier passed, including keep preservation, dead-code removal, obfuscation and three DEX files for multidex. Detailed repeated rows are retained in the workload CSVs and `hotspot-comparison-summary.csv`.
+- **HotSpot comparisons:** At fixed representative inputs, heap, G1 and four workers, compact headers enabled retained the 96-MiB minimum and lowered the median from 7.16 s / 261,852 KiB RSS / 1,027.063 ms GC to 3.90 s / 250,848 KiB / 648.943 ms; DEX stayed 121,135 bytes. Serial GC retained the same minimum and used less RSS (245,484 KiB) but was slower (8.88 s) with 5,388.292 ms GC. Reducing Xms from 48 to 32 MiB retained the 96-MiB minimum (4.71 s / 253,576 KiB); one worker retained the minimum with 6.53 s / 259,384 KiB. These are isolated preliminary comparisons, not Android results; no combined tuning was accepted.
+- **JFR/profile:** Preserved the successful scaled run's 2,329,405-byte JFR at `scaled-jfr-profile.jfr` (SHA-256 `37fc1ff1a5bdfbe8c7fecf449e6c432487b4cd5690590fd03419a29645bae88f`). It contains 2,887 allocation samples and 545 execution samples; `IdentityHashMap.init(int)` accounts for 22.22% of sampled allocation pressure. GC pause view totals 1.16 s over 131 pauses. The CLI has no `--printmemoryuse`, the CPU-time-hot-methods view has no events, and the obfuscated stacks lack phase/source attribution; no internal R8 candidate is justified yet. This is whole-run profiling, not the requested phase profile.
+- **Experimental cache:** Added a HotSpot-only, Gradle-property opt-in (`hotspotResultCacheEnabled`, default false) result cache. SHA-256 keys cover source/library/config file contents, inline rules, min API, workers, R8 version/JAR, runtime release/hash and ABI; untracked file-valued ProGuard directives bypass caching. It stores all DEX files and mapping in a checksum-verified ZIP, publishes via atomic move, discards corrupt entries, removes stale temp files and evicts least-recently-used entries above 128 MiB. Seven isolated OpenJDK 25 JUnit tests passed for hit/miss, key invalidation, corruption, cancellation, atomic publication, cleanup and the storage limit. Full Android Gradle integration tests were not run because of disk headroom; `HOTSPOT_RESULT_CACHE_ENABLED` defaults false, and ART/official R8 behavior is unchanged.
+- **Current limits:** The corpus `push` workflow itself has still not run on GitHub, and its push-event cause remains unresolved. The exact Gradle corpus build, CI workflow execution, phase-specific R8 profile, Android HotSpot measurements, and internal R8 optimization experiment remain outstanding; no source candidate was integrated without evidence.

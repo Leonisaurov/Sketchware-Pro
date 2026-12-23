@@ -18,6 +18,7 @@ import mod.pranav.hotspot.HotSpotRuntimeInstaller;
 public final class HotSpotCompilerBackend implements CompilerBackend {
     private static final long PROCESS_TIMEOUT_MINUTES = 30;
     private static final long MIB = 1024L * 1024L;
+    private static final long RESULT_CACHE_MAX_BYTES = 128L * MIB;
 
     private final Context context;
     private final long configuredHeapBytes;
@@ -45,6 +46,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         boolean published = false;
         long heapBytes = -1;
         int childPid = -1;
+        HotSpotResultCache resultCache = null;
+        String cacheKey = null;
         try {
             notifyProgress(listener, "Preparing the pinned HotSpot runtime");
             if (!pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {
@@ -58,6 +61,38 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + pro.sketchware.BuildConfig.HOTSPOT_ABI);
             }
             if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+
+            staging.prepare();
+            boolean cacheHit = false;
+            if (pro.sketchware.BuildConfig.HOTSPOT_RESULT_CACHE_ENABLED) {
+                resultCache = new HotSpotResultCache(
+                        new File(context.getCacheDir(), "hotspot-r8-results-v1"),
+                        RESULT_CACHE_MAX_BYTES);
+                try {
+                    cacheKey = HotSpotResultCache.keyFor(request, runtime.r8Version, runtime.r8Jar,
+                            runtime.runtimeRelease, runtime.runtimeSha256, runtime.abi);
+                    cacheHit = resultCache.restore(cacheKey, staging.getStagedOutputDirectory(),
+                            staging.getStagedMappingFile());
+                } catch (IOException | RuntimeException cacheError) {
+                    cacheKey = null;
+                    notifyProgress(listener, "HotSpot R8 result cache unavailable; compiling normally");
+                }
+            }
+            if (cacheHit) {
+                if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+                staging.publish();
+                published = true;
+                List<String> dexPaths = dexPaths(staging.getOutputDirectory());
+                if (dexPaths.isEmpty()) {
+                    throw new IOException("HotSpot R8 cache published no DEX files");
+                }
+                notifyProgress(listener, "HotSpot R8 cache hit: published " + dexPaths.size()
+                        + " DEX file(s)");
+                BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
+                        BuildDiagnostics.SUCCESS, "hotspot-r8-cache", "Reused a complete cached R8 result",
+                        "", -1, -1);
+                return CompilationResult.success(diagnostics, dexPaths);
+            }
 
             BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetManager.estimateHotSpot(
                     context, configuredHeapBytes, "arm64-v8a".equals(runtime.abi)
@@ -77,7 +112,6 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                     + " MiB, available=" + budget.availableMemoryBytes
                     + " bytes, pressure=" + budget.pressure);
 
-            staging.prepare();
             runDirectory = new File(new File(runtime.workspace, "runs"), UUID.randomUUID().toString());
             if (!runDirectory.mkdirs()) throw new IOException("Could not create HotSpot R8 work directory");
             File inlineRules = new File(runDirectory, "sketchware-inline-rules.pro");
@@ -137,6 +171,19 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             List<String> dexPaths = dexPaths(staging.getOutputDirectory());
             if (dexPaths.isEmpty()) {
                 throw new IOException("HotSpot R8 publication produced no DEX files");
+            }
+            if (resultCache != null && cacheKey != null && !cancellationRequested.get()) {
+                try {
+                    String completedKey = HotSpotResultCache.keyFor(request, runtime.r8Version,
+                            runtime.r8Jar, runtime.runtimeRelease, runtime.runtimeSha256, runtime.abi);
+                    if (cacheKey.equals(completedKey) && !cancellationRequested.get()) {
+                        boolean cached = resultCache.store(cacheKey, staging.getOutputDirectory(),
+                                new File(request.getMappingOutput()), cancellationRequested::get);
+                        if (cached) notifyProgress(listener, "Stored complete R8 result in the experimental cache");
+                    }
+                } catch (IOException | RuntimeException cacheError) {
+                    notifyProgress(listener, "Could not store the R8 result in the experimental cache");
+                }
             }
             notifyProgress(listener, "HotSpot R8 published " + dexPaths.size() + " DEX file(s)");
             BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(

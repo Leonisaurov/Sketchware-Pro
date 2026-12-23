@@ -5,6 +5,9 @@ apply plugin: "com.android.application"
 
 def hotspotRuntimeEnabled = providers.gradleProperty("hotspotRuntimeEnabled")
         .map { it.toBoolean() }.getOrElse(false)
+def hotspotResultCacheEnabled = hotspotRuntimeEnabled
+        && providers.gradleProperty("hotspotResultCacheEnabled")
+        .map { it.toBoolean() }.getOrElse(false)
 def hotspotAbi = providers.gradleProperty("hotspotAbi").getOrElse("x86_64")
 def hotspotRuntimeRelease = "jdk-25.0.5.1-3"
 def hotspotR8Version = "9.4.26"
@@ -98,6 +101,7 @@ android {
 
         buildConfigField("String", "GIT_HASH", "\"${gitCommitHash}\"")
         buildConfigField("boolean", "HOTSPOT_RUNTIME_PACKAGED", "${hotspotRuntimeEnabled}")
+        buildConfigField("boolean", "HOTSPOT_RESULT_CACHE_ENABLED", "${hotspotResultCacheEnabled}")
         buildConfigField("String", "HOTSPOT_ABI", "\"${hotspotAbi}\"")
 
         buildConfigField("String", "SKETCHUB_API_KEY", "\"${System.getenv("SKETCHUB_API_KEY")}\"")

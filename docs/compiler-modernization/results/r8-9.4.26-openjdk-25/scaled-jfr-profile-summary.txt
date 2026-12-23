@@ -1,0 +1,36 @@
+R8=9.4.26
+R8_SHA256=870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332
+JDK=openjdk version "25.0.5.1" 2026-11-17 LTS
+WORKLOAD=scaled
+CLASSES=11660
+HEAP=128m
+GC=G1
+COMPACT_OBJECT_HEADERS=false (the recorded setting was default)
+R8_THREADS=4
+INPUT_SHA256=c6992c525e33f25c8902dab903d3ed50bab5f2c5919e40bba6eb1665036331de
+JFR_FILE=scaled-jfr-profile.jfr
+JFR_SHA256=37fc1ff1a5bdfbe8c7fecf449e6c432487b4cd5690590fd03419a29645bae88f
+JFR_BYTES=2329405
+JFR_WINDOW=11 seconds, starting 2026-12-23 08:32:18 UTC
+JFR_EVENT_COUNTS=2887 ObjectAllocationSample; 545 ExecutionSample; 15008 GCPhaseParallel
+JFR_GC=154 collections (129 young, 25 old); 131 pause events totaling 1.16 seconds in the JFR pause view
+HARNESS_RESULT=SUCCESS; elapsed=11.30s; max_RSS=344540 KiB; GC_log_pause=1299.506ms; post_GC_peak=131072 KiB; post_GC_final=61440 KiB; DEX=360603 bytes
+
+Top sampled allocation sites (JFR allocation pressure):
+1. java.util.IdentityHashMap.init(int): 22.22%
+2. java.lang.invoke.DirectMethodHandle.allocateInstance(Object): 4.01%
+3. java.util.Arrays.copyOf(byte[], int): 3.35%
+4. jdk.internal.misc.Unsafe.allocateInstance(Class): 3.17%
+5. java.util.ArrayDeque.<init>(): 2.70%
+6. com.android.tools.r8.graph.r4.a(String): 2.60%
+7. java.util.ArrayList.grow(int): 2.46%
+8. jdk.internal.classfile.impl.EntryMap.<init>(int, float): 2.43%
+9. com.android.tools.r8.internal.l43.e(int): 2.15%
+10. com.android.tools.r8.graph.h9.a(r1, r1, w2): 1.99%
+
+Interpretation: this is a whole-R8-run JFR profile, not a phase profile. The official R8 9.4.26
+command-line help does not expose --printmemoryuse; the CPU-time-hot-methods view had no events.
+R8 stack names are obfuscated, so the allocation sample cannot be assigned reliably to WorkList,
+AffectedValues, ClassInitializationAnalysis, or another phase. No internal optimization candidate
+was selected from this profile alone. The profiling run's elapsed time and RSS are not mixed into
+the normal benchmark summary.

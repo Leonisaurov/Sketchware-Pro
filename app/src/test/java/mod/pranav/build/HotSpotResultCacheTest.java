@@ -1,0 +1,250 @@
+package mod.pranav.build;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Random;
+import java.util.zip.ZipFile;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+public final class HotSpotResultCacheTest {
+    @Rule
+    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    @Test
+    public void cacheMissThenHitRestoresEveryDexFileAndMapping() throws Exception {
+        File root = temporaryFolder.newFolder("cache-hit");
+        File cacheDirectory = new File(root, "cache");
+        HotSpotResultCache cache = new HotSpotResultCache(cacheDirectory, 1024 * 1024);
+        File outputDirectory = new File(root, "compiled-dex");
+        assertTrue(outputDirectory.mkdirs());
+        Files.writeString(new File(outputDirectory, "classes.dex").toPath(), "dex-one");
+        Files.writeString(new File(outputDirectory, "classes2.dex").toPath(), "dex-two");
+        File mapping = new File(root, "mapping.txt");
+        Files.writeString(mapping.toPath(), "sample.Type -> a:\n");
+        String key = key(1);
+        File stagedDirectory = new File(root, "staged-dex");
+        File stagedMapping = new File(root, "staged-mapping.txt");
+        assertTrue(stagedDirectory.mkdirs());
+
+        assertFalse(cache.restore(key, stagedDirectory, stagedMapping));
+        assertTrue(cache.store(key, outputDirectory, mapping));
+        assertTrue(cache.restore(key, stagedDirectory, stagedMapping));
+
+        assertEquals("dex-one", Files.readString(
+                new File(stagedDirectory, "classes.dex").toPath()));
+        assertEquals("dex-two", Files.readString(
+                new File(stagedDirectory, "classes2.dex").toPath()));
+        assertEquals("sample.Type -> a:\n", Files.readString(stagedMapping.toPath()));
+        try (ZipFile zip = new ZipFile(new File(cacheDirectory, key + ".zip"))) {
+            assertNotNull(zip.getEntry("manifest.txt"));
+        }
+    }
+
+    @Test
+    public void keyChangesWhenInputsRulesLibrariesConfigurationOrVersionsChange()
+            throws Exception {
+        File root = temporaryFolder.newFolder("cache-key");
+        File source = write(root, "source.jar", "source-v1");
+        File library = write(root, "library.jar", "library-v1");
+        File config = write(root, "config.pro", "-keep class sample.** { *; }");
+        File r8Jar = write(root, "r8.jar", "r8-9.4.26");
+        CompilationRequest request = request(root, source, library, config,
+                new String[]{"-dontshrink"}, 26, 4);
+        String original = keyFor(request, r8Jar, "9.4.26", "25.0.5.1", "runtime-sha", "x86_64");
+
+        Files.writeString(source.toPath(), "source-v2");
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        Files.writeString(source.toPath(), "source-v1");
+
+        Files.writeString(library.toPath(), "library-v2");
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        Files.writeString(library.toPath(), "library-v1");
+
+        Files.writeString(config.toPath(), "-keep class sample.Other { *; }");
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        Files.writeString(config.toPath(), "-keep class sample.** { *; }");
+
+        CompilationRequest changedRules = request(root, source, library, config,
+                new String[]{"-dontoptimize"}, 26, 4);
+        assertNotEquals(original, keyFor(changedRules, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.27", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "changed-runtime-sha", "x86_64"));
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "arm64-v8a"));
+
+        Files.writeString(r8Jar.toPath(), "r8-9.4.27");
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        Files.writeString(r8Jar.toPath(), "r8-9.4.26");
+        assertNotEquals(original, keyFor(request(root, source, library, config,
+                        new String[]{"-dontshrink"}, 28, 4), r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+        assertNotEquals(original, keyFor(request(root, source, library, config,
+                        new String[]{"-dontshrink"}, 26, 2), r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+    }
+
+    @Test
+    public void fileValuedProguardRulesBypassTheCacheUntilTheirInputsAreTracked()
+            throws Exception {
+        File root = temporaryFolder.newFolder("cache-file-rules");
+        File source = write(root, "source.jar", "source");
+        File library = write(root, "library.jar", "library");
+        File config = write(root, "config.pro", "-applymapping mapping.txt");
+        File r8Jar = write(root, "r8.jar", "r8");
+        CompilationRequest request = request(root, source, library, config,
+                new String[]{"-dontshrink"}, 26, 4);
+
+        assertThrows(IOException.class, () -> keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+    }
+
+    @Test
+    public void corruptedEntryIsDiscardedWithoutLeavingPartialOutputs() throws Exception {
+        File root = temporaryFolder.newFolder("cache-corruption");
+        File cacheDirectory = new File(root, "cache");
+        HotSpotResultCache cache = new HotSpotResultCache(cacheDirectory, 1024 * 1024);
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        Files.writeString(new File(dexDirectory, "classes.dex").toPath(), "valid dex");
+        File mapping = write(root, "mapping.txt", "valid mapping");
+        String key = key(2);
+        assertTrue(cache.store(key, dexDirectory, mapping));
+
+        File cachedEntry = new File(cacheDirectory, key + ".zip");
+        Files.writeString(cachedEntry.toPath(), "corrupt archive");
+        File stagedDirectory = new File(root, "staged-dex");
+        assertTrue(stagedDirectory.mkdirs());
+        File stagedMapping = new File(root, "staged-mapping.txt");
+        Files.writeString(new File(stagedDirectory, "stale.dex").toPath(), "stale");
+        Files.writeString(stagedMapping.toPath(), "stale mapping");
+
+        assertFalse(cache.restore(key, stagedDirectory, stagedMapping));
+        assertFalse(cachedEntry.exists());
+        assertNotNull(stagedDirectory.list());
+        assertEquals(0, stagedDirectory.list().length);
+        assertFalse(stagedMapping.exists());
+    }
+
+    @Test
+    public void publicationIsAtomicAndCancelledOrIncompleteResultsAreNotStored()
+            throws Exception {
+        File root = temporaryFolder.newFolder("cache-publication");
+        File cacheDirectory = new File(root, "cache");
+        HotSpotResultCache cache = new HotSpotResultCache(cacheDirectory, 1024 * 1024);
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        Files.writeString(new File(dexDirectory, "classes.dex").toPath(), "dex");
+        File missingMapping = new File(root, "missing-mapping.txt");
+        assertFalse(cache.store(key(3), dexDirectory, missingMapping));
+
+        File mapping = write(root, "mapping.txt", "mapping");
+        assertFalse(cache.store(key(4), dexDirectory, mapping, () -> true));
+        File[] afterCancelledStore = cacheDirectory.listFiles();
+        assertTrue(afterCancelledStore == null || afterCancelledStore.length == 0);
+
+        String key = key(5);
+        assertTrue(cache.store(key, dexDirectory, mapping));
+        File[] files = cacheDirectory.listFiles();
+        assertTrue(files != null);
+        assertEquals(1, files.length);
+        assertEquals(key + ".zip", files[0].getName());
+        try (ZipFile zip = new ZipFile(files[0])) {
+            assertNotNull(zip.getEntry("mapping.txt"));
+            assertNotNull(zip.getEntry("classes.dex"));
+        }
+    }
+
+    @Test
+    public void oldestEntryIsEvictedWhenStorageLimitIsReached() throws Exception {
+        File root = temporaryFolder.newFolder("cache-limit");
+        File sizingCacheDirectory = new File(root, "sizing-cache");
+        HotSpotResultCache sizingCache = new HotSpotResultCache(sizingCacheDirectory,
+                1024 * 1024);
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        byte[] dex = new byte[1024];
+        new Random(7).nextBytes(dex);
+        Files.write(new File(dexDirectory, "classes.dex").toPath(), dex);
+        File mapping = new File(root, "mapping.txt");
+        Files.write(mapping.toPath(), new byte[128]);
+        String firstKey = key(6);
+        assertTrue(sizingCache.store(firstKey, dexDirectory, mapping));
+        long oneEntryBytes = new File(sizingCacheDirectory, firstKey + ".zip").length();
+
+        File cacheDirectory = new File(root, "limited-cache");
+        long storageLimit = oneEntryBytes * 2 - 128;
+        HotSpotResultCache limitedCache = new HotSpotResultCache(cacheDirectory, storageLimit);
+        String secondKey = key(7);
+        assertTrue(limitedCache.store(firstKey, dexDirectory, mapping));
+        File firstEntry = new File(cacheDirectory, firstKey + ".zip");
+        assertTrue(firstEntry.setLastModified(System.currentTimeMillis() - 10_000));
+        assertTrue(limitedCache.store(secondKey, dexDirectory, mapping));
+
+        assertFalse(firstEntry.exists());
+        assertTrue(new File(cacheDirectory, secondKey + ".zip").isFile());
+        long totalBytes = 0;
+        for (File file : cacheDirectory.listFiles()) totalBytes += file.length();
+        assertTrue(totalBytes <= storageLimit);
+    }
+
+    @Test
+    public void staleTemporaryArchivesAreCleanedOnCacheAccess() throws Exception {
+        File root = temporaryFolder.newFolder("cache-temp-cleanup");
+        File cacheDirectory = new File(root, "cache");
+        assertTrue(cacheDirectory.mkdirs());
+        File staleTemporary = new File(cacheDirectory, ".r8-result-abandoned.tmp");
+        Files.writeString(staleTemporary.toPath(), "partial archive");
+        assertTrue(staleTemporary.setLastModified(
+                System.currentTimeMillis() - 2L * 24 * 60 * 60 * 1000));
+
+        HotSpotResultCache cache = new HotSpotResultCache(cacheDirectory, 1024);
+        assertFalse(cache.restore(key(8), new File(root, "staged-dex"),
+                new File(root, "staged-mapping.txt")));
+
+        assertFalse(staleTemporary.exists());
+    }
+
+    private static File write(File directory, String name, String contents) throws Exception {
+        File file = new File(directory, name);
+        Files.writeString(file.toPath(), contents, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static CompilationRequest request(File root, File source, File library, File config,
+            String[] rules, int minApi, int workerCount) {
+        return new CompilationRequest("cache-test", rules,
+                new String[]{config.getAbsolutePath()}, new String[]{library.getAbsolutePath()},
+                new String[]{source.getAbsolutePath()}, minApi, workerCount,
+                new File(root, "out.dex").getAbsolutePath(),
+                new File(root, "out-mapping.txt").getAbsolutePath());
+    }
+
+    private static String keyFor(CompilationRequest request, File r8Jar, String version,
+            String runtimeRelease, String runtimeSha256, String abi) throws Exception {
+        return HotSpotResultCache.keyFor(request, version, r8Jar, runtimeRelease,
+                runtimeSha256, abi);
+    }
+
+    private static String key(int value) {
+        return String.format("%064x", value);
+    }
+}

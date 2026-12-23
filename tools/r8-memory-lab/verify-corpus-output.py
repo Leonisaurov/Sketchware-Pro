@@ -11,7 +11,7 @@ def fail(message):
 
 
 if len(sys.argv) != 4:
-    fail("Usage: verify-corpus-output.py <heap-sweep-dir> <dexdump> <representative|multidex>")
+    fail("Usage: verify-corpus-output.py <heap-sweep-dir> <dexdump> <representative|scaled|multidex>")
 
 root = pathlib.Path(sys.argv[1])
 dexdump = sys.argv[2]
@@ -20,14 +20,15 @@ if workload not in {"representative", "scaled", "multidex"}:
     fail(f"Unknown workload: {workload}")
 
 run_dirs = sorted(root.glob("heap-*/repetition-*/runs/*"))
+run_dirs.extend(sorted(root.glob("runs/*")))
 successful = []
 for run_dir in run_dirs:
     results_file = run_dir.parents[1] / "results.csv"
     if not results_file.is_file():
         continue
     with results_file.open(newline="") as handle:
-        row = next(csv.DictReader(handle))
-    if row["outcome"] == "SUCCESS":
+        row = next(csv.DictReader(handle), None)
+    if row is not None and row.get("outcome") == "SUCCESS":
         successful.append((run_dir, row))
 if not successful:
     fail("No successful compile with preserved DEX and mapping was found")

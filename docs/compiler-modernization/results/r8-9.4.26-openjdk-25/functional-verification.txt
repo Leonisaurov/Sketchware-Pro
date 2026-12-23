@@ -1,0 +1,7 @@
+representative,compact-headers-enabled,PASSED,heap=96m,dex_files=1,dex_bytes=121135,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+representative,compact-headers-disabled,PASSED,heap=96m,dex_files=1,dex_bytes=121135,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+scaled,default-runtime,PASSED,heap=128m,dex_files=1,dex_bytes=360603,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+multidex,default-runtime,PASSED,heap=384m,dex_files=3,dex_bytes=8812967,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+representative,g1-serial,PASSED,heap=96m,dex_files=1,dex_bytes=121135,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+representative,g1-xms32,PASSED,heap=96m,dex_files=1,dex_bytes=121135,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a
+representative,g1-workers1,PASSED,heap=96m,dex_files=1,dex_bytes=121135,kept_reflection_target=present,unused_feature=removed,obfuscation=bench.corpus.adapters.a

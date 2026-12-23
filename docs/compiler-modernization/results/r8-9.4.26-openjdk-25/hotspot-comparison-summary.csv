@@ -1,0 +1,8 @@
+configuration,workload,classes,xmx,initial_heap,gc,compact_object_headers,workers,repetitions,successes,min_tested_successful_heap,median_elapsed_seconds,median_max_rss_kb,median_gc_pause_ms,median_peak_post_gc_used_heap_kb,median_final_post_gc_used_heap_kb,dex_files,dex_bytes
+g1-compact-disabled-baseline,representative,1660,96m,JVM_DEFAULT,G1,disabled,4,3,3,96m,7.16,261852,1027.063,98304,51200,1,121135
+compact-headers-enabled,representative,1660,96m,JVM_DEFAULT,G1,enabled,4,3,3,96m,3.90,250848,648.943,91136,56320,1,121135
+serial-gc,representative,1660,96m,JVM_DEFAULT,Serial,disabled,4,3,3,96m,8.88,245484,5388.292,76800,39936,1,121135
+g1-reduced-xms,representative,1660,96m,32m,G1,disabled,4,3,3,96m,4.71,253576,871.845,97280,65536,1,121135
+g1-single-worker,representative,1660,96m,JVM_DEFAULT,G1,disabled,1,3,3,96m,6.53,259384,1096.213,97280,54272,1,121135
+g1-default,scaled,11660,128m,JVM_DEFAULT,G1,default,4,3,3,128m,10.93,315556,1038.426,121856,57344,1,360603
+g1-default,multidex,67660,384m,JVM_DEFAULT,G1,default,4,3,3,384m,71.74,616844,8188.075,393216,320512,3,8812967

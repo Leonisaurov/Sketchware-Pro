@@ -1,12 +1,6 @@
 name: R8 source memory experiment
 
 on:
-  push:
-    branches:
-      - feat/compiler-modernization
-    paths:
-      - ".github/workflows/r8-source-memory-experiment.yml"
-      - "tools/r8-memory-lab/**"
   workflow_dispatch:
     inputs:
       sizes:

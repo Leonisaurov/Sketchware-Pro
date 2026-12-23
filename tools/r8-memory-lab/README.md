@@ -8,7 +8,8 @@ cannot discard the workload. The input JAR's SHA-256 is recorded for repeatable 
 
 The paired source comparator pre-generates one input and library JAR per shape/size and reuses their
 paths for every baseline/candidate repetition; fixture generation stays outside the timed R8 process.
-Standalone `run.sh` invocations can use the same `INPUT_JAR` and `LIBRARY_JAR` overrides.
+Standalone `run.sh` invocations accept either the legacy `INPUT_JAR`/`LIBRARY_JAR` overrides or
+ordered, colon-separated `INPUT_JARS`/`LIBRARY_JARS` lists.
 
 The harness is intentionally not an Android/ART reproduction: it runs R8 on the host JDK, uses
 minimal `java.lang.Object`, `java.lang.String`, and `android.util.Log` library stubs, and reports
@@ -37,18 +38,24 @@ SIZES=1000,10000,50000,100000 HEAP=512m GC=G1 R8_THREADS=4 \
 tools/r8-memory-lab/run.sh /path/to/r8-9.5.35.jar build/r8-9.5.35-g1-4t
 ```
 
-`HEAP`, `GC` (`G1` or `Serial`), `R8_THREADS`, `SIZES`, `FAIL_FAST_OOM`, and `JFR` are configurable.
+`HEAP`, `XMS` (optional initial heap), `GC` (`G1`, `Serial`, `Parallel`, `ZGC`, or `Shenandoah`
+when available), `R8_THREADS`, `SIZES`, `FAIL_FAST_OOM`, and `JFR` are configurable.
+`COMPACT_OBJECT_HEADERS=enabled|disabled`
+selects the OpenJDK 25 header setting; `default` leaves the runtime's actual default unchanged.
 Keep them identical for comparisons. `FAIL_FAST_OOM=1` adds HotSpot's
 `-XX:+ExitOnOutOfMemoryError` so a Java OOM is recorded promptly instead of continuing GC retries;
 it is off by default. `JFR=1` retains a JDK Flight Recorder profile for successful runs; it is also
-off by default because profiling adds overhead. The runner records the compiler version,
-compiler/library checksums, input checksums and sizes, exit classification (`SUCCESS`, `JAVA_OOM`,
-`JAVA_STACK_OVERFLOW`, `PROCESS_KILLED`, or `OTHER_FAILURE`), elapsed time, maximum RSS, peak/final
+off by default because profiling adds overhead. Runs have a 300-second timeout, heap maximum of 2 GiB,
+and per-output-file size cap; override the timeout/file cap only within the script's hard limits. The
+runner records the compiler version, compiler/library checksums, ordered input checksums and sizes,
+exit classification (`SUCCESS`, `JAVA_OOM`, `JAVA_STACK_OVERFLOW`, `PROCESS_KILLED`, `TIMEOUT`, or
+`OTHER_FAILURE`), elapsed time, maximum RSS, peak/final
 used-heap observations from GC logs, last full-GC usage when present, pause time/count, and DEX
 count/size in `results.csv`. GC-log values are not exact live-object counts; failed evacuations can
 leave a high post-pause value, and some runs have no full GC. `metadata.txt` captures host RAM and
 cgroup limits. Per-run stderr and raw GC logs are retained; temporary DEX output is removed after
-its size is recorded. Do not compare runs if their `input_sha256` values differ.
+its size is recorded unless `PRESERVE_DEX_OUTPUT=1`; that opt-in is intended for functional checks,
+not timing comparisons. Do not compare runs if their `input_sha256` values differ.
 
 For call-graph topology inputs, set `GRAPH_SHAPE` to `binary` (the unchanged default), `wide`,
 `deep`, or `mixed`. The selected shape is recorded in `metadata.txt` and `results.csv`, and its
@@ -97,8 +104,12 @@ because it builds: compare repeated outcomes and CPU cost across `binary`, `wide
 `mixed`, and keep the original R8 artifact as the control. HPROFs and JFR files are diagnostics, not
 performance runs; retained-memory claims must cite the MAT reports and the exact profile metadata.
 
-The generated classes are minimal Java 8 class files, not a model of library-heavy apps. Add real
-JAR/APK workloads and ART execution before using this harness to support device-level conclusions.
+The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
+[`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
+two app JARs, and offers representative, 10k mixed-graph, and multidex workload tiers. Use
+`corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap
+searches; the manual/feature-branch workflow runs only one tier/configuration at a time. These host
+DEX checks still do not replace ART execution or support device-level conclusions.
 
 ## Heap dumps
 

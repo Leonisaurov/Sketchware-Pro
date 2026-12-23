@@ -1,6 +1,6 @@
 # Sketchware Pro compiler modernization — status
 
-Research snapshot: 2026-12-22. This file is the hand-off record for the next implementation and
+Research snapshot: 2026-12-23. This file is the hand-off record for the next implementation and
 validation pass. Source comments, proposals, and this report are written in English for upstream
 review.
 
@@ -40,9 +40,10 @@ review.
   official repository. Work is on the independent branch `feat/compiler-modernization`.
 - Base commit: `5dd72b428c476d8407684a92be283d0e14034720` (2026-12-20). No main/default branch was
   changed. The feature branch contains the initial diagnostics and synthetic R8 lab.
-- Current checkpoint at session start: `eb528b0` (`docs: record HotSpot APK installation status`); work remains
-  on `feat/compiler-modernization`, with `origin` pointing to Leonisaurov's fork and `upstream` to
-  Sketchware-Pro. No upstream PR has been opened.
+- The preceding status snapshot recorded checkpoint `eb528b0` (`docs: record HotSpot APK
+  installation status`). The current follow-up started at `816137b` on
+  `feat/compiler-modernization`, confirmed by `git rev-parse`; `origin` remains the Leonisaurov fork
+  and `upstream` remains Sketchware-Pro. No upstream PR has been opened.
 - Current Gradle catalog pins `com.android.tools:r8:9.4.26`; the relevant issue report used R8
   `8.11.18`. The newest tagged release found is R8 `9.5.35` (source commit
   `f581d8714500a4ea958184bb76ed0841eb452e3e`); its official JAR SHA-256 is recorded in
@@ -700,15 +701,51 @@ public-domain) notices are present for the PoC.
 
 1. Keep A and B rejected; if revisiting either, run `tools/test.py --no_internal CallGraph` on the
    exact source patch first. B has only a local runtime overlay and lacks that official test result.
-2. With GitHub Actions re-enabled, run same-commit minimum-heap sweeps at 256/384/512/768/1024 MiB
-   and extend 200k/400k classes where the runner allows. Keep `deep` out of the default matrix; its
-   1k baseline already exceeded 30 minutes.
+2. With GitHub Actions enabled, run the new one-workload-at-a-time corpus heap sweep and preserve
+   partial CSVs. Extend to 200k/400k only when the earlier representative and scaled cases fit the
+   explicit time/storage budgets. Keep `deep` out of the default matrix; its 1k baseline already
+   exceeded 30 minutes.
 3. Continue tracing JFR-heavy `WorkList`, `AffectedValues`, and class-initialization collections from
    exact R8 9.4.26 source. Do not patch `WorkList` until its source, allocation sizes, and identity
    requirements are verified; preserve current negative results as controls.
-4. Build the reflection/annotation/inheritance/exception/inlining/multidex/keep-rule/mapping corpus
-   and validate behavior only for a candidate with repeatable memory benefit. No R8 candidate is
-   currently integrated; retain official R8 as the Sketchware control and do not open upstream PRs.
+4. Validate the new representative/10k/multidex corpus and its keep/obfuscation checks in CI. Only
+   validate behavior for an optimization candidate after it shows a repeatable memory benefit. No
+   R8 candidate is currently integrated; retain official R8 as the Sketchware control and do not
+   open upstream PRs.
 5. Continue PSS/native and Android device measurements separately. Current process RSS, Java heap,
    MAT, and JFR evidence does not establish native-memory or Android capacity improvement; Actions
-   is disabled in this fork and was not re-enabled by this session.
+   was previously reported disabled. A one-time repository Actions-permissions check on
+   2026-12-23 returned `enabled=true`; the corpus workflow is configured but has not run yet.
+
+## M4.3 follow-up — 2026-12-23
+
+- Confirmed branch/checkpoint: `feat/compiler-modernization` at `816137b`; no earlier experiments or
+  result files were replaced. The untracked `workspace/` directory was present before these edits
+  and is intentionally untouched.
+- Checked `GET /repos/Leonisaurov/Sketchware-Pro/actions/permissions` once; `enabled=true`. The
+  legacy R8 source-candidate workflow is now manual-only so ordinary edits cannot rerun rejected A/B
+  across its old matrix. The Android app workflow no longer runs for changes limited to the R8 lab.
+- Added `corpus/` sources for separate core/adapter JARs, AndroidX `annotation-jvm:1.9.1`, Apache
+  Commons Text `1.12.0` and its resolved Maven JAR dependencies, reflection, inheritance, annotations,
+  keep/obfuscation rules, and dead code. Added the existing-style mixed 10k tier and a separate
+  66k-class binary tier intended to force multidex; `binary`, `wide`, `mixed`, and `deep` synthetic
+  fixtures remain unchanged. The builder writes input SHA-256s and caps elapsed time, output bytes,
+  per-file size, and required free space.
+- `run.sh` now accepts ordered multi-JAR program/library inputs, hashes every input, records actual
+  min API/initial+maximum heap/GC/header/thread settings, bounds each run, and can retain DEX only
+  for structural checks.
+  `heap-sweep.sh` checks at most five ascending heap points, three repetitions per point, a 30-minute
+  total, 5-minute per-run ceiling, and 512-MiB result folder; it writes each attempt before continuing.
+  The manual/feature-branch workflow is configured for one corpus tier and runtime configuration,
+  using pinned official R8 `9.4.26` (SHA-256
+  `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`) on OpenJDK 25.
+- Static checks passed: `bash -n` for the modified shell scripts, Python AST parsing for
+  the DEX verifier, and `git diff --check`. Gradle resolution, corpus generation, DEX checks, minimum
+  heap, RSS, GC, HotSpot compact-header/collector comparisons, and three-run runtime measurements
+  have **not** been executed yet: local free space was only 391,962,624 bytes, below the corpus
+  builder's 1-GiB preflight. No optimization candidate was accepted or modified.
+- No equivalent stage-boundary HPROF/JFR instrumentation has been added; the existing captures still
+  cannot compare dominators across R8 stages. WorkList/AffectedValues/ClassInitializationAnalysis,
+  later CallGraphBase attribution and semantics, and the complete-result R8 cache remain unmeasured
+  and unimplemented. Official R8 remains the production dependency. These are explicit follow-ups,
+  not inferred improvements.

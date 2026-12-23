@@ -74,7 +74,7 @@ jobs:
               assert row["r8_version"], row
               assert row["r8_sha256"] == "870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332", row
               assert row["classes"] == "100000" and row["heap"] == "512m" and row["gc"] == "G1", row
-              assert row["outcome"] in {"SUCCESS", "JAVA_OOM", "JAVA_STACK_OVERFLOW", "PROCESS_KILLED", "OTHER_FAILURE"}, row
+              assert row["outcome"] in {"SUCCESS", "JAVA_OOM", "JAVA_STACK_OVERFLOW", "PROCESS_KILLED", "TIMEOUT", "OTHER_FAILURE"}, row
               seen.append(int(row["threads"]))
               hashes.add(row["input_sha256"])
           repetitions = int(__import__("os").environ["REPETITIONS"])

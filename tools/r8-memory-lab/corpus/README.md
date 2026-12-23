@@ -1,0 +1,32 @@
+# Representative R8 corpus
+
+This fixture is separate from the preserved synthetic `binary`, `wide`, `deep`, and `mixed`
+workloads. Gradle resolves pinned Maven coordinates from Google Maven and Maven Central; the
+resolved dependency JARs and their SHA-256 values are retained with each run. The two project JARs
+remain separate, and the dependency set includes AndroidX `annotation-jvm:1.9.1`, Apache Commons
+Text `1.12.0`, its transitive Commons Lang dependency, and their resolved runtime dependencies.
+
+The source exercises AndroidX annotations, an interface and inheritance, reflective construction,
+kept names, obfuscation, an unused class/method, and real dependency calls. `rules.pro` tests the
+normal case; `rules-scaled.pro` combines the app with a reachable 10,000-class mixed graph; and
+`rules-multidex.pro` adds a 66,000-class binary graph to force indexed DEX output across multiple
+files. These tiers retain the representative source/dependency inputs while increasing program
+complexity. The multidex case is not a default local run and must produce more than one DEX.
+
+Build into a fresh directory only after checking free disk. Defaults cap Gradle at 15 minutes, the
+synthetic fixture at 5 minutes, each output file at 64 MiB, total corpus output at 512 MiB, and
+require 1 GiB free before starting:
+
+```sh
+JAVA_HOME=/path/to/jdk-25 \
+  bash tools/r8-memory-lab/corpus/build-corpus.sh /path/to/new-corpus
+```
+
+`INPUT_JARS` and `LIBRARY_JARS` in `run.sh` accept colon-separated JAR paths; each is included in
+the input digest in order. `XMS` optionally sets the initial heap while `HEAP` sets its maximum.
+`RULES_FILE`, `MIN_API`, `MAPPING_OUTPUT=1`, and `CORPUS_NAME` select
+the matching R8 options and run metadata. A heap sweep is bounded to at most five heap values,
+three repetitions, 30 minutes total by default, 5 minutes per compile, and a 512-MiB result folder.
+It writes a result row after every attempt, including OOMs and timeouts, so partial measurements
+survive an interrupted sweep. The current constrained host should not build this corpus locally;
+the manual CI workflow runs one workload at a time.

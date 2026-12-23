@@ -1,0 +1,183 @@
+name: R8 representative corpus memory
+
+on:
+  push:
+    branches:
+      - feat/compiler-modernization
+    paths:
+      - '.github/workflows/r8-corpus-memory.yml'
+      - 'tools/r8-memory-lab/run.sh'
+      - 'tools/r8-memory-lab/heap-sweep.sh'
+      - 'tools/r8-memory-lab/verify-corpus-output.py'
+      - 'tools/r8-memory-lab/corpus/**'
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: Run exactly one corpus complexity tier
+        required: true
+        default: representative
+        type: choice
+        options:
+          - representative
+          - scaled
+          - multidex
+      heaps:
+        description: Ascending heap limits in MiB (one to five values)
+        required: true
+        default: 128m,256m,384m,512m,1024m
+        type: string
+      initial_heap:
+        description: Initial JVM heap; default leaves HotSpot's ergonomics unchanged
+        required: true
+        default: default
+        type: choice
+        options:
+          - default
+          - 64m
+      gc:
+        description: HotSpot collector for every run in this sweep
+        required: true
+        default: G1
+        type: choice
+        options:
+          - G1
+          - Serial
+          - Parallel
+          - ZGC
+      compact_object_headers:
+        description: OpenJDK 25 compact object header setting
+        required: true
+        default: default
+        type: choice
+        options:
+          - default
+          - enabled
+          - disabled
+      workers:
+        description: R8 worker count for every run in this sweep
+        required: true
+        default: "4"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "4"
+          - "8"
+
+permissions:
+  contents: read
+
+jobs:
+  corpus-heap-sweep:
+    name: ${{ inputs.workload || 'representative' }} on OpenJDK 25 / R8 9.4.26
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install OpenJDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android API 35 platform and build tools
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
+          test -s "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/dexdump"
+
+      - name: Record actual runtime defaults
+        run: |
+          set -euo pipefail
+          java -XX:+PrintFlagsFinal -version 2>&1 \
+            | awk '/UseCompactObjectHeaders/ { print "UseCompactObjectHeaders=" $4 }' \
+            > "$RUNNER_TEMP/hotspot-defaults.txt"
+          java -version 2>&1 >> "$RUNNER_TEMP/hotspot-defaults.txt"
+          test -s "$RUNNER_TEMP/hotspot-defaults.txt"
+          cat "$RUNNER_TEMP/hotspot-defaults.txt"
+
+      - name: Download and verify official R8 9.4.26
+        run: |
+          set -euo pipefail
+          r8="$RUNNER_TEMP/r8-9.4.26.jar"
+          curl --fail --location --max-time 120 --max-filesize 67108864 \
+            https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.4.26/r8-9.4.26.jar \
+            --output "$r8"
+          printf '%s  %s\n' \
+            870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332 "$r8" \
+            | sha256sum --check
+
+      - name: Build pinned Maven corpus and bounded multidex fixture
+        run: |
+          set -euo pipefail
+          MAX_OUTPUT_BYTES=536870912 MIN_FREE_BYTES=1073741824 \
+            BUILD_TIMEOUT_SECONDS=900 MAX_OUTPUT_FILE_KIB=65536 \
+            bash tools/r8-memory-lab/corpus/build-corpus.sh "$RUNNER_TEMP/r8-corpus"
+
+      - name: Search minimum stable heap and verify DEX behavior
+        env:
+          CORPUS_WORKLOAD: ${{ inputs.workload || 'representative' }}
+          HEAPS: ${{ inputs.heaps || '128m,256m,384m,512m,1024m' }}
+          INITIAL_HEAP: ${{ inputs.initial_heap || 'default' }}
+          GC: ${{ inputs.gc || 'G1' }}
+          COMPACT_OBJECT_HEADERS: ${{ inputs.compact_object_headers || 'default' }}
+          R8_THREADS: ${{ inputs.workers || '4' }}
+        run: |
+          set -euo pipefail
+          corpus="$RUNNER_TEMP/r8-corpus/program"
+          input_jars=("$corpus/corpus-core.jar" "$corpus/corpus-adapters.jar" \
+            "$corpus"/dependencies/*.jar)
+          rules="$corpus/rules.pro"
+          if [[ "$CORPUS_WORKLOAD" == scaled ]]; then
+            input_jars+=("$corpus/scaled-mixed-10000.jar")
+            rules="$corpus/rules-scaled.pro"
+          elif [[ "$CORPUS_WORKLOAD" == multidex ]]; then
+            input_jars+=("$corpus/multidex-binary-66000.jar")
+            rules="$corpus/rules-multidex.pro"
+          fi
+          input_argument=$(IFS=:; printf '%s' "${input_jars[*]}")
+          case "$GC" in
+            G1) gc_option=-XX:+UseG1GC ;;
+            Serial) gc_option=-XX:+UseSerialGC ;;
+            Parallel) gc_option=-XX:+UseParallelGC ;;
+            ZGC) gc_option=-XX:+UseZGC ;;
+          esac
+          java "$gc_option" -version
+          if [[ "$INITIAL_HEAP" == default ]]; then
+            unset XMS
+          else
+            export XMS="$INITIAL_HEAP"
+          fi
+          output="$RUNNER_TEMP/r8-heap-$CORPUS_WORKLOAD"
+          INPUT_JARS="$input_argument" \
+            LIBRARY_JARS="$ANDROID_HOME/platforms/android-35/android.jar" \
+            RULES_FILE="$rules" CORPUS_NAME="$CORPUS_WORKLOAD" MIN_API=26 \
+            HEAPS="$HEAPS" REPETITIONS=3 RUN_TIMEOUT_SECONDS=300 \
+            TOTAL_TIMEOUT_SECONDS=1500 MAX_OUTPUT_BYTES=536870912 \
+            MAX_OUTPUT_FILE_KIB=16384 R8_THREADS="$R8_THREADS" \
+            GC="$GC" COMPACT_OBJECT_HEADERS="$COMPACT_OBJECT_HEADERS" \
+            bash tools/r8-memory-lab/heap-sweep.sh \
+              "$RUNNER_TEMP/r8-9.4.26.jar" "$output"
+          python3 tools/r8-memory-lab/verify-corpus-output.py \
+            "$output" "$ANDROID_HOME/build-tools/35.0.0/dexdump" "$CORPUS_WORKLOAD"
+
+      - name: Preserve corpus and partial measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-corpus-${{ inputs.workload || 'representative' }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/r8-corpus
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}
+            ${{ runner.temp }}/hotspot-defaults.txt
+          if-no-files-found: warn
+          retention-days: 7

@@ -30,7 +30,7 @@ if (( build_timeout_seconds > 1800 || max_output_bytes > 2147483648 \
     printf 'Limits exceed the corpus builder caps (30 min, 2 GiB total, 256 MiB per file)\n' >&2
     exit 2
 fi
-available_bytes=$(df -PB1 --output=avail "$output_parent" | tail -n 1 | tr -d ' ')
+available_bytes=$(df -B1 --output=avail "$output_parent" | tail -n 1 | tr -d ' ')
 if (( available_bytes < max_free_bytes )); then
     printf 'Insufficient free space: need at least %s bytes, have %s\n' \
         "$max_free_bytes" "$available_bytes" >&2

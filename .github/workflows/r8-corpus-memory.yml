@@ -99,8 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           java -XX:+PrintFlagsFinal -version 2>&1 \
-            | awk '/UseCompactObjectHeaders/ { print "UseCompactObjectHeaders=" $4 }' \
+            | awk '$2 ~ /^(UseCompactObjectHeaders|UseG1GC|UseSerialGC|UseParallelGC|InitialHeapSize|MaxHeapSize|MaxRAMPercentage|ActiveProcessorCount|ParallelGCThreads|ConcGCThreads)$/ { print $2 "=" $4 }' \
             > "$RUNNER_TEMP/hotspot-defaults.txt"
+          printf 'PROCESSORS_ONLINE=%s\n' "$(getconf _NPROCESSORS_ONLN)" \
+            >> "$RUNNER_TEMP/hotspot-defaults.txt"
           java -version 2>&1 >> "$RUNNER_TEMP/hotspot-defaults.txt"
           test -s "$RUNNER_TEMP/hotspot-defaults.txt"
           cat "$RUNNER_TEMP/hotspot-defaults.txt"

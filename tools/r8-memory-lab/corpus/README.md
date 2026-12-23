@@ -27,6 +27,7 @@ the input digest in order. `XMS` optionally sets the initial heap while `HEAP` s
 `RULES_FILE`, `MIN_API`, `MAPPING_OUTPUT=1`, and `CORPUS_NAME` select
 the matching R8 options and run metadata. A heap sweep is bounded to at most five heap values,
 three repetitions, 30 minutes total by default, 5 minutes per compile, and a 512-MiB result folder.
-It writes a result row after every attempt, including OOMs and timeouts, so partial measurements
-survive an interrupted sweep. The current constrained host should not build this corpus locally;
+It enables fail-fast OOM classification and writes a result row after every attempt, including OOMs
+and timeouts, so partial measurements survive an interrupted sweep. The current constrained host
+should not build this corpus locally;
 the manual CI workflow runs one workload at a time.

@@ -71,7 +71,7 @@ started=$SECONDS
 status=NO_STABLE_HEAP_IN_RANGE
 printf 'sweep_heap,repetition,harness_exit,r8_version,r8_sha256,library_sha256,graph_shape,classes,input_sha256,input_bytes,heap,initial_heap,gc,threads,outcome,exit_code,elapsed_seconds,max_rss_kb,gc_pause_ms,peak_post_gc_used_heap_kb,final_post_gc_used_heap_kb,last_full_gc_used_heap_kb,gc_pause_count,dex_files,dex_bytes,user_cpu_seconds,system_cpu_seconds\n' \
     > "$output_dir/heap-sweep.csv"
-printf 'R8_SHA256=%s\nJDK=%s\nHEAPS=%s\nINITIAL_HEAP=%s\nREPETITIONS=%s\nRUN_TIMEOUT_SECONDS=%s\nTOTAL_TIMEOUT_SECONDS=%s\nMAX_OUTPUT_BYTES=%s\nMAX_OUTPUT_FILE_KIB=%s\nR8_THREADS=%s\n' \
+printf 'R8_SHA256=%s\nJDK=%s\nHEAPS=%s\nINITIAL_HEAP=%s\nREPETITIONS=%s\nFAIL_FAST_OOM=1\nRUN_TIMEOUT_SECONDS=%s\nTOTAL_TIMEOUT_SECONDS=%s\nMAX_OUTPUT_BYTES=%s\nMAX_OUTPUT_FILE_KIB=%s\nR8_THREADS=%s\n' \
     "$(sha256sum "$r8_jar" | cut -d ' ' -f 1)" \
     "$("$JAVA_HOME/bin/java" -version 2>&1 | head -n 1)" \
     "$heap_list" "$initial_heap" "$repetitions" "$per_run_timeout" "$total_timeout" \
@@ -96,7 +96,7 @@ for heap in "${heaps[@]}"; do
         run_dir="$output_dir/heap-$heap/repetition-$repetition"
         run_status=0
         if env HEAP="$heap" R8_THREADS="$threads" RUN_TIMEOUT_SECONDS="$run_timeout" \
-                MAX_OUTPUT_FILE_KIB="$max_output_file_kib" JFR=0 MAPPING_OUTPUT=1 \
+                MAX_OUTPUT_FILE_KIB="$max_output_file_kib" FAIL_FAST_OOM=1 JFR=0 MAPPING_OUTPUT=1 \
                 PRESERVE_DEX_OUTPUT=1 bash "$script_dir/run.sh" "$r8_jar" "$run_dir"; then
             run_status=0
         else

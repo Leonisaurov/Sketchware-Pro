@@ -701,10 +701,11 @@ public-domain) notices are present for the PoC.
 
 1. Keep A and B rejected; if revisiting either, run `tools/test.py --no_internal CallGraph` on the
    exact source patch first. B has only a local runtime overlay and lacks that official test result.
-2. With GitHub Actions enabled, run the new one-workload-at-a-time corpus heap sweep and preserve
-   partial CSVs. Extend to 200k/400k only when the earlier representative and scaled cases fit the
-   explicit time/storage budgets. Keep `deep` out of the default matrix; its 1k baseline already
-   exceeded 30 minutes.
+2. The repository-level Actions permission is enabled, but the new corpus workflow is not currently
+   registered on the default branch and cannot be dispatched from this feature branch. Once it is
+   available to Actions, run one workload/configuration at a time and preserve partial CSVs. Extend
+   to 200k/400k only when representative/scaled cases fit explicit budgets; keep `deep` out of the
+   default matrix because its 1k baseline exceeded 30 minutes.
 3. Continue tracing JFR-heavy `WorkList`, `AffectedValues`, and class-initialization collections from
    exact R8 9.4.26 source. Do not patch `WorkList` until its source, allocation sizes, and identity
    requirements are verified; preserve current negative results as controls.
@@ -713,9 +714,11 @@ public-domain) notices are present for the PoC.
    R8 candidate is currently integrated; retain official R8 as the Sketchware control and do not
    open upstream PRs.
 5. Continue PSS/native and Android device measurements separately. Current process RSS, Java heap,
-   MAT, and JFR evidence does not establish native-memory or Android capacity improvement; Actions
-   was previously reported disabled. A one-time repository Actions-permissions check on
-   2026-12-23 returned `enabled=true`; the corpus workflow is configured but has not run yet.
+   MAT, and JFR evidence does not establish native-memory or Android capacity improvement. A
+   one-time repository Actions-permissions check on 2026-12-23 returned `enabled=true`, but
+   `gh workflow list --all` showed only two active default-branch workflows, neither R8-related.
+   Dispatching `r8-corpus-memory.yml` returned HTTP 404 because that file exists only on this feature
+   branch; no corpus run or result artifact was created.
 
 ## M4.3 follow-up — 2026-12-23
 
@@ -723,8 +726,10 @@ public-domain) notices are present for the PoC.
   result files were replaced. The untracked `workspace/` directory was present before these edits
   and is intentionally untouched.
 - Checked `GET /repos/Leonisaurov/Sketchware-Pro/actions/permissions` once; `enabled=true`. The
-  legacy R8 source-candidate workflow is now manual-only so ordinary edits cannot rerun rejected A/B
-  across its old matrix. The Android app workflow no longer runs for changes limited to the R8 lab.
+  available workflow list contains only active default-branch workflows, so the feature-branch R8
+  workflows are not currently dispatchable. The legacy R8 source-candidate workflow is manual-only
+  so ordinary edits cannot rerun rejected A/B across its old matrix. The Android app workflow no
+  longer runs for changes limited to the R8 lab.
 - Added `corpus/` sources for separate core/adapter JARs, AndroidX `annotation-jvm:1.9.1`, Apache
   Commons Text `1.12.0` and its resolved Maven JAR dependencies, reflection, inheritance, annotations,
   keep/obfuscation rules, and dead code. Added the existing-style mixed 10k tier and a separate
@@ -736,14 +741,19 @@ public-domain) notices are present for the PoC.
   for structural checks.
   `heap-sweep.sh` checks at most five ascending heap points, three repetitions per point, a 30-minute
   total, 5-minute per-run ceiling, and 512-MiB result folder; it writes each attempt before continuing.
-  The manual/feature-branch workflow is configured for one corpus tier and runtime configuration,
-  using pinned official R8 `9.4.26` (SHA-256
+  The feature-branch workflow is configured for one corpus tier and runtime configuration, using
+  pinned official R8 `9.4.26` (SHA-256
   `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`) on OpenJDK 25.
+- A fresh numeric-tag query still finds `9.5.35` as the newest official stable R8 tag; its peeled
+  source commit is `f581d8714500a4ea958184bb76ed0841eb452e3e`. Direct Gitiles reads of
+  `CallGraphBase` and its source directory returned HTTP 400, so provenance/semantic analysis of
+  `remainingDegree`/`nextWave` was not completed and no source change was copied.
 - Static checks passed: `bash -n` for the modified shell scripts, Python AST parsing for
   the DEX verifier, and `git diff --check`. Gradle resolution, corpus generation, DEX checks, minimum
   heap, RSS, GC, HotSpot compact-header/collector comparisons, and three-run runtime measurements
   have **not** been executed yet: local free space was only 391,962,624 bytes, below the corpus
-  builder's 1-GiB preflight. No optimization candidate was accepted or modified.
+  builder's 1-GiB preflight, and branch-specific CI could not be dispatched before its workflow is
+  present on the default branch. No optimization candidate was accepted or modified.
 - No equivalent stage-boundary HPROF/JFR instrumentation has been added; the existing captures still
   cannot compare dominators across R8 stages. WorkList/AffectedValues/ClassInitializationAnalysis,
   later CallGraphBase attribution and semantics, and the complete-result R8 cache remain unmeasured

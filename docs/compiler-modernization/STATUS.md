@@ -320,6 +320,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `a3a8b59` — record successful source builds/tests and active comparison status.
 - `329b6e2` — record the six-hour timeout and partial paired results.
 - `b98b31c` — reuse generated R8 benchmark inputs across paired repetitions.
+- `0f9235f` — publish the independent list candidate, selectable source workflow, and measured results.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -555,7 +556,8 @@ historical only; the post-GC dominators could not be indexed or compared in this
   `ClassInitializationAnalysis`). The target is too small to explain/solve the observed memory
   pressure. Both R8 invocations succeeded; JDK linkage/JIT events were present in both recordings.
   **Reject B for integration**; retain the patch and negative measurements. The source workflow now
-  has a `candidate_patch` choice for either isolated patch when Actions are re-enabled.
+  has a `candidate_patch` choice for either isolated patch when Actions are re-enabled. This was
+  published on `feat/compiler-modernization` at `0f9235f`; no upstream PR was opened.
 - Two bounded local attempts used the exact CI JARs, JDK 21, G1, `-Xmx512m`, four workers, and a
   `tcr` limit of four CPUs/3 GiB. The first exceeded 30 minutes on the `deep` 10k baseline case; the
   second still exceeded 30 minutes at `deep` 1k. Its 1.8-MiB GC log records 6,227 young collections
@@ -564,7 +566,7 @@ historical only; the post-GC dominators could not be indexed or compared in this
   not a retained-size result. All `mixed` fixtures through 100k were generated and remain cached in
   session scratch for follow-up; the cached local `mixed` comparison is complete, while `deep` is
   excluded from default matrices after both 10k and 1k baseline attempts exceeded 30 minutes.
-- The working-tree workflow now defaults to `binary`, `wide`, and `mixed` only; `deep` requires an
+- The published workflow now defaults to `binary`, `wide`, and `mixed` only; `deep` requires an
   explicit positive `MAX_DEEP_SIZE`. The comparator can reuse `INPUT_CACHE_DIR`, avoiding repeat
   fixture generation. GitHub rejected manual dispatch with HTTP 422 (“Actions has been disabled for
   this repository”); I did not change repository permissions. New tests/profiling must run locally or

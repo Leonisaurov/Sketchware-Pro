@@ -319,6 +319,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `1bd2615` — record the bounded workflow run and current CI status.
 - `a3a8b59` — record successful source builds/tests and active comparison status.
 - `329b6e2` — record the six-hour timeout and partial paired results.
+- `b98b31c` — reuse generated R8 benchmark inputs across paired repetitions.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -460,8 +461,8 @@ historical only; the post-GC dominators could not be indexed or compared in this
   `87e667e9fd7201a77826656053d6bf4c589b9a845515a41c7f7e14c4e93f95a6`, patch SHA-256
   `59f61522acdb1502a22739be7b1c87d943fe047830268b72e32882b360729a55`.
 
-  Median paired percentage change (candidate vs baseline; negative is lower), with MAD of the three
-  paired percentage changes in percentage points:
+  Median paired reduction (positive means the candidate metric is lower; MAD of the three paired
+  reductions in percentage points):
 
   | Graph | Classes | Wall time | User CPU | Max process RSS | Final post-GC heap |
   |---|---:|---:|---:|---:|---:|
@@ -472,13 +473,102 @@ historical only; the post-GC dominators could not be indexed or compared in this
   | wide | 50k | +1.18% (0.90) | +0.62% (0.36) | +0.66% (0.80) | -10.37% (17.92) |
   | wide | 100k | -0.30% (1.54) | -0.21% (2.54) | -1.65% (0.89) | +5.00% (7.63) |
 
-  These partial data do not show a consistent peak-RSS or CPU benefit; RSS changes stay within
-  approximately -1.7% to +1.1%, while final post-GC-heap deltas are noisy and sometimes reverse
-  between paired runs. That heap snapshot is not a retained-size/dominator measurement. `deep` and
-  `mixed` did not complete, and the profiling stage never started, so there are no new HPROFs, JFR,
-  class histograms, MAT dominators, or GC-root paths from this run. Do not accept the candidate yet.
-  The working-tree follow-up caches each generated input/library JAR for all repetitions and has
-  passed a local paired 1k smoke; the workflow still needs a full rerun with that preparation cache.
+  These partial data do not show a consistent peak-RSS or CPU benefit; RSS reduction ranges from
+  -1.65% to +1.11%, while final post-GC-heap deltas are noisy and sometimes reverse between paired
+  runs. That heap snapshot is not a retained-size/dominator measurement.
+- The authoritative local comparison used four order-balanced repetitions with the exact two source
+  JARs, R8 `9.4.26` commit, `512m` G1 settings, four workers, and shared input/library files. It
+  supersedes the earlier three-repeat local run, whose 50k timings were anomalously high and whose
+  order was unbalanced. Environment: Debian JDK `21.0.12.1`, 4 available CPUs, 8.16 GiB RAM, `tcr`
+  scope capped at 4 CPUs/3 GiB; keep these results separate from GitHub-hosted runs. All 24
+  invocations (four pairs at 10k/50k/100k `mixed`) succeeded; input hashes and DEX counts/bytes match.
+  Median paired reduction (positive means the candidate metric is lower; MAD of paired reductions in
+  percentage points):
+
+  | Classes | Wall time | User CPU | Max process RSS | GC pause time | Final post-GC heap |
+  |---:|---:|---:|---:|---:|---:|
+  | 10k | +2.44% (4.29) | +3.40% (3.69) | +5.01% (1.77) | -6.66% (4.01) | -1.06% (1.06) |
+  | 50k | +2.88% (4.57) | +2.63% (2.69) | -3.77% (0.92) | +0.45% (7.51) | +3.50% (8.92) |
+  | 100k | +2.56% (2.40) | +1.73% (0.32) | +0.74% (1.11) | +7.98% (7.89) | +9.69% (4.44) |
+
+  Wall/CPU deltas are small and often within run-to-run MAD. Peak RSS only improves at 10k/100k,
+  worsens at 50k, and is effectively unchanged for the 100k workload. Post-GC heap and GC-pause
+  effects vary by size. Candidate A is therefore **not accepted as a memory optimization**; retain
+  its isolated patch and results for attribution, but do not integrate it into Sketchware or replace
+  official R8 on this evidence.
+- Paired profiling was kept separate from normal timings. MAT 1.17.0 analyzed 100k `binary` live
+  and post-GC dumps from both JARs. At 15 seconds, the live baseline was in graph-node removal while
+  the candidate was creating an `IdentityHashMap`, so their retained sets are at different phases:
+  baseline `DexProgramClass` retained 69.7 MB vs candidate 40.5 MB, but candidate `DexEncodedMethod`
+  rose 18.7→36.6 MB, `Enqueuer` 10.5→21.6 MB, and `Object[]` shallow heap 13.2→19.5 MB; `DexItemFactory`
+  was 17.0→18.1 MB and `JarApplicationReader` about 22.9 MB in both. These overlapping live values
+  are diagnostic, not a valid before/after memory claim. Leak Suspects' live GC-root paths point to
+  an `r8-compilation` thread-local `Enqueuer` at different code phases (baseline
+  `applyMinimumKeepInfo`/method tracing; candidate `traceInvokeStatic`/application tracing), which
+  explains the mismatch and means stage-matched dumps are still needed. After compilation and GC,
+  both dumps report about 7.7 MB used: 110,007 baseline vs 109,733 candidate objects. MAT attributes
+  3,995,640 bytes (49.67%/49.78%) to `ZipFile$Source`; its shortest root path is
+  `byte[]` containing R8 class entries → `ZipFile$Source` → `HashMap`/`files` → static source →
+  `ZipFile$CleanableResource`, with the JDK `Common-Cleaner` thread. This is host classloader/JAR
+  bookkeeping shared by both runs, not a retained R8 call graph. The R8 graph structures are no
+  longer retained after the forced GC snapshot; process-exit memory was not measured here.
+- Separate single-run JFR `profile` recordings for `mixed` 50k took 13.10 s (baseline) and 14.48 s
+  (candidate), with 3,565 vs 4,024 `ObjectAllocationSample` events. Relative sampled pressure:
+  `Object[]` 40.81%→36.26%, `IdentityHashMap` 3.93%→2.33%; `IdentityHashMap.init(int)` was 24.73%→
+  24.24% by site and baseline `IdentityHashMap.resize(int)` 1.91% (not a leading candidate site).
+  A subsequent non-profile pair took 15.47 s/14.77 s, so the profile timing itself is not a
+  performance comparison; an earlier local batch's 72–114 s values remain unexplained and are
+  superseded. These are one profiled run per variant and relative sample shares, not allocated-byte
+  totals. They suggest fewer map/array-copy samples, but do not establish lower total allocations or
+  retained memory and do not justify accepting A.
+### Experiment B — replace the removed-node identity set with a list
+
+- Independent patch `tools/r8-memory-lab/patches/0002-callgraph-removed-node-list.patch` removes
+  `Sets.newIdentityHashSet()` from `CallGraph.extractNodes()` and records removed nodes in an
+  `ArrayList` until the existing deferred cleanup. The graph's `Map<DexMethod, Node>` already
+  canonicalizes one node per method and `Node` has identity equality, so list membership is not used
+  and deferred semantics are preserved. Patch SHA-256:
+  `19d4a6e1285e256cadce709de35a3faf78dc5234655f54278b1278a42ceca3a3`.
+- For a local controlled trial, the changed `CallGraph.java` was compiled with JDK 21
+  `--release 8` against the exact R8 9.4.26 baseline JAR, then overlaid as its only changed class.
+  Candidate JAR SHA-256: `080e68f83b6b455de4e4f5e29454a7abec0708a06b8710c5d104627c2d545676`.
+  This overlay is a measurement artifact, not a full source build; official `CallGraph` tests for B
+  have not run because repository Actions are disabled.
+- Four order-balanced local repetitions on `mixed` 10k/50k/100k all completed (24 invocations),
+  with identical input hashes and DEX counts/bytes. Same local host and limits as the A mixed run:
+  JDK `21.0.12.1`, G1, `-Xmx512m`, four R8 workers, `tcr` capped at 4 CPUs/3 GiB. Median paired
+  reduction (positive means lower candidate metric; MAD in percentage points):
+
+  | Classes | Wall time | User CPU | Max process RSS | GC pause time | Final post-GC heap |
+  |---:|---:|---:|---:|---:|---:|
+  | 10k | -7.58% (6.49) | -1.66% (2.42) | +1.06% (4.55) | -12.81% (4.87) | +0.96% (4.35) |
+  | 50k | -4.34% (2.86) | -3.31% (2.41) | +0.90% (2.48) | -5.51% (1.93) | -6.34% (19.77) |
+  | 100k | -1.34% (2.37) | -2.84% (4.31) | +0.32% (0.33) | -5.25% (3.70) | +0.30% (2.99) |
+
+  The tiny RSS reductions do not outweigh slower wall time and higher GC pause time; post-GC heap
+  changes are small/inconsistent. JFR `profile` recordings at mixed 50k contained 4,320/4,302
+  `ObjectAllocationSample` events and about 14.10/14.03 GB of estimated sample weight
+  (baseline/candidate, not actual allocated-byte totals). Sampled `Object[]` weight fell 5.34→5.22
+  GB, `ArrayList` 324→174 MB, but `IdentityHashMap` rose 343→559 MB. `CallGraph.extractNodes()` was
+  only 4.5 MB (0.03%) of baseline and 1.8 MB (0.01%) of candidate sample weight; major
+  `Maps.newIdentityHashMap` callers were other structures (`WorkList`, `AffectedValues`, and
+  `ClassInitializationAnalysis`). The target is too small to explain/solve the observed memory
+  pressure. Both R8 invocations succeeded; JDK linkage/JIT events were present in both recordings.
+  **Reject B for integration**; retain the patch and negative measurements. The source workflow now
+  has a `candidate_patch` choice for either isolated patch when Actions are re-enabled.
+- Two bounded local attempts used the exact CI JARs, JDK 21, G1, `-Xmx512m`, four workers, and a
+  `tcr` limit of four CPUs/3 GiB. The first exceeded 30 minutes on the `deep` 10k baseline case; the
+  second still exceeded 30 minutes at `deep` 1k. Its 1.8-MiB GC log records 6,227 young collections
+  over 1,798 seconds, usually reducing heap use from about 316 to 118 MiB. Neither attempt produced
+  a completed CSV row, so this is evidence of extreme allocation/GC for the synthetic depth shape,
+  not a retained-size result. All `mixed` fixtures through 100k were generated and remain cached in
+  session scratch for follow-up; the cached local `mixed` comparison is complete, while `deep` is
+  excluded from default matrices after both 10k and 1k baseline attempts exceeded 30 minutes.
+- The working-tree workflow now defaults to `binary`, `wide`, and `mixed` only; `deep` requires an
+  explicit positive `MAX_DEEP_SIZE`. The comparator can reuse `INPUT_CACHE_DIR`, avoiding repeat
+  fixture generation. GitHub rejected manual dispatch with HTTP 422 (“Actions has been disabled for
+  this repository”); I did not change repository permissions. New tests/profiling must run locally or
+  wait for the owner to re-enable Actions.
 - Current R8 `main` snapshot
   `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
   `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements
@@ -488,11 +578,11 @@ historical only; the post-GC dominators could not be indexed or compared in this
   so the introducing commit and its exact original tests could not be independently attributed in
   this session. No main-snapshot code has been ported; continue only with a documented adaptation,
   official leaf/root tests, and same-commit memory evidence.
-- The prior live and post-GC HPROFs referenced above are absent from this checkout; their MAT figures
-  remain historical until the workflow regenerates and re-analyzes comparable dumps. No production R8
-  source or Sketchware compiler dependency has been changed, and no experimental R8 JAR is integrated
-  into the app. Preserve the official R8 as control; do not propose an upstream change before the
-  same-commit measurements and behavior tests are reviewed.
+- Earlier HPROFs are absent from this checkout; this session regenerated 100k `binary` live/post-GC
+  dumps for both source JARs and analyzed them with MAT as summarized above. Raw HPROFs, JFR files,
+  and MAT reports remain only in disposable session scratch, not committed artifacts. No production R8
+  source or Sketchware compiler dependency changed, no experimental R8 is integrated into the app,
+  and no upstream PR is open.
 
 ## Morphe and other project references
 
@@ -606,16 +696,17 @@ public-domain) notices are present for the PoC.
 
 ## Next validation gates
 
-1. Publish the bounded-depth workflow update, then inspect its new run after official call-graph
-   tests, paired benchmarks, HPROF/JFR capture, and MAT reports finish; archive the artifact and
-   report all failures as well as successes.
-2. Use the same R8 commit to sweep minimum successful heaps (256/384/512/768/1024 MiB) with at least
-   three repetitions, then extend to 200k/400k classes where CI time and memory allow.
-3. Accept or reject ProgramMethodSet pre-sizing from paired CPU/memory/results and test evidence;
-   investigate the attributed graph-refactor lead and other dominators separately rather than
-   porting broad changes speculatively.
-4. Build a realistic shrinking/obfuscation and runtime-behavior corpus before integrating any
-   accepted R8 candidate into a development-only Sketchware variant. Keep official R8 as control;
-   do not open upstream pull requests yet.
-5. Continue native/PSS and device-level measurements separately; the current source experiment's
-   RSS/Java-heap reports do not establish native-memory or Android capacity improvements.
+1. Keep A and B rejected; if revisiting either, run `tools/test.py --no_internal CallGraph` on the
+   exact source patch first. B has only a local runtime overlay and lacks that official test result.
+2. With GitHub Actions re-enabled, run same-commit minimum-heap sweeps at 256/384/512/768/1024 MiB
+   and extend 200k/400k classes where the runner allows. Keep `deep` out of the default matrix; its
+   1k baseline already exceeded 30 minutes.
+3. Continue tracing JFR-heavy `WorkList`, `AffectedValues`, and class-initialization collections from
+   exact R8 9.4.26 source. Do not patch `WorkList` until its source, allocation sizes, and identity
+   requirements are verified; preserve current negative results as controls.
+4. Build the reflection/annotation/inheritance/exception/inlining/multidex/keep-rule/mapping corpus
+   and validate behavior only for a candidate with repeatable memory benefit. No R8 candidate is
+   currently integrated; retain official R8 as the Sketchware control and do not open upstream PRs.
+5. Continue PSS/native and Android device measurements separately. Current process RSS, Java heap,
+   MAT, and JFR evidence does not establish native-memory or Android capacity improvement; Actions
+   is disabled in this fork and was not re-enabled by this session.

@@ -26,10 +26,10 @@ output_dir=$(mkdir -p -- "$3" && cd -- "$3" && pwd)
 
 sizes=${SIZES:-10000,100000}
 heaps=${HEAPS:-512m}
-repetitions=${REPETITIONS:-3}
+repetitions=${REPETITIONS:-4}
 threads=${R8_THREADS:-4}
-max_deep_size=${MAX_DEEP_SIZE:-50000}
-shape_list=${SHAPES:-binary,wide,deep,mixed}
+max_deep_size=${MAX_DEEP_SIZE:-0}
+shape_list=${SHAPES:-binary,wide,mixed}
 if [[ ! "$repetitions" =~ ^[1-9][0-9]*$ || ! "$threads" =~ ^[1-9][0-9]*$ \
         || ! "$max_deep_size" =~ ^(0|[1-9][0-9]*)$ ]]; then
     printf 'REPETITIONS and R8_THREADS must be positive integers; MAX_DEEP_SIZE must be a non-negative integer.\n' >&2
@@ -49,6 +49,10 @@ for shape in "${shapes[@]}"; do
         exit 2
     fi
 done
+if [[ " ${shapes[*]} " == *" deep "* ]] && (( max_deep_size == 0 )); then
+    printf 'Set MAX_DEEP_SIZE above zero when requesting the deep graph.\n' >&2
+    exit 2
+fi
 for count in "${class_counts[@]}"; do
     if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
         printf 'Invalid class count: %s\n' "$count" >&2
@@ -75,18 +79,27 @@ fi
 java_bin=${JAVA:-$JAVA_HOME/bin/java}
 javac_bin=${JAVAC:-$JAVA_HOME/bin/javac}
 input_cache="$output_dir/input-cache"
+if [[ -n "${INPUT_CACHE_DIR:-}" ]]; then
+    mkdir -p -- "$INPUT_CACHE_DIR"
+    input_cache=$(cd -- "$INPUT_CACHE_DIR" && pwd)
+fi
 generator_classes="$output_dir/generator-cache/classes"
 mkdir -p -- "$input_cache" "$generator_classes"
 "$javac_bin" -d "$generator_classes" "$script_dir/SyntheticJarGenerator.java"
 library_jar="$input_cache/minimal-java-base.jar"
-"$java_bin" -cp "$generator_classes" SyntheticJarGenerator --library "$library_jar"
+if [[ ! -s "$library_jar" ]]; then
+    "$java_bin" -cp "$generator_classes" SyntheticJarGenerator --library "$library_jar"
+fi
 for shape in "${shapes[@]}"; do
     for count in "${class_counts[@]}"; do
         if [[ "$shape" == deep ]] && (( count > max_deep_size )); then
             continue
         fi
-        "$java_bin" -cp "$generator_classes" SyntheticJarGenerator \
-            "$count" "$input_cache/classes-$shape-$count.jar" "$shape"
+        input_jar="$input_cache/classes-$shape-$count.jar"
+        if [[ ! -s "$input_jar" ]]; then
+            "$java_bin" -cp "$generator_classes" SyntheticJarGenerator \
+                "$count" "$input_jar" "$shape"
+        fi
     done
 done
 
@@ -162,6 +175,7 @@ expected = {
     )
     if shape != "deep" or int(size) <= max_deep_size
 }
+assert expected, "No workloads selected after applying MAX_DEEP_SIZE"
 assert set(by_pair) == expected, (len(by_pair), len(expected), sorted(expected - set(by_pair)))
 for key, pair in by_pair.items():
     assert set(pair) == set(variants), (key, pair.keys())
@@ -196,7 +210,7 @@ summary_fields = [
     "heap", "graph_shape", "classes", "repetitions", "paired_successes",
     "baseline_successes", "experimental_successes", "metric", "baseline_median",
     "baseline_mad", "experimental_median", "experimental_mad",
-    "reduction_percent", "median_paired_reduction_percent",
+    "reduction_percent", "median_paired_reduction_percent", "paired_reduction_mad_pp",
 ]
 summary_rows = []
 for heap, shape, size in itertools.product(heaps, shapes, sizes):
@@ -234,6 +248,12 @@ for heap, shape, size in itertools.product(heaps, shapes, sizes):
             if baseline_values and experimental_values and baseline_median != 0
             else "NA"
         )
+        median_paired_reduction = statistics.median(reductions) if reductions else "NA"
+        paired_reduction_mad = (
+            statistics.median(abs(value - median_paired_reduction) for value in reductions)
+            if reductions
+            else "NA"
+        )
         summary_rows.append({
             "heap": heap,
             "graph_shape": shape,
@@ -248,7 +268,8 @@ for heap, shape, size in itertools.product(heaps, shapes, sizes):
             "experimental_median": experimental_median,
             "experimental_mad": experimental_mad,
             "reduction_percent": reduction,
-            "median_paired_reduction_percent": statistics.median(reductions) if reductions else "NA",
+            "median_paired_reduction_percent": median_paired_reduction,
+            "paired_reduction_mad_pp": paired_reduction_mad,
         })
 
 with (root / "summary.csv").open("w", newline="") as handle:

@@ -14,10 +14,18 @@ on:
         required: true
         default: "10000,50000,100000"
         type: string
-      shapes:
-        description: Comma-separated graph shapes to compare
+      candidate_patch:
+        description: Isolated R8 patch to build against the reference source
         required: true
-        default: "binary,wide,deep,mixed"
+        default: "0001-programmethodset-presizing.patch"
+        type: choice
+        options:
+          - "0001-programmethodset-presizing.patch"
+          - "0002-callgraph-removed-node-list.patch"
+      shapes:
+        description: Comma-separated graph shapes; deep must be explicitly requested
+        required: true
+        default: "binary,wide,mixed"
         type: string
       heaps:
         description: Comma-separated identical Xmx values for both builds
@@ -27,24 +35,25 @@ on:
       max_deep_size:
         description: Largest deep-chain workload (higher sizes are skipped to avoid quadratic runtime)
         required: true
-        default: "50000"
+        default: "0"
         type: string
       repetitions:
         description: Repetitions per size, graph shape, and heap
         required: true
-        default: "3"
+        default: "4"
         type: choice
         options:
           - "1"
           - "2"
           - "3"
+          - "4"
 
 permissions:
   contents: read
 
 jobs:
   source-build-and-compare:
-    name: R8 9.4.26 baseline vs ProgramMethodSet candidate
+    name: R8 9.4.26 baseline vs isolated source patch
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -109,23 +118,27 @@ jobs:
             >> build/r8-source-memory/source-metadata.txt
 
       - name: Apply isolated candidate and build experimental R8
+        env:
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0001-programmethodset-presizing.patch' }}
         run: |
           set -euo pipefail
           source_dir="$RUNNER_TEMP/r8-9.4.26"
-          patch="$GITHUB_WORKSPACE/tools/r8-memory-lab/patches/0001-programmethodset-presizing.patch"
+          patch="$GITHUB_WORKSPACE/tools/r8-memory-lab/patches/$R8_PATCH_FILE"
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           git -C "$source_dir" apply --check "$patch"
           git -C "$source_dir" apply "$patch"
           git -C "$source_dir" diff --check
-          git -C "$source_dir" diff > build/r8-source-memory/programmethodset-presizing.patch
+          git -C "$source_dir" diff > build/r8-source-memory/candidate.patch
           (cd "$source_dir" && ./tools/gradle.py clean r8)
-          experimental=build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar
+          experimental=build/r8-source-memory/r8-9.4.26-experimental.jar
           test -s "$source_dir/build/libs/r8.jar"
           cp "$source_dir/build/libs/r8.jar" "$experimental"
           printf 'EXPERIMENTAL_SHA256=%s\nPATCH_SHA256=%s\n' \
             "$(sha256sum "$experimental" | cut -d ' ' -f 1)" \
             "$(sha256sum "$patch" | cut -d ' ' -f 1)" \
+            >> build/r8-source-memory/source-metadata.txt
+          printf 'PATCH_FILE=%s\n' "$R8_PATCH_FILE" \
             >> build/r8-source-memory/source-metadata.txt
 
       - name: Run official non-internal call-graph tests against experimental source
@@ -139,16 +152,16 @@ jobs:
       - name: Compare identical workloads on both source builds
         env:
           SIZES: ${{ inputs.sizes || '10000,50000,100000' }}
-          SHAPES: ${{ inputs.shapes || 'binary,wide,deep,mixed' }}
+          SHAPES: ${{ inputs.shapes || 'binary,wide,mixed' }}
           HEAPS: ${{ inputs.heaps || '512m' }}
-          MAX_DEEP_SIZE: ${{ inputs.max_deep_size || '50000' }}
-          REPETITIONS: ${{ inputs.repetitions || '3' }}
+          MAX_DEEP_SIZE: ${{ inputs.max_deep_size || '0' }}
+          REPETITIONS: ${{ inputs.repetitions || '4' }}
           R8_THREADS: "4"
         run: |
           set -euo pipefail
           bash tools/r8-memory-lab/compare-source-candidate.sh \
             build/r8-source-memory/r8-9.4.26-baseline.jar \
-            build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar \
+            build/r8-source-memory/r8-9.4.26-experimental.jar \
             build/r8-source-memory/comparison
 
       - name: Capture separate live, post-GC, and allocation profiles
@@ -165,7 +178,7 @@ jobs:
             if [[ "$variant" == baseline ]]; then
               r8_jar=build/r8-source-memory/r8-9.4.26-baseline.jar
             else
-              r8_jar=build/r8-source-memory/r8-9.4.26-programmethodset-presizing.jar
+              r8_jar=build/r8-source-memory/r8-9.4.26-experimental.jar
             fi
             JAVA_HOME="$JAVA_HOME" HEAP=512m GC=G1 R8_THREADS=4 \
               DUMP_DURING_RUN_MS=15000 \

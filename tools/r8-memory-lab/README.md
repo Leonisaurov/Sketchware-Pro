@@ -71,16 +71,18 @@ This avoids repeated backing-map growth but adds a full graph traversal, so it i
 an accepted optimization.
 
 The `R8 source memory experiment` GitHub Actions workflow checks out that exact source commit,
-builds an unmodified reference JAR and a second JAR with only the patch applied, runs R8's official
+builds an unmodified reference JAR and a second JAR with one isolated patch applied, runs R8's official
 non-internal `CallGraph`-filtered tests against the candidate, then compares both JARs in the same
 JDK 21 measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build
-guidance. The workflow defaults to three repetitions at 10k, 50k, and 100k classes, 512 MiB, G1,
-four workers, and all four graph shapes; `deep` is capped at 50k because the pinned R8 wave
-extraction rescans all remaining nodes for each wave. Dispatch inputs can set `shapes=deep,mixed`,
-`sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m`; raise `max_deep_size` for controlled
-deep-graph runs.
-The paired CSV records all outcomes; the summary reports medians, median absolute deviation, paired
-deltas, user/system CPU time, RSS, GC-log heap observations, elapsed time, and DEX size. JFR is
+guidance. The workflow defaults to four order-balanced repetitions at 10k, 50k, and 100k classes,
+512 MiB, G1, four workers, and `binary`, `wide`, and `mixed` shapes. The `candidate_patch` dispatch
+input selects `0001-programmethodset-presizing.patch` (Experiment A) or
+`0002-callgraph-removed-node-list.patch` (Experiment B). The `deep` graph is excluded by default:
+even 1k classes caused over 30 minutes of repeated young GC on the local runner because pinned R8
+rescans remaining nodes per wave. Dispatch inputs can explicitly set `shapes=deep`, a positive
+`max_deep_size`, `sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m` where resources allow.
+The paired CSV records all outcomes; the summary reports medians, per-variant and paired-delta MAD,
+user/system CPU time, RSS, GC-log heap observations, elapsed time, and DEX size. JFR is
 deliberately off during timings. A Java OOM, stack overflow, or
 process kill remains a classified result rather than being hidden or treated as a successful compile.
 

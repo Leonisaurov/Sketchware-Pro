@@ -6,6 +6,10 @@ generator can also make `wide`, `deep`, and `mixed` forward-call trees for contr
 comparisons; every class is reachable from the kept root and logs a unique message so shrinking
 cannot discard the workload. The input JAR's SHA-256 is recorded for repeatable comparisons.
 
+The paired source comparator pre-generates one input and library JAR per shape/size and reuses their
+paths for every baseline/candidate repetition; fixture generation stays outside the timed R8 process.
+Standalone `run.sh` invocations can use the same `INPUT_JAR` and `LIBRARY_JAR` overrides.
+
 The harness is intentionally not an Android/ART reproduction: it runs R8 on the host JDK, uses
 minimal `java.lang.Object`, `java.lang.String`, and `android.util.Log` library stubs, and reports
 Linux maximum RSS rather than Android PSS. It does not include real Android libraries, resource
@@ -69,14 +73,15 @@ an accepted optimization.
 The `R8 source memory experiment` GitHub Actions workflow checks out that exact source commit,
 builds an unmodified reference JAR and a second JAR with only the patch applied, runs R8's official
 non-internal `CallGraph`-filtered tests against the candidate, then compares both JARs in the same
-JDK 21 measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build guidance. It
-defaults to three repetitions at 10k, 50k, and 100k classes, 512 MiB, G1, four workers, and all four
-graph shapes; `deep` is capped at 50k because the pinned R8 wave extraction rescans all remaining
-nodes for each wave. Dispatch inputs can extend sizes/heaps (for example `200000,400000` and
-`256m,384m,512m,768m,1024m`) and explicitly raise `max_deep_size` for controlled deep-graph runs.
+JDK 21 measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build
+guidance. The workflow defaults to three repetitions at 10k, 50k, and 100k classes, 512 MiB, G1,
+four workers, and all four graph shapes; `deep` is capped at 50k because the pinned R8 wave
+extraction rescans all remaining nodes for each wave. Dispatch inputs can set `shapes=deep,mixed`,
+`sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m`; raise `max_deep_size` for controlled
+deep-graph runs.
 The paired CSV records all outcomes; the summary reports medians, median absolute deviation, paired
-deltas, user/system CPU time, RSS, GC-log heap observations,
-elapsed time, and DEX size. JFR is deliberately off during timings. A Java OOM, stack overflow, or
+deltas, user/system CPU time, RSS, GC-log heap observations, elapsed time, and DEX size. JFR is
+deliberately off during timings. A Java OOM, stack overflow, or
 process kill remains a classified result rather than being hidden or treated as a successful compile.
 
 Profiling is a separate phase after normal comparisons: it captures paired live and post-GC HPROFs

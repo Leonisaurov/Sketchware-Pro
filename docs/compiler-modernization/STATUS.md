@@ -318,6 +318,7 @@ snapshots, not peak memory; the application does not change R8's heap limit.
 - `90cb331` — bound the default deep-graph workload and rerun the source comparison.
 - `1bd2615` — record the bounded workflow run and current CI status.
 - `a3a8b59` — record successful source builds/tests and active comparison status.
+- `329b6e2` — record the six-hour timeout and partial paired results.
 - Latest local command
   `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 4G -r 512M ./gradlew --no-daemon --max-workers=2 --rerun-tasks :app:testDebugUnitTest :app:assembleDebugAndroidTest`
   completed with `BUILD SUCCESSFUL`; JUnit XML records 12 tests, 0 failures, and 0 skipped.
@@ -448,11 +449,36 @@ historical only; the post-GC dominators could not be indexed or compared in this
   included a 100k `deep` graph, for which the pinned implementation rescans all remaining nodes per
   wave, so the run was canceled before any final CSV/profile artifact became available. The next
   workflow revision now caps `deep` at 50k by default while retaining 100k for the other shapes;
-  `MAX_DEEP_SIZE` remains configurable. This revision was pushed as `90cb331`; run `51119302357`
+  `MAX_DEEP_SIZE` remains configurable. This revision was pushed as `90cb331`; run
+  [`51119302357`](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/51119302357)
   checked out the pinned source, passed setup, built both source JARs, and passed the official
-  non-internal `CallGraph` tests for the candidate. Its identical-workload comparison is still
-  running; a one-hour local watch timed out but did not cancel the GitHub run. No comparison artifact,
-  HPROF/JFR/MAT report, or candidate performance result is available yet.
+  non-internal `CallGraph` tests for the candidate. The comparison step hit GitHub's six-hour job
+  limit; the 103-MB artifact (141 MiB extracted) has 36 complete successful invocations, covering
+  three paired repetitions of `binary` and `wide` at 10k/50k/100k. Paired input hashes, DEX counts,
+  and DEX byte sizes match exactly. JDK was `21.0.13.1`, G1, `-Xmx512m`, four R8 workers; baseline
+  SHA-256 `82ffc88a96790715853a77d65a10c5246d69d2106700f6c80876cd3f47bd7761`, candidate SHA-256
+  `87e667e9fd7201a77826656053d6bf4c589b9a845515a41c7f7e14c4e93f95a6`, patch SHA-256
+  `59f61522acdb1502a22739be7b1c87d943fe047830268b72e32882b360729a55`.
+
+  Median paired percentage change (candidate vs baseline; negative is lower), with MAD of the three
+  paired percentage changes in percentage points:
+
+  | Graph | Classes | Wall time | User CPU | Max process RSS | Final post-GC heap |
+  |---|---:|---:|---:|---:|---:|
+  | binary | 10k | -4.99% (0.66) | -2.49% (1.41) | -0.50% (4.31) | +0.00% (1.89) |
+  | binary | 50k | +0.34% (1.23) | +0.72% (1.79) | -0.60% (0.51) | -10.89% (8.69) |
+  | binary | 100k | +1.72% (1.28) | +1.10% (1.55) | -0.22% (0.51) | +2.63% (1.32) |
+  | wide | 10k | +2.29% (2.43) | +2.51% (1.44) | +1.11% (0.47) | +2.13% (0.05) |
+  | wide | 50k | +1.18% (0.90) | +0.62% (0.36) | +0.66% (0.80) | -10.37% (17.92) |
+  | wide | 100k | -0.30% (1.54) | -0.21% (2.54) | -1.65% (0.89) | +5.00% (7.63) |
+
+  These partial data do not show a consistent peak-RSS or CPU benefit; RSS changes stay within
+  approximately -1.7% to +1.1%, while final post-GC-heap deltas are noisy and sometimes reverse
+  between paired runs. That heap snapshot is not a retained-size/dominator measurement. `deep` and
+  `mixed` did not complete, and the profiling stage never started, so there are no new HPROFs, JFR,
+  class histograms, MAT dominators, or GC-root paths from this run. Do not accept the candidate yet.
+  The working-tree follow-up caches each generated input/library JAR for all repetitions and has
+  passed a local paired 1k smoke; the workflow still needs a full rerun with that preparation cache.
 - Current R8 `main` snapshot
   `91d1f92f6aa1026fbfaa61ebe6ef014bd2187f80` uses per-node `remainingDegree` counters and a
   `nextWave` list in `CallGraphBase.extractNodes()`. Unlike `9.4.26`, its node cleanup decrements

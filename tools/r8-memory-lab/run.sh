@@ -20,6 +20,8 @@ sizes=${SIZES:-1000,10000,50000,100000}
 graph_shape=${GRAPH_SHAPE:-binary}
 fail_fast_oom=${FAIL_FAST_OOM:-0}
 jfr=${JFR:-0}
+input_jar_override=${INPUT_JAR:-}
+library_jar_override=${LIBRARY_JAR:-}
 
 if [[ ! -f "$r8_jar" ]]; then
     printf 'R8 jar not found: %s\n' "$r8_jar" >&2
@@ -59,13 +61,33 @@ if [[ -z "${JAVA_HOME:-}" || ! -d "$JAVA_HOME" ]]; then
     printf 'Set JAVA_HOME to the JDK used for the run\n' >&2
     exit 2
 fi
+if [[ -n "$input_jar_override" ]]; then
+    input_jar_override=$(readlink -f -- "$input_jar_override")
+    if [[ ! -f "$input_jar_override" ]]; then
+        printf 'INPUT_JAR not found: %s\n' "$input_jar_override" >&2
+        exit 2
+    fi
+fi
+if [[ -n "$library_jar_override" ]]; then
+    library_jar_override=$(readlink -f -- "$library_jar_override")
+    if [[ ! -f "$library_jar_override" ]]; then
+        printf 'LIBRARY_JAR not found: %s\n' "$library_jar_override" >&2
+        exit 2
+    fi
+fi
 
 mkdir -p -- "$output_dir/inputs" "$output_dir/runs"
-classes_dir="$output_dir/generator-classes"
-mkdir -- "$classes_dir"
-"$javac_bin" -d "$classes_dir" "$script_dir/SyntheticJarGenerator.java"
-library_jar="$output_dir/inputs/minimal-java-base.jar"
-"$java_bin" -cp "$classes_dir" SyntheticJarGenerator --library "$library_jar"
+if [[ -z "$input_jar_override" || -z "$library_jar_override" ]]; then
+    classes_dir="$output_dir/generator-classes"
+    mkdir -- "$classes_dir"
+    "$javac_bin" -d "$classes_dir" "$script_dir/SyntheticJarGenerator.java"
+fi
+if [[ -n "$library_jar_override" ]]; then
+    library_jar=$library_jar_override
+else
+    library_jar="$output_dir/inputs/minimal-java-base.jar"
+    "$java_bin" -cp "$classes_dir" SyntheticJarGenerator --library "$library_jar"
+fi
 java_options=("-Xmx$heap" "-XX:+Use${gc}GC")
 if [[ "$fail_fast_oom" == 1 ]]; then
     java_options+=("-XX:+ExitOnOutOfMemoryError")
@@ -81,6 +103,8 @@ library_sha256=$(sha256sum "$library_jar" | cut -d ' ' -f 1)
     printf 'HEAP=%s\nGC=%s\nR8_THREADS=%s\nFAIL_FAST_OOM=%s\nJFR=%s\nMIN_API=26\n' \
         "$heap" "$gc" "$threads" "$fail_fast_oom" "$jfr"
     printf 'GRAPH_SHAPE=%s\n' "$graph_shape"
+    printf 'INPUT_JAR=%s\nLIBRARY_JAR=%s\n' \
+        "${input_jar_override:-generated-per-run}" "${library_jar_override:-generated-per-run}"
     printf 'AVAILABLE_PROCESSORS=%s\nMEMTOTAL_KB=%s\nMEMAVAILABLE_KB=%s\n' \
         "$(nproc)" "$(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo)" \
         "$(awk '$1 == "MemAvailable:" { print $2 }' /proc/meminfo)"
@@ -116,11 +140,15 @@ for count in "${class_counts[@]}"; do
         exit 2
     fi
 
-    input_jar="$output_dir/inputs/classes-$graph_shape-$count.jar"
     keep_rules="$output_dir/inputs/keep-$graph_shape-$count.pro"
-    if [[ ! -e "$input_jar" ]]; then
-        "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
-            "$count" "$input_jar" "$graph_shape"
+    if [[ -n "$input_jar_override" ]]; then
+        input_jar=$input_jar_override
+    else
+        input_jar="$output_dir/inputs/classes-$graph_shape-$count.jar"
+        if [[ ! -e "$input_jar" ]]; then
+            "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
+                "$count" "$input_jar" "$graph_shape"
+        fi
     fi
     if [[ ! -e "$keep_rules" ]]; then
         printf -- '-keep class bench.C000000 { public static void run(); }\n' > "$keep_rules"

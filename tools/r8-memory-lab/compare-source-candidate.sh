@@ -29,6 +29,7 @@ heaps=${HEAPS:-512m}
 repetitions=${REPETITIONS:-3}
 threads=${R8_THREADS:-4}
 max_deep_size=${MAX_DEEP_SIZE:-50000}
+shape_list=${SHAPES:-binary,wide,deep,mixed}
 if [[ ! "$repetitions" =~ ^[1-9][0-9]*$ || ! "$threads" =~ ^[1-9][0-9]*$ \
         || ! "$max_deep_size" =~ ^(0|[1-9][0-9]*)$ ]]; then
     printf 'REPETITIONS and R8_THREADS must be positive integers; MAX_DEEP_SIZE must be a non-negative integer.\n' >&2
@@ -37,6 +38,17 @@ fi
 
 IFS=',' read -r -a class_counts <<< "$sizes"
 IFS=',' read -r -a heap_sizes <<< "$heaps"
+IFS=',' read -r -a shapes <<< "$shape_list"
+if [[ ${#shapes[@]} -eq 0 ]]; then
+    printf 'SHAPES must contain at least one graph shape.\n' >&2
+    exit 2
+fi
+for shape in "${shapes[@]}"; do
+    if [[ "$shape" != binary && "$shape" != wide && "$shape" != deep && "$shape" != mixed ]]; then
+        printf 'Invalid graph shape: %s\n' "$shape" >&2
+        exit 2
+    fi
+done
 for count in "${class_counts[@]}"; do
     if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
         printf 'Invalid class count: %s\n' "$count" >&2
@@ -52,11 +64,32 @@ done
 
 baseline_sha=$(sha256sum "$baseline_jar" | cut -d ' ' -f 1)
 experimental_sha=$(sha256sum "$experimental_jar" | cut -d ' ' -f 1)
-printf 'BASELINE_SHA256=%s\nEXPERIMENTAL_SHA256=%s\nSIZES=%s\nHEAPS=%s\nREPETITIONS=%s\nR8_THREADS=%s\nMAX_DEEP_SIZE=%s\nGC=G1\n' \
-    "$baseline_sha" "$experimental_sha" "$sizes" "$heaps" "$repetitions" "$threads" "$max_deep_size" \
+printf 'BASELINE_SHA256=%s\nEXPERIMENTAL_SHA256=%s\nSIZES=%s\nSHAPES=%s\nHEAPS=%s\nREPETITIONS=%s\nR8_THREADS=%s\nMAX_DEEP_SIZE=%s\nGC=G1\n' \
+    "$baseline_sha" "$experimental_sha" "$sizes" "$shape_list" "$heaps" "$repetitions" "$threads" "$max_deep_size" \
     > "$output_dir/comparison-metadata.txt"
 
-shapes=(binary wide deep mixed)
+if [[ -z "${JAVA_HOME:-}" || ! -d "$JAVA_HOME" ]]; then
+    printf 'Set JAVA_HOME to the JDK used for the runs.\n' >&2
+    exit 2
+fi
+java_bin=${JAVA:-$JAVA_HOME/bin/java}
+javac_bin=${JAVAC:-$JAVA_HOME/bin/javac}
+input_cache="$output_dir/input-cache"
+generator_classes="$output_dir/generator-cache/classes"
+mkdir -p -- "$input_cache" "$generator_classes"
+"$javac_bin" -d "$generator_classes" "$script_dir/SyntheticJarGenerator.java"
+library_jar="$input_cache/minimal-java-base.jar"
+"$java_bin" -cp "$generator_classes" SyntheticJarGenerator --library "$library_jar"
+for shape in "${shapes[@]}"; do
+    for count in "${class_counts[@]}"; do
+        if [[ "$shape" == deep ]] && (( count > max_deep_size )); then
+            continue
+        fi
+        "$java_bin" -cp "$generator_classes" SyntheticJarGenerator \
+            "$count" "$input_cache/classes-$shape-$count.jar" "$shape"
+    done
+done
+
 for heap in "${heap_sizes[@]}"; do
     for shape in "${shapes[@]}"; do
         for count in "${class_counts[@]}"; do
@@ -78,7 +111,8 @@ for heap in "${heap_sizes[@]}"; do
                     fi
                     run_dir="$output_dir/$heap/$shape/$count/repeat-$repetition/$variant"
                     HEAP="$heap" GC=G1 R8_THREADS="$threads" SIZES="$count" \
-                        GRAPH_SHAPE="$shape" FAIL_FAST_OOM=1 JFR=0 \
+                        GRAPH_SHAPE="$shape" INPUT_JAR="$input_cache/classes-$shape-$count.jar" \
+                        LIBRARY_JAR="$library_jar" FAIL_FAST_OOM=1 JFR=0 \
                         bash "$script_dir/run.sh" "$r8_jar" "$run_dir"
                 done
             done
@@ -86,7 +120,7 @@ for heap in "${heap_sizes[@]}"; do
     done
 done
 
-python3 - "$output_dir" "$sizes" "$heaps" "$repetitions" "$max_deep_size" <<'PY'
+python3 - "$output_dir" "$sizes" "$heaps" "$repetitions" "$max_deep_size" "$shape_list" <<'PY'
 import csv
 import itertools
 import pathlib
@@ -98,7 +132,7 @@ sizes = [value for value in sys.argv[2].split(",") if value]
 heaps = [value for value in sys.argv[3].split(",") if value]
 repetitions = int(sys.argv[4])
 max_deep_size = int(sys.argv[5])
-shapes = ["binary", "wide", "deep", "mixed"]
+shapes = [value for value in sys.argv[6].split(",") if value]
 variants = ["baseline", "experimental"]
 records = []
 by_pair = {}

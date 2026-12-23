@@ -774,21 +774,27 @@ public-domain) notices are present for the PoC.
 
 ## M4.4 follow-up — 2026-12-23 (corpus execution and cache experiment)
 
-- **Actions:** At the start of this follow-up, branch `feat/compiler-modernization` was at `4d2318f`.
-  That commit changed a path in the corpus workflow's push filter, but produced no Actions run/check
-  suite. The subsequent published commits `f1a3371` and `b10f3e6` also have no run; `gh run list`
-  shows the latest feature-branch runs at `90cb331`. The fork Actions API reports `enabled=true`,
-  `allowed_actions=all`; `gh auth status` reports `repo` and `workflow` scopes. Manual
-  `workflow_dispatch` for the corpus file returns HTTP 404 because it is not registered from `main`.
-  The reason the matching pushes were not scheduled is still unknown; no owner-only setting is
-  evidenced by the available API. Do not change the default branch or merge this feature branch to
-  `main`.
+- **Actions:** Pushes for `4d2318f`, `f1a3371`, `b10f3e6` and `fb71413` produced no run; the latest
+  feature-branch runs in `gh run list` are at `90cb331`. The fork is public and user-owned;
+  `GET /repos/Leonisaurov/Sketchware-Pro/actions/permissions` reports `enabled=true` and
+  `allowed_actions=all`, the registered caller workflow is `active`, and `gh auth status` reports
+  `repo`/`workflow` scopes. Dispatching the registered `Compiler modernization Android` caller on
+  `feat/compiler-modernization` returned HTTP 422: `Actions has been disabled for this repository`.
+  Dispatching `r8-corpus-memory.yml` directly returns HTTP 404 because it is not registered from
+  `main`. GitHub's fork documentation says workflows do not run in forks until Actions is enabled
+  from the fork's Actions tab:
+  [workflows in forked repositories](https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories).
+  **Owner action required:** open `Leonisaurov/Sketchware-Pro` → `Actions` and click the fork-level
+  `Enable workflows` control/banner if shown; repository Settings already report Actions enabled.
+  If the Actions tab is already enabled or offers no control and the 422 persists, contact GitHub
+  Support with the repository, exact 422, permission API response, active workflow state, and
+  missing runs for `fb71413`. Do not change the default branch or merge this feature branch to `main`.
 - **Branch-local Actions route:** Added `workflow_call` to the existing corpus workflow and three
   sequential jobs in the already-registered Android workflow. A manual dispatch on the feature
   branch runs representative (`64m,96m`), then scaled (`64m,96m,128m`), then multidex
   (`128m,192m,256m,384m`); the dispatch skips unrelated emulator/ARM64 jobs but retains Android
-  build/unit tests. This fallback has not yet been dispatched; the workflow push/manual execution
-  result must be recorded after publication.
+  build/unit tests. The dispatch was attempted after publication and received the same HTTP 422
+  before any job started; rerun it after the owner enables fork Actions.
 - **Builder and dependencies:** Fixed `build-corpus.sh`'s invalid `df -PB1 --output=avail` invocation
   (`-P` is incompatible with GNU `df --output`). The follow-up validated the nine pre-existing
   program/dependency JARs against `corpus.sha256`; all are `OK`. A fresh Maven/Gradle corpus build
@@ -799,7 +805,7 @@ public-domain) notices are present for the PoC.
 - **HotSpot comparisons:** At fixed representative inputs, heap, G1 and four workers, compact headers enabled retained the 96-MiB minimum and lowered the median from 7.16 s / 261,852 KiB RSS / 1,027.063 ms GC to 3.90 s / 250,848 KiB / 648.943 ms; DEX stayed 121,135 bytes. Serial GC retained the same minimum and used less RSS (245,484 KiB) but was slower (8.88 s) with 5,388.292 ms GC. Reducing Xms from 48 to 32 MiB retained the 96-MiB minimum (4.71 s / 253,576 KiB); one worker retained the minimum with 6.53 s / 259,384 KiB. These are isolated preliminary comparisons, not Android results; no combined tuning was accepted.
 - **JFR/profile:** Preserved the successful scaled run's 2,329,405-byte JFR at `scaled-jfr-profile.jfr` (SHA-256 `37fc1ff1a5bdfbe8c7fecf449e6c432487b4cd5690590fd03419a29645bae88f`). It contains 2,887 allocation samples and 545 execution samples; `IdentityHashMap.init(int)` accounts for 22.22% of sampled allocation pressure. GC pause view totals 1.16 s over 131 pauses. The CLI has no `--printmemoryuse`, the CPU-time-hot-methods view has no events, and the obfuscated stacks lack phase/source attribution; no internal R8 candidate is justified yet. This is whole-run profiling, not the requested phase profile.
 - **Experimental cache:** The HotSpot-only result cache is already committed in `b10f3e6`; no duplicate implementation was added in this follow-up. It is gated by Gradle property `hotspotResultCacheEnabled` (default false). SHA-256 keys cover source/library/config contents, inline rules, min API, workers, R8 version/JAR, runtime release/hash and ABI; untracked file-valued ProGuard directives bypass caching. It stores all DEX files and mapping in a checksum-verified ZIP, publishes via atomic move, discards corrupt entries, removes stale temporary files and evicts least-recently-used entries above 128 MiB. Seven isolated OpenJDK 25 JUnit tests passed in this follow-up for hit/miss, key invalidation, corruption, cancellation, atomic publication, cleanup and the storage limit. Full Android Gradle integration tests were not run because of disk headroom; ART and official R8 behavior remain unchanged.
-- **Current limits:** At this checkpoint, the corpus `push` workflow still has not run on GitHub and
-  its push-event cause remains unresolved. The branch-local CI dispatch, exact Gradle corpus build,
+- **Current limits:** The corpus `push` workflow and branch-local dispatcher have not run on GitHub
+  because Actions execution is blocked at the fork level. The exact Gradle corpus build,
   phase-specific R8 profile, Android HotSpot measurements, and internal R8 optimization experiment
   remain outstanding; no source candidate was integrated without evidence.

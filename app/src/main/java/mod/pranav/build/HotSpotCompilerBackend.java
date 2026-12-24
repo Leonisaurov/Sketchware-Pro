@@ -283,7 +283,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             File inlineRules, int heapMiB) {
         List<String> arguments = new ArrayList<>();
         arguments.add("-Xmx" + heapMiB + "m");
-        if (runtime.runtimeRelease != null && runtime.runtimeRelease.startsWith("jdk-25.")) {
+        if (shouldEnableCompactObjectHeaders(runtime.runtimeRelease)) {
             arguments.add("-XX:+UseCompactObjectHeaders");
         }
         arguments.add("-cp");
@@ -310,6 +310,10 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         arguments.add(staging.getStagedOutputDirectory().getAbsolutePath());
         for (String input : request.getInputFiles()) arguments.add(input);
         return arguments;
+    }
+
+    static boolean shouldEnableCompactObjectHeaders(String runtimeRelease) {
+        return runtimeRelease != null && runtimeRelease.startsWith("jdk-25.");
     }
 
     private static List<String> dexPaths(File directory) {

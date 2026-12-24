@@ -1149,3 +1149,43 @@ public-domain) notices are present for the PoC.
   and JDK 25 downloads under `build/r8-test-toolchains-20261224/` were removed; they are replaceable
   toolchains, not benchmark outputs. `/data/workspace` profiles/corpora and other untracked trees were
   not touched. 785 MiB remained on `/data` after the test builds.
+
+## M4.9 follow-up — runtime flag guard and current CI validation (2026-12-24)
+
+- **Starting checkpoint and preservation:** Work began at `6701dcd1225d66c11aeac9dc99c58fe68196e56d`
+  on `feat/compiler-modernization`; `origin/feat/compiler-modernization` matched that SHA. The
+  tracked tree was clean. Existing untracked `hotspot-runtime/build/`,
+  `tools/r8-memory-lab/corpus/build/`, and `workspace/` were preserved.
+- **JDK-specific runtime arguments:** `HotSpotCompilerBackend.buildArguments()` already gated
+  `-XX:+UseCompactObjectHeaders` on runtime-release metadata beginning `jdk-25.` and passes the
+  resulting arguments to `HotSpotProcessRunner`; ART uses a separate backend. The condition is now
+  extracted as `shouldEnableCompactObjectHeaders()` and covered for the pinned `jdk-25.0.5.1-3`,
+  another JDK 25 string, JDK 24/26, unknown, and null metadata. This verifies the selection rule, not
+  that an Android JVM accepted the flag. No backend default, runtime packaging, or APK distribution
+  changed.
+- **Focused host tests:** Gradle `9.8.2` / host JDK `21.0.12.1` command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 2G -r 512M ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs='-Xmx768m -XX:MaxMetaspaceSize=384m' -Dkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest --tests mod.pranav.build.HotSpotCompilerBackendTest --tests mod.pranav.build.HotSpotRetryPolicyTest --tests mod.pranav.build.CompilationFileStagingTest`
+  passed: 13 tests, 0 failures, 0 errors, 0 skipped (1 backend-flag, 2 retry-policy, 10 staging).
+  One earlier, broader task attempt was terminated by `tcr` after system available memory crossed its
+  configured reserve before JUnit started; the successful incremental run is the reported result.
+- **Current Actions state:** The workflow file is present on the feature branch but the GitHub
+  default-branch contents API returns 404 for
+  `.github/workflows/compiler-modernization.yml` on `main`. Workflow ID `463036908` is listed as
+  active and the repository permissions API reports `enabled=true` / `allowed_actions=all`, but a
+  direct dispatch to `feat/compiler-modernization` still returns HTTP 422:
+  `Actions has been disabled for this repository`. GitHub reports no run or check for
+  `6701dcd1225d66c11aeac9dc99c58fe68196e56d`; the latest completed Compiler Modernization run remains
+  `51119302523` on `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`. No workflow settings, default branch,
+  or repository security controls were changed. An authorized owner must reconcile effective
+  repository/organization Actions policy before a feature-branch push or dispatch can provide CI
+  evidence.
+- **Unverified integration:** This host has JDK `21.0.12.1`, no `adb`, no emulator executable, and
+  no attached device. No Android execution of the pinned JDK 25 runtime, command-line acceptance,
+  HotSpot OOM retry, retry failure, signal/cancellation guard, generated APK behavior, or physical
+  device behavior was run. Existing emulator results predate `6701dcd` and are not evidence for its
+  retry path. No new performance or real-project measurements were made.
+- **Next priorities:** After Actions is restored without changing `main`, run the existing API 35
+  ProjectBuilder integration workflow on the feature branch and add a controlled end-to-end child
+  OOM/retry fixture covering staged-output reset, one-worker retry, retry failure, cancellation, and
+  preservation of published DEX/mapping. Then run the small/medium/large real-project matrix and
+  physical ARM64 checks only with authorized runtime artifacts.

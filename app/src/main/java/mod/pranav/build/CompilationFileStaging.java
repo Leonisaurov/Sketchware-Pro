@@ -12,6 +12,9 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 final class CompilationFileStaging {
@@ -22,15 +25,15 @@ final class CompilationFileStaging {
     private final File backupOutputDirectory;
     private final File backupMappingFile;
     private final File transactionMarker;
-    private final File lockFile;
+    private final List<File> lockFiles;
+    private final List<FileChannel> lockChannels = new ArrayList<>();
+    private final List<FileLock> fileLocks = new ArrayList<>();
     private final String requestId;
-    private FileChannel lockChannel;
-    private FileLock fileLock;
 
-    CompilationFileStaging(CompilationRequest request) {
+    CompilationFileStaging(CompilationRequest request) throws IOException {
         requestId = request.getRequestId();
-        outputDirectory = new File(request.getOutputDirectory()).getAbsoluteFile();
-        mappingFile = new File(request.getMappingOutput()).getAbsoluteFile();
+        outputDirectory = new File(request.getOutputDirectory()).getCanonicalFile();
+        mappingFile = new File(request.getMappingOutput()).getCanonicalFile();
         File outputParent = outputDirectory.getParentFile();
         File mappingParent = mappingFile.getParentFile();
         String pathKey = outputDirectory.getAbsolutePath() + "\n" + mappingFile.getAbsolutePath();
@@ -41,7 +44,11 @@ final class CompilationFileStaging {
         backupOutputDirectory = new File(outputParent, prefix + ".dex.backup");
         backupMappingFile = new File(mappingParent, prefix + ".mapping.backup");
         transactionMarker = new File(outputParent, prefix + ".publish");
-        lockFile = new File(outputParent, prefix + ".lock");
+        lockFiles = new ArrayList<>();
+        lockFiles.add(lockFileFor(outputDirectory));
+        File mappingLock = lockFileFor(mappingFile);
+        if (!lockFiles.get(0).equals(mappingLock)) lockFiles.add(mappingLock);
+        lockFiles.sort(Comparator.comparing(File::getAbsolutePath));
     }
 
     File getStagedOutputDirectory() {
@@ -61,15 +68,15 @@ final class CompilationFileStaging {
         if (outputParent != null && !outputParent.isDirectory() && !outputParent.mkdirs()) {
             throw new IOException("Could not create R8 output parent: " + outputParent);
         }
+        File mappingParent = mappingFile.getParentFile();
+        if (mappingParent != null && !mappingParent.isDirectory() && !mappingParent.mkdirs()) {
+            throw new IOException("Could not create R8 mapping parent: " + mappingParent);
+        }
         try {
             acquireLock();
             recoverInterruptedPublish();
             deleteRecursively(stagedOutputDirectory);
             deleteFile(stagedMappingFile);
-            File mappingParent = mappingFile.getParentFile();
-            if (mappingParent != null && !mappingParent.isDirectory() && !mappingParent.mkdirs()) {
-                throw new IOException("Could not create R8 mapping parent: " + mappingParent);
-            }
             if (!stagedOutputDirectory.mkdirs() && !stagedOutputDirectory.isDirectory()) {
                 throw new IOException("Could not create staged R8 output: " + stagedOutputDirectory);
             }
@@ -84,7 +91,8 @@ final class CompilationFileStaging {
     }
 
     void publish() throws IOException {
-        if (fileLock == null || !fileLock.isValid()) {
+        if (fileLocks.size() != lockFiles.size()
+                || fileLocks.stream().anyMatch(lock -> !lock.isValid())) {
             throw new IOException("R8 output is not locked for publication");
         }
         if (!stagedMappingFile.exists() && !stagedMappingFile.createNewFile()) {
@@ -166,57 +174,96 @@ final class CompilationFileStaging {
     }
 
     private void acquireLock(boolean recordOwner) throws IOException {
-        if (fileLock != null && fileLock.isValid()) return;
-        lockChannel = new RandomAccessFile(lockFile, "rw").getChannel();
+        if (fileLocks.size() == lockFiles.size()
+                && fileLocks.stream().allMatch(FileLock::isValid)) return;
         try {
-            fileLock = lockChannel.tryLock();
-        } catch (OverlappingFileLockException error) {
-            lockChannel.close();
-            lockChannel = null;
-            throw new IOException("R8 is already compiling to this output path", error);
-        }
-        if (fileLock == null) {
-            lockChannel.close();
-            lockChannel = null;
-            throw new IOException("R8 is already compiling to this output path");
-        }
-        if (recordOwner) {
-            byte[] owner = (requestId + "\n").getBytes(StandardCharsets.UTF_8);
-            lockChannel.truncate(0);
-            lockChannel.position(0);
-            ByteBuffer buffer = ByteBuffer.wrap(owner);
-            while (buffer.hasRemaining()) lockChannel.write(buffer);
-            lockChannel.force(true);
+            for (File lockFile : lockFiles) {
+                FileChannel channel = new RandomAccessFile(lockFile, "rw").getChannel();
+                FileLock lock = null;
+                try {
+                    lock = channel.tryLock();
+                } catch (OverlappingFileLockException error) {
+                    IOException failure = new IOException(
+                            "R8 is already compiling to this output path", error);
+                    closeChannel(channel, failure);
+                    throw failure;
+                } catch (IOException | RuntimeException error) {
+                    closeChannel(channel, error);
+                    throw error;
+                }
+                if (lock == null) {
+                    IOException failure = new IOException(
+                            "R8 is already compiling to this output path");
+                    closeChannel(channel, failure);
+                    throw failure;
+                }
+                lockChannels.add(channel);
+                fileLocks.add(lock);
+                if (recordOwner) {
+                    byte[] owner = (requestId + "\n").getBytes(StandardCharsets.UTF_8);
+                    channel.truncate(0);
+                    channel.position(0);
+                    ByteBuffer buffer = ByteBuffer.wrap(owner);
+                    while (buffer.hasRemaining()) channel.write(buffer);
+                    channel.force(true);
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            try {
+                releaseLock();
+            } catch (IOException releaseError) {
+                error.addSuppressed(releaseError);
+            }
+            throw error;
         }
     }
 
     private boolean lockOwnerMatches() throws IOException {
-        if (!lockFile.isFile()) return false;
-        try (RandomAccessFile owner = new RandomAccessFile(lockFile, "r")) {
-            return requestId.equals(owner.readLine());
+        for (File lockFile : lockFiles) {
+            if (!lockFile.isFile()) return false;
+            try (RandomAccessFile owner = new RandomAccessFile(lockFile, "r")) {
+                if (!requestId.equals(owner.readLine())) return false;
+            }
         }
+        return true;
     }
 
     private void releaseLock() throws IOException {
         IOException failure = null;
-        if (fileLock != null) {
+        for (int i = fileLocks.size() - 1; i >= 0; i--) {
             try {
-                fileLock.release();
-            } catch (IOException error) {
-                failure = error;
-            }
-            fileLock = null;
-        }
-        if (lockChannel != null) {
-            try {
-                lockChannel.close();
+                fileLocks.get(i).release();
             } catch (IOException error) {
                 if (failure == null) failure = error;
                 else failure.addSuppressed(error);
             }
-            lockChannel = null;
         }
+        for (int i = lockChannels.size() - 1; i >= 0; i--) {
+            try {
+                lockChannels.get(i).close();
+            } catch (IOException error) {
+                if (failure == null) failure = error;
+                else failure.addSuppressed(error);
+            }
+        }
+        fileLocks.clear();
+        lockChannels.clear();
         if (failure != null) throw failure;
+    }
+
+    private static void closeChannel(FileChannel channel, Throwable failure) {
+        try {
+            channel.close();
+        } catch (IOException closeError) {
+            failure.addSuppressed(closeError);
+        }
+    }
+
+    private static File lockFileFor(File output) {
+        File parent = output.getParentFile();
+        String path = output.getAbsolutePath();
+        String pathId = UUID.nameUUIDFromBytes(path.getBytes(StandardCharsets.UTF_8)).toString();
+        return new File(parent, ".r8-output-" + pathId + ".lock");
     }
 
     private void recoverInterruptedPublish() throws IOException {

@@ -8,6 +8,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -19,27 +24,112 @@ public final class CompilationFileStagingTest {
     @Test
     public void simultaneousRequestsCannotPublishToTheSameOutputPaths() throws Exception {
         File root = Files.createTempDirectory("r8-staging-lock").toFile();
-        CompilationRequest request = new CompilationRequest("staging-lock-test",
-                new String[0], new String[0], new String[0], new String[0], 26, 1,
-                new File(root, "dex").getAbsolutePath(),
-                new File(root, "mapping.txt").getAbsolutePath());
-        CompilationRequest contenderRequest = new CompilationRequest("staging-lock-contender",
-                new String[0], new String[0], new String[0], new String[0], 26, 1,
-                new File(root, "dex").getAbsolutePath(),
-                new File(root, "mapping.txt").getAbsolutePath());
-        CompilationFileStaging first = new CompilationFileStaging(request);
-        CompilationFileStaging second = new CompilationFileStaging(contenderRequest);
+        try {
+            for (int attempt = 0; attempt < 10; attempt++) {
+                CompilationFileStaging first = new CompilationFileStaging(request(
+                        "staging-lock-test-" + attempt, new File(root, "dex"),
+                        new File(root, "mapping.txt")));
+                CompilationFileStaging second = new CompilationFileStaging(request(
+                        "staging-lock-contender-" + attempt, new File(root, "dex"),
+                        new File(root, "mapping.txt")));
+                assertOnlyOneConcurrentPrepare(first, second);
+            }
+        } finally {
+            deleteRecursively(root);
+        }
+    }
 
+    @Test
+    public void simultaneousRequestsCannotShareDexOutputWithDifferentMappings() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-shared-dex").toFile();
+        CompilationFileStaging first = new CompilationFileStaging(request("shared-dex-first",
+                new File(root, "dex"), new File(root, "first-mapping.txt")));
+        CompilationFileStaging second = new CompilationFileStaging(request("shared-dex-second",
+                new File(root, "dex"), new File(root, "second-mapping.txt")));
+        try {
+            assertOnlyOneConcurrentPrepare(first, second);
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void simultaneousRequestsCannotShareMappingWithDifferentDexOutputs() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-shared-mapping").toFile();
+        CompilationFileStaging first = new CompilationFileStaging(request("shared-mapping-first",
+                new File(root, "first-dex"), new File(root, "mapping.txt")));
+        CompilationFileStaging second = new CompilationFileStaging(request("shared-mapping-second",
+                new File(root, "second-dex"), new File(root, "mapping.txt")));
+        try {
+            assertOnlyOneConcurrentPrepare(first, second);
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void equivalentOutputPathsShareTheSameLock() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-path-alias").toFile();
+        File nested = new File(root, "nested");
+        assertTrue(nested.mkdirs());
+        CompilationFileStaging first = new CompilationFileStaging(request("path-alias-first",
+                new File(root, "dex"), new File(root, "mapping.txt")));
+        CompilationFileStaging second = new CompilationFileStaging(request("path-alias-second",
+                new File(nested, "../dex"), new File(nested, "../mapping.txt")));
         try {
             first.prepare();
-            assertThrows(IOException.class, second::prepare);
-            second.cleanupFailedOutputs();
-            assertTrue(first.getStagedOutputDirectory().isDirectory());
-            first.cleanupFailedOutputs();
 
-            second.prepare();
-            second.cleanupFailedOutputs();
+            assertThrows(IOException.class, second::prepare);
         } finally {
+            first.cleanupFailedOutputs();
+            second.cleanupFailedOutputs();
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void partialLockAcquisitionFailureReleasesEarlierLocks() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-partial-lock").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        File outputLock = lockFileFor(outputDirectory);
+        File mappingLock = lockFileFor(mappingFile);
+        File earlierOutput = outputLock.getAbsolutePath().compareTo(
+                mappingLock.getAbsolutePath()) < 0 ? outputDirectory : mappingFile;
+        File laterLock = outputLock.getAbsolutePath().compareTo(
+                mappingLock.getAbsolutePath()) < 0 ? mappingLock : outputLock;
+        CompilationFileStaging contender = new CompilationFileStaging(request(
+                "partial-lock-contender", outputDirectory, mappingFile));
+        try {
+            assertTrue(laterLock.mkdir());
+            assertThrows(IOException.class, contender::prepare);
+            assertTrue(laterLock.isDirectory());
+
+            CompilationFileStaging probe = new CompilationFileStaging(request(
+                    "partial-lock-probe", earlierOutput, new File(root, "probe-mapping.txt")));
+            probe.prepare();
+            probe.cleanupFailedOutputs();
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void independentOutputPairsCanBeStagedConcurrently() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-independent").toFile();
+        CompilationFileStaging first = new CompilationFileStaging(request("independent-first",
+                new File(root, "first-dex"), new File(root, "first-mapping.txt")));
+        CompilationFileStaging second = new CompilationFileStaging(request("independent-second",
+                new File(root, "second-dex"), new File(root, "second-mapping.txt")));
+        try {
+            boolean[] prepared = prepareConcurrently(first, second);
+            assertTrue(prepared[0]);
+            assertTrue(prepared[1]);
+            assertTrue(first.getStagedOutputDirectory().isDirectory());
+            assertTrue(second.getStagedOutputDirectory().isDirectory());
+        } finally {
+            first.cleanupFailedOutputs();
+            second.cleanupFailedOutputs();
             deleteRecursively(root);
         }
     }
@@ -122,5 +212,73 @@ public final class CompilationFileStagingTest {
             for (File child : children) deleteRecursively(child);
         }
         if (file.exists() && !file.delete()) throw new IOException("Could not delete " + file);
+    }
+
+    private static CompilationRequest request(String projectId, File outputDirectory,
+            File mappingFile) {
+        return new CompilationRequest(projectId, new String[0], new String[0], new String[0],
+                new String[0], 26, 1, outputDirectory.getAbsolutePath(),
+                mappingFile.getAbsolutePath());
+    }
+
+    private static void assertOnlyOneConcurrentPrepare(CompilationFileStaging first,
+            CompilationFileStaging second) throws Exception {
+        try {
+            boolean[] prepared = prepareConcurrently(first, second);
+            assertTrue(prepared[0] != prepared[1]);
+            CompilationFileStaging winner = prepared[0] ? first : second;
+            CompilationFileStaging contender = prepared[0] ? second : first;
+            assertTrue(winner.getStagedOutputDirectory().isDirectory());
+            contender.cleanupFailedOutputs();
+            winner.cleanupFailedOutputs();
+            contender.prepare();
+        } finally {
+            first.cleanupFailedOutputs();
+            second.cleanupFailedOutputs();
+        }
+    }
+
+    private static boolean[] prepareConcurrently(CompilationFileStaging first,
+            CompilationFileStaging second) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> firstResult = executor.submit(() -> prepareAfterStart(first, ready, start));
+            Future<Boolean> secondResult = executor.submit(() -> prepareAfterStart(second, ready, start));
+            assertTrue("Staging threads did not become ready", ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            return new boolean[]{firstResult.get(10, TimeUnit.SECONDS),
+                    secondResult.get(10, TimeUnit.SECONDS)};
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue("Staging threads did not terminate",
+                    executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    private static boolean prepareAfterStart(CompilationFileStaging staging,
+            CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IOException("Timed out waiting to start R8 staging");
+        }
+        try {
+            staging.prepare();
+            return true;
+        } catch (IOException error) {
+            if ("R8 is already compiling to this output path".equals(error.getMessage())) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
+    private static File lockFileFor(File output) throws IOException {
+        File canonicalOutput = output.getCanonicalFile();
+        String pathId = UUID.nameUUIDFromBytes(canonicalOutput.getAbsolutePath()
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        return new File(canonicalOutput.getParentFile(), ".r8-output-" + pathId + ".lock");
     }
 }

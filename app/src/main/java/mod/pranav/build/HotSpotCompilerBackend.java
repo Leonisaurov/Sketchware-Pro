@@ -40,7 +40,12 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             return failure(BuildDiagnostics.invalidRequest("Compilation request is missing"), null);
         }
 
-        CompilationFileStaging staging = new CompilationFileStaging(request);
+        CompilationFileStaging staging;
+        try {
+            staging = new CompilationFileStaging(request);
+        } catch (IOException error) {
+            return failure(BuildDiagnostics.fromThrowable(error, false), error);
+        }
         File runDirectory = null;
         HotSpotRuntimeInstaller.RuntimeFiles runtime = null;
         boolean published = false;

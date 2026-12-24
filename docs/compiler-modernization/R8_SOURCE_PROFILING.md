@@ -110,6 +110,11 @@ accepted.
   (2.753%); `Object[]` remained dominant at 34.916%/33.772%. These are weighted samples, not exact
   allocation totals or retained-heap measurements. Per-stack rows and JFR hashes are in
   `results/r8-9.4.26-openjdk-25/indexed-item-lazy-set-jfr-allocations-2026-12-24.csv`.
+  Full baseline and candidate repetition-2 recording paths and checksums are in
+  `results/r8-9.4.26-openjdk-25/indexed-item-lazy-set-checksums-2026-12-24.txt`; both raw recordings
+  remain under `/data/workspace/junie-r8-source-profile-2026-12-24/`. Candidate repetition 1's JFR
+  was truncated by two bytes and is not retained, but its DEX/mapping output, GC log, and run metadata
+  remain available there.
   Regenerate the stack summary with the JDK 25 helper:
 
   ```sh

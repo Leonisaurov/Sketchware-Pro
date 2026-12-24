@@ -10,5 +10,8 @@ classes.dex SHA-256 (both): 6f88718249af353e4db106b22cb7b05d1d962895cf2ce73965d1
 classes2.dex SHA-256 (both): 26558d50920276641086cead9c99d8a35f372a2a2a061a63f7eeaf43b5d8c6b4
 classes3.dex SHA-256 (both): 8134fa703c093561537b53405d2b520035a5ba287a638957757b3cc5db878653
 Baseline JFR SHA-256: 7894ba8d89fa1b9eb6fa284ee13d8e44d9a57d19f78dc56702e613661892de07
+Baseline JFR path: /data/workspace/junie-r8-source-profile-2026-12-24/profile-320m-jfr-with-blocking-provider/runs/shape-corpus-multidex-classes-67660/r8.jfr
 Candidate repetition 2 JFR SHA-256: c19b819964ee92d07a9deaec7b0383a14a013c3406c18bd3d1ac0633e83fd0bf
+Candidate repetition 2 JFR path: /data/workspace/junie-r8-source-profile-2026-12-24/candidate-lazy-sets-320m-r2/runs/shape-corpus-multidex-classes-67660/r8.jfr
+Candidate repetition 1 JFR was truncated by two bytes and is not retained; its run outputs, GC log, and mapping remain in /data/workspace/junie-r8-source-profile-2026-12-24/candidate-lazy-sets-320m-r1/.
 Lazy-set patch SHA-256: 567c7a413b7f486c04ed2703fae7a117b0145d76ec45c66bb7ca700a8b2982e6

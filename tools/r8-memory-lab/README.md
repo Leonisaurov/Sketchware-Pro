@@ -11,6 +11,13 @@ paths for every baseline/candidate repetition; fixture generation stays outside 
 Standalone `run.sh` invocations accept either the legacy `INPUT_JAR`/`LIBRARY_JAR` overrides or
 ordered, colon-separated `INPUT_JARS`/`LIBRARY_JARS` lists.
 
+Default synthetic inputs are shared through `build/r8-memory-lab-input-cache`, keyed by generator
+source and Java/Javac versions. Each run keeps its original `inputs/` path as a hard link when the
+cache and run are on the same filesystem, or a copy otherwise; the per-run input hash remains in its
+metadata. Set `R8_LAB_INPUT_CACHE_DIR` to use another cache location. To reclaim space, remove old
+run directories as well as cache entries, since retained run inputs keep their hard-linked data.
+If the cache location cannot be created, the runner warns and falls back to per-run generation.
+
 The harness is intentionally not an Android/ART reproduction: it runs R8 on the host JDK, uses
 minimal `java.lang.Object`, `java.lang.String`, and `android.util.Log` library stubs, and reports
 Linux maximum RSS rather than Android PSS. It does not include real Android libraries, resource

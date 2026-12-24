@@ -38,6 +38,11 @@ input_jars_override=${INPUT_JARS:-}
 library_jar_override=${LIBRARY_JAR:-}
 library_jars_override=${LIBRARY_JARS:-}
 rules_file_override=${RULES_FILE:-}
+input_cache_dir=${R8_LAB_INPUT_CACHE_DIR:-"$script_dir/../../build/r8-memory-lab-input-cache"}
+input_cache_enabled=0
+generator_source_sha256=NA
+generator_cache_key=NA
+active_cache_temp=
 r8_jvm_options=()
 if [[ -n "${R8_JVM_OPTIONS:-}" ]]; then
     read -r -a r8_jvm_options <<< "$R8_JVM_OPTIONS"
@@ -193,6 +198,26 @@ if (( need_generator )); then
     classes_dir="$output_dir/generator-classes"
     mkdir -- "$classes_dir"
     "$javac_bin" -d "$classes_dir" "$script_dir/SyntheticJarGenerator.java"
+    if mkdir -p -- "$input_cache_dir" 2>/dev/null; then
+        if resolved_cache_dir=$(cd -- "$input_cache_dir" && pwd); then
+            if cache_probe=$(mktemp "$resolved_cache_dir/.write-probe.XXXXXX" 2>/dev/null); then
+                if rm -f -- "$cache_probe"; then
+                    input_cache_dir=$resolved_cache_dir
+                    input_cache_enabled=1
+                fi
+            fi
+        fi
+    fi
+    if (( ! input_cache_enabled )); then
+        printf 'Warning: synthetic input cache unavailable; generating inputs per run\n' >&2
+        input_cache_dir=
+    fi
+    generator_source_sha256=$(sha256sum "$script_dir/SyntheticJarGenerator.java" \
+        | cut -d ' ' -f 1)
+    generator_java_version=$("$java_bin" -version 2>&1)
+    generator_javac_version=$("$javac_bin" -version 2>&1)
+    generator_cache_key=$(printf '%s\n%s\n%s\n' "$generator_source_sha256" \
+        "$generator_java_version" "$generator_javac_version" | sha256sum | cut -d ' ' -f 1)
 fi
 if [[ ${#library_jars[@]} -eq 0 ]]; then
     library_jar="$output_dir/inputs/minimal-java-base.jar"
@@ -229,6 +254,8 @@ r8_sha256=$(sha256sum "$r8_jar" | cut -d ' ' -f 1)
         "$run_timeout_seconds" "$max_output_file_kib" "$mapping_output"
     printf 'PRESERVE_DEX_OUTPUT=%s\n' "$preserve_dex_output"
     printf 'GRAPH_SHAPE=%s\nCORPUS_NAME=%s\n' "$graph_shape" "${corpus_name:-synthetic}"
+    printf 'SYNTHETIC_GENERATOR_SHA256=%s\nSYNTHETIC_INPUT_CACHE_KEY=%s\n' \
+        "$generator_source_sha256" "$generator_cache_key"
     for index in "${!library_jars[@]}"; do
         printf 'LIBRARY_JAR_%s=%s\nLIBRARY_SHA256_%s=%s\n' \
             "$index" "${library_jars[$index]}" "$index" \
@@ -265,6 +292,9 @@ cleanup_output() {
     if [[ -n "${active_dex_dir:-}" && -d "$active_dex_dir" ]]; then
         rm -rf -- "$active_dex_dir"
     fi
+    if [[ -n "${active_cache_temp:-}" ]]; then
+        rm -f -- "$active_cache_temp"
+    fi
 }
 trap cleanup_output EXIT
 
@@ -299,8 +329,37 @@ for count in "${class_counts[@]}"; do
     else
         input_jar="$output_dir/inputs/classes-$graph_shape-$count.jar"
         if [[ ! -e "$input_jar" ]]; then
-            "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
-                "$count" "$input_jar" "$graph_shape"
+            if (( input_cache_enabled )); then
+                cached_input="$input_cache_dir/classes-$graph_shape-$count-$generator_cache_key.jar"
+                if [[ ! -s "$cached_input" ]]; then
+                    active_cache_temp=$(mktemp \
+                        "$input_cache_dir/.classes-$graph_shape-$count-$generator_cache_key.tmp.XXXXXX")
+                    "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
+                        "$count" "$active_cache_temp" "$graph_shape"
+                    if [[ ! -s "$active_cache_temp" ]]; then
+                        printf 'Synthetic input generation produced no JAR for %s classes\n' \
+                            "$count" >&2
+                        exit 1
+                    fi
+                    if ! ln -- "$active_cache_temp" "$cached_input" 2>/dev/null \
+                            && [[ ! -s "$cached_input" ]]; then
+                        mv --no-clobber -- "$active_cache_temp" "$cached_input"
+                    fi
+                    if [[ ! -s "$cached_input" ]]; then
+                        printf 'Could not publish synthetic input cache entry: %s\n' \
+                            "$cached_input" >&2
+                        exit 1
+                    fi
+                    rm -f -- "$active_cache_temp"
+                    active_cache_temp=
+                fi
+                if ! ln -- "$cached_input" "$input_jar" 2>/dev/null; then
+                    cp --reflink=auto -- "$cached_input" "$input_jar"
+                fi
+            else
+                "$java_bin" -cp "$classes_dir" SyntheticJarGenerator \
+                    "$count" "$input_jar" "$graph_shape"
+            fi
         fi
         input_jars=("$input_jar")
     fi

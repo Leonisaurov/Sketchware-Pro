@@ -869,3 +869,61 @@ public-domain) notices are present for the PoC.
   patch was produced; rejected A/B were not revisited. Do not redistribute runtime binaries while
   licensing review is pending. Do not retry Actions or open an upstream PR until the owner resolves
   the restriction.
+
+## M4.6 follow-up — 2026-12-24 (source blocker, cache, heap threshold, readiness)
+
+- **Checkpoint:** Continued on `feat/compiler-modernization` from `8f68385`; existing
+  benchmark/status evidence and rejected experiments remain preserved.
+- **Pinned R8 source and environment:** The required source is official R8 `9.4.26`, commit
+  `bf6e13e25526b25c119a16066d5ea88c53347cfb`; no source checkout/build or phase instrumentation was
+  attempted. The 20-GiB `/data` volume had 81,772,544 bytes free. The corpus builder's 1-GiB
+  preflight alone needs 991,969,280 additional bytes. A safe isolated source/profile volume should
+  have at least 10 GiB free (conservative, not measured minimum), plus JDK 11 for the source build,
+  JDK 21 for profiling/MAT, and pinned `depot_tools` commit
+  `5aa429223a9311d10460e5e96947e68abb591119`. Only JDK 21 is installed locally. Existing Gradle
+  caches, build outputs, `/data/workspace/` corpus, and repository `workspace/` were inspected and
+  preserved. Reproducible commands and phase-profile requirements are in
+  `R8_SOURCE_PROFILING.md`; the current source workflow only offers the two rejected candidates and
+  must not be dispatched as-is. No source-level evidence justifies a new R8 candidate; the old
+  whole-run `IdentityHashMap` allocation sample is not phase attribution.
+- **Minimum-heap evidence:** Added three 320-MiB runs of the same 67,660-class multidex input using
+  the official R8 JAR SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`,
+  OpenJDK `25.0.5.1`, G1, default initial heap, and four workers. All three succeeded in 229.88,
+  235.78, and 248.27 seconds; each emitted three DEX files totaling 8,812,967 bytes. The existing
+  corpus verifier passed separately for all three: reflection keep present, unused class removed,
+  obfuscation applied. DEX and mapping SHA-256 values match across repetitions; tracked CSV,
+  verification summary, and checksum manifest are in `results/r8-9.4.26-openjdk-25/`, with full
+  outputs retained in `/data/workspace/junie-r8-corpus-25.0.5/functional-minheap-320m-verified-2026-12-24/`.
+  This is the lowest repeatedly and functionally verified point from this follow-up, not a proven
+  stable minimum; the earlier 288-MiB successes remain isolated. No broad GC/worker matrix was run.
+- **Fresh cache tests:** Added a separate-JVM concurrent reader/writer regression test that requires
+  overlap and byte-verifies restored DEX/mapping. The successful Gradle invocation compiled the
+  changed test source and executed `:app:testDebugUnitTest` (not `UP-TO-DATE`); JUnit reports 10
+  tests, zero skips/failures/errors. Existing tests cover cache hit/miss, ordered inputs, source/rule/
+  dependency/version invalidation, external file-valued rules bypass, corruption, limits, cancellation,
+  and atomic publication. A forced whole-task rerun was terminated by the host RAM guard before tests;
+  the final successful run still executed the modified test task. Abrupt process-kill recovery and
+  actual cold/cache-hit speed remain unmeasured. The Android `ProjectBuilder` integration is present
+  but unexecuted; cache remains opt-in.
+- **Production integration audit:** ART inline remains default; ART worker and HotSpot require
+  explicit selection, and HotSpot also requires packaged runtime assets. HotSpot's budget uses
+  available memory, system reserve, editor PSS outside the ART heap, configured heap, and address
+  space to set `Xmx`; its worker recommendation is advisory and the requested worker count still
+  reaches R8. Cancellation kills the reported child PID, Java OOM text is classified separately from
+  exit 137 (`SERVICE_DIED`), and DEX/mapping publication is staged with locking and rollback. The
+  runtime archive is hash-checked on extraction, but an installed runtime tree is not fully rehashed;
+  missing/corrupt runtime IO errors do not automatically select ART. These paths and editor survival
+  have no physical-device evidence, so production defaults were not changed.
+- **Runtime provenance and redistribution:** Pinned runtime is MorpheApp `jdk-25.0.5.1-3`, Morphe
+  source commit `eea3d096264aa21048329248e1ba45b771da3ec4`, Termux package base
+  `03e9cd534fced86f571412e33e5865575db9566b`; x86_64 and aarch64 binary hashes are listed in
+  `RUNTIME_DISTRIBUTION.md`. OpenJDK is GPL-2.0 with the Classpath Exception; R8 is BSD-3-Clause;
+  Commons Compress is Apache-2.0; XZ is public-domain/0BSD. Source/recipe archive hashes, the exact
+  Morphe/Termux patch inventory, full per-file notice review, and legal confirmation of corresponding
+  source obligations remain unresolved. Do not publish runtime-bearing APKs.
+- **Android and upstream readiness:** SDK `adb devices -l` found no attached device; the emulator
+  binary is absent. `HOTSPOT_DEVICE_VALIDATION.md` now specifies the Samsung SM-G781U Android 13
+  package: project compilation/APK execution, ART-limit case, cancellation, OOM recovery, consecutive
+  builds/cache invalidation, and memory capture. No physical/emulator test or cache speedup is
+  claimed. The owner-level Actions HTTP 422 remains unresolved and was not retried. The six-component
+  English contribution proposal is in `UPSTREAM_PROPOSAL.md`; no upstream PR was opened.

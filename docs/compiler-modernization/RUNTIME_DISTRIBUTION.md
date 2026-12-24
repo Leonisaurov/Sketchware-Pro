@@ -1,0 +1,56 @@
+# HotSpot runtime provenance and redistribution gate
+
+## Pinned artifacts and known provenance
+
+| Component | Pinned identity | Hash/license known in this checkout |
+|---|---|---|
+| OpenJDK runtime | MorpheApp `morphe-jvm` release `jdk-25.0.5.1-3`; Morphe source commit `eea3d096264aa21048329248e1ba45b771da3ec4` | x86_64 archive `openjdk-x86_64.tar.xz`, SHA-256 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; aarch64 archive `openjdk-aarch64.tar.xz`, SHA-256 `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3` |
+| Termux package base | `termux/termux-packages` commit `03e9cd534fced86f571412e33e5865575db9566b` | Referenced by `tools/hotspot-diagnostic/README.md`; exact applied patch inventory has not been recovered |
+| R8 | Official `9.4.26`, source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb` | JAR SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`; BSD 3-Clause |
+| Runtime extractor dependencies | Apache Commons Compress `1.28.0`; XZ for Java `1.10` | Apache-2.0 and public-domain/0BSD respectively; notices are collected from dependency JAR metadata by `prepareHotspotLibraryNotices` |
+
+The OpenJDK source and recipe are referenced at:
+
+- `https://github.com/MorpheApp/morphe-jvm/tree/eea3d096264aa21048329248e1ba45b771da3ec4`
+- `https://github.com/MorpheApp/morphe-jvm/releases/download/jdk-25.0.5.1-3/openjdk-source.tar.gz`
+- `https://github.com/MorpheApp/morphe-jvm/releases/download/jdk-25.0.5.1-3/openjdk-recipe.tar.xz`
+- OpenJDK base license: GPL version 2 with the Classpath Exception.
+
+`app/build.gradle` and the diagnostic app build verify the runtime and R8 binary archive hashes.
+`HotSpotRuntimeInstaller` verifies the runtime archive before extraction and preserves its `LICENSE`,
+`NOTICE`, and `legal/` files; the app also copies `THIRD_PARTY_NOTICES.txt`. The Morphe manager and
+patcher are GPL-3.0 but are not copied into this project. The current notice file links to some
+license texts instead of bundling every complete text.
+
+## Unresolved legal and provenance questions
+
+Do not treat this inventory as redistribution approval. Before publishing any runtime-bearing APK,
+resolve and record all of the following:
+
+- Fetch the exact source and recipe archives for `jdk-25.0.5.1-3`; record their SHA-256 values and
+  verify that they correspond to both ABI-specific runtime artifacts.
+- Identify every Morphe-specific patch and the exact Termux patch set in those archives, with the
+  source file, origin, revision, and applicable license. The pinned base commit alone does not
+  identify which patches were applied to each binary.
+- Audit per-file OpenJDK, Termux, Morphe, R8, Commons Compress, and XZ notices. Confirm which full
+  license texts and attribution notices must accompany each distribution format.
+- Obtain legal review of GPL-2.0-with-Classpath-Exception corresponding-source obligations for the
+  distributed runtime. Confirm that the upstream source/recipe archives satisfy the applicable
+  offer/accessibility and version-matching requirements; do not assume that a URL in an APK is
+  sufficient.
+- Add a checksum manifest, exact source/patch/build recipe, and required full notices to the release
+  package (or other legally approved distribution location). Verify what remains accessible to a
+  recipient if the source host becomes unavailable.
+
+## Reproducible release procedure after approval
+
+1. Freeze the ABI-specific runtime archive, R8 JAR, dependency lock/versions, Morphe source commit,
+   Termux commit, source archive, recipe archive, and all checksums in a release manifest.
+2. Rebuild the runtime from the matching source and recipe in a clean environment; compare the
+   output hash where the upstream build is reproducible and document any nondeterminism.
+3. Package the complete required license texts and notices alongside the runtime, R8, and extractor
+   dependencies. Test that the APK includes them and that runtime extraction retains its legal files.
+4. Publish the exact corresponding source/patches and recipe with the same version/ABI identifiers
+   and verify download/checksum availability before releasing any runtime-bearing APK.
+5. Keep the runtime opt-in and unpublished until the owner/legal review signs off. The Sketchware Pro
+   production default must not change as part of this licensing work.

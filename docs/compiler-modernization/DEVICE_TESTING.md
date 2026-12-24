@@ -4,6 +4,11 @@ This procedure validates the experimental ART worker on a regular Android app UI
 install or invoke Termux, request root, or rely on Shizuku. The worker remains opt-in under the
 project's Code Shrinking settings; leave the in-process backend selected for normal use.
 
+The separate production HotSpot/ProjectBuilder acceptance package, including large-project,
+cache, cancellation, OOM-recovery, and generated-APK execution checks, is in
+[`HOTSPOT_DEVICE_VALIDATION.md`](HOTSPOT_DEVICE_VALIDATION.md). Neither this document nor the
+diagnostic-app procedure below is evidence of physical Samsung validation.
+
 ## Samsung ARM64 / Android 13
 
 1. Enable Developer options and USB debugging on the Samsung device, connect it to the build host,

@@ -6,6 +6,7 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Random;
@@ -267,6 +268,57 @@ public final class HotSpotResultCacheTest {
     }
 
     @Test
+    public void separateProcessesShareOnlyCompleteCacheEntries() throws Exception {
+        File root = temporaryFolder.newFolder("cache-cross-process");
+        File cacheDirectory = new File(root, "cache");
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        byte[] dex = new byte[8 * 1024 * 1024];
+        new Random(11).nextBytes(dex);
+        Files.write(new File(dexDirectory, "classes.dex").toPath(), dex);
+        File mapping = write(root, "mapping.txt", "sample.Type -> a:\n");
+        File stagedDirectory = new File(root, "staged-dex");
+        File stagedMapping = new File(root, "staged-mapping.txt");
+        File gate = new File(root, "start");
+        File readerReady = new File(root, "reader-ready");
+        File writerReady = new File(root, "writer-ready");
+        File writerActive = new File(root, "writer-active");
+        File writerDone = new File(root, "writer-done");
+        String key = key(10);
+        Process reader = null;
+        Process writer = null;
+        try {
+            reader = startCacheProcess("reader", cacheDirectory, dexDirectory, mapping,
+                    stagedDirectory, stagedMapping, key, gate, readerReady, writerActive,
+                    writerDone);
+            assertTrue("Reader process did not become ready",
+                    waitForFile(readerReady, reader, 10, TimeUnit.SECONDS));
+            writer = startCacheProcess("writer", cacheDirectory, dexDirectory, mapping,
+                    stagedDirectory, stagedMapping, key, gate, writerReady, writerActive,
+                    writerDone);
+            assertTrue("Writer process did not become ready",
+                    waitForFile(writerReady, writer, 10, TimeUnit.SECONDS));
+            Files.writeString(gate.toPath(), "start");
+
+            assertTrue("Writer process timed out", writer.waitFor(20, TimeUnit.SECONDS));
+            Files.writeString(writerDone.toPath(), "done");
+            assertTrue("Reader process timed out", reader.waitFor(20, TimeUnit.SECONDS));
+
+            String writerOutput = new String(writer.getInputStream().readAllBytes(),
+                    StandardCharsets.UTF_8);
+            String readerOutput = new String(reader.getInputStream().readAllBytes(),
+                    StandardCharsets.UTF_8);
+            assertEquals(writerOutput, 0, writer.exitValue());
+            assertEquals(readerOutput, 0, reader.exitValue());
+            assertTrue(readerOutput, readerOutput.contains("OVERLAP_ATTEMPTS="));
+            assertTrue(readerOutput, readerOutput.contains("COMPLETE_HITS="));
+        } finally {
+            if (writer != null && writer.isAlive()) writer.destroyForcibly();
+            if (reader != null && reader.isAlive()) reader.destroyForcibly();
+        }
+    }
+
+    @Test
     public void oldestEntryIsEvictedWhenStorageLimitIsReached() throws Exception {
         File root = temporaryFolder.newFolder("cache-limit");
         File sizingCacheDirectory = new File(root, "sizing-cache");
@@ -320,6 +372,45 @@ public final class HotSpotResultCacheTest {
         File file = new File(directory, name);
         Files.writeString(file.toPath(), contents, StandardCharsets.UTF_8);
         return file;
+    }
+
+    private static Process startCacheProcess(String mode, File cacheDirectory, File dexDirectory,
+            File mapping, File stagedDirectory, File stagedMapping, String key, File gate,
+            File ready, File writerActive, File writerDone) throws Exception {
+        String separator = File.pathSeparator;
+        String classpath = System.getProperty("java.class.path", "")
+                + separator + codeSource(HotSpotResultCacheProcessWorker.class)
+                + separator + codeSource(HotSpotResultCache.class);
+        String sdkRoot = System.getenv("ANDROID_HOME");
+        if (sdkRoot == null || sdkRoot.isEmpty()) sdkRoot = System.getenv("ANDROID_SDK_ROOT");
+        if (sdkRoot != null && !sdkRoot.isEmpty()) {
+            File androidJar = new File(sdkRoot, "platforms/android-37/android.jar");
+            if (androidJar.isFile()) classpath += separator + androidJar.getAbsolutePath();
+        }
+        File java = new File(System.getProperty("java.home"), "bin/java");
+        return new ProcessBuilder(java.getAbsolutePath(), "-Xmx128m", "-cp", classpath,
+                HotSpotResultCacheProcessWorker.class.getName(), mode,
+                cacheDirectory.getAbsolutePath(), dexDirectory.getAbsolutePath(),
+                mapping.getAbsolutePath(), stagedDirectory.getAbsolutePath(),
+                stagedMapping.getAbsolutePath(), key, gate.getAbsolutePath(),
+                ready.getAbsolutePath(), writerActive.getAbsolutePath(),
+                writerDone.getAbsolutePath())
+                .redirectErrorStream(true)
+                .start();
+    }
+
+    private static String codeSource(Class<?> type) throws Exception {
+        URI location = type.getProtectionDomain().getCodeSource().getLocation().toURI();
+        return new File(location).getAbsolutePath();
+    }
+
+    private static boolean waitForFile(File file, Process process, long timeout,
+            TimeUnit unit) throws InterruptedException {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        while (!file.isFile() && process.isAlive() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        return file.isFile();
     }
 
     private static CompilationRequest request(File root, File source, File library, File config,

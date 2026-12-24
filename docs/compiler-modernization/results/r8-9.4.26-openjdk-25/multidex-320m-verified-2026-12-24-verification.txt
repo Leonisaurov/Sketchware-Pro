@@ -1,0 +1,8 @@
+Verifier: tools/r8-memory-lab/verify-corpus-output.py
+Command workload: multidex
+R8: 9.4.26; SHA-256 870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332
+Input: 67,660 classes; SHA-256 9b164bd916d537cba3c311510fca322531f55d04d2e23704ec139b1ceb9005d2
+Result: 3/3 repetitions passed; each had 3 DEX files, 8,812,967 DEX bytes, and mapping.txt.
+Checks: kept reflection target present; unused feature removed; retained class obfuscated to bench.corpus.adapters.a.
+Artifact hashes: multidex-320m-verified-2026-12-24-artifacts.sha256
+Retained outputs: /data/workspace/junie-r8-corpus-25.0.5/functional-minheap-320m-verified-2026-12-24/heap-320m/repetition-{1,2,3}/runs/shape-corpus-multidex-classes-67660/

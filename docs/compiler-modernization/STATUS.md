@@ -936,7 +936,8 @@ public-domain) notices are present for the PoC.
   only the general ProjectBuilder marker. It now supports multiple required log markers and the
   workflow requires both `HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED` and
   `HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED`; the mocked-ADB regression test proves a missing cache
-  marker fails. This change has not yet run on GitHub Actions.
+  marker fails. This change was pushed in `8943488`; a post-push API query showed no Actions run for
+  that commit, so the change has only local regression-test verification.
 - **Current Android/CI status:** As of this audit, no Actions run exists for `8acd82f`; the last
   successful ProjectBuilder emulator evidence is the earlier run above. The local SDK has no
   attached device and no emulator executable. `HOTSPOT_DEVICE_VALIDATION.md` retains the Samsung
@@ -945,9 +946,14 @@ public-domain) notices are present for the PoC.
   `hotspotRuntimeEnabled=false`; the explicit runtime-enabled ProjectBuilder job uploads logs only.
   No runtime-bearing APK is published, and no upstream PR was opened. The prior owner-level
   `workflow_dispatch` HTTP 422 was not retried.
-- **Remaining local source blocker:** A later disk check found only 10,461,184 bytes free on `/data`
-  (down from a prior 109,727,744-byte sample during this session); the machine still has OpenJDK 21
-  but not the JDK 11 source-build toolchain. Preserved caches, corpus, and build outputs were not
-  removed. The pinned R8 source build, source-level profiles, and any new R8 candidate remain blocked;
-  the 320-MiB host evidence above is not Android memory evidence. The six-component English
+- **Remaining local source blocker:** The latest cross-mount check found 9,220,096 bytes free on the
+  persistent `/data` volume; earlier samples during this session were 109,727,744 and 10,461,184
+  bytes, so capacity is continuing to fluctuate downward. Reaching the conservative 10-GiB source /
+  profile target on `/data` requires another 10,728,198,144 bytes. The alternate `/` filesystem has
+  4,940,214,272 bytes free, still below that target; `/tmp` has 32,559,104 bytes and `/dev/shm` has
+  4,175,638,528 bytes but is RAM-backed while only 1,740,148,736 bytes of system memory are
+  currently available. Neither temporary mount is a safe durable build/profile location. The machine
+  has OpenJDK 21 but not the JDK 11 source-build toolchain. Preserved caches, corpus, and build outputs
+  were not removed. The pinned R8 source build, source-level profiles, and any new R8 candidate remain
+  blocked; the 320-MiB host evidence above is not Android memory evidence. The six-component English
   contribution proposal is in `UPSTREAM_PROPOSAL.md`.

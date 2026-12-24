@@ -16,6 +16,11 @@
   corpus builder's 1-GiB free-space preflight alone requires another 991,969,280 bytes. A safe
   isolated source/profile run should be provisioned on a persistent volume with at least 10 GiB
   free; this is a conservative capacity target, not a measured minimum for the R8 checkout.
+- A later 2026-12-24 cross-mount recheck found only 9,220,096 bytes free on `/data` (the value
+  fluctuated during the session). The alternate `/` filesystem had 4,940,214,272 bytes free, below
+  the 10-GiB target; `/tmp` had 32,559,104 bytes, and `/dev/shm` had 4,175,638,528 bytes but is
+  RAM-backed with only 1,740,148,736 bytes of system memory available at the time. Reaching the
+  persistent-volume target requires an additional 10,728,198,144 bytes on `/data`.
 - Existing data was inspected and left untouched: Gradle caches (1.3 GiB), Gradle distributions
   (310 MiB), `~/.cache` (810 MiB), `app/build` (468 MiB), the shared corpus workspace (1.3 GiB), and
   repository `workspace/`. No cache or build directory should be removed to create room.

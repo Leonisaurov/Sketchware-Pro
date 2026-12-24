@@ -1,0 +1,14 @@
+Pinned R8 source commit: bf6e13e25526b25c119a16066d5ea88c53347cfb
+Pinned source root tree: b9d2f15613ce9ab5dee1c4c282d84f847643efee
+Baseline runnable source-classpath JAR SHA-256: 57dc840023d1500ce02be0bf9fafe06fdd63ec62e895f7fcc76d5c9b2be0ed7a
+Candidate source-classpath JAR SHA-256: 91ec81b34882b5c4e3be7903560ac79d1b19f97c9ad75c51efbb010eb10bd45f
+Source r8-full-exclude-deps.jar SHA-256: 4f75e9cc83a47aa417805f68f6da859c1aea042b13024d58d573b7124920b56d
+Input aggregate SHA-256: 9b164bd916d537cba3c311510fca322531f55d04d2e23704ec139b1ceb9005d2
+Android 35 library SHA-256: 4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
+Mapping SHA-256 (both): 4fe50092f70fc8fc01b181d7992f54f39690762d596f9c7215d9e276e834abce
+classes.dex SHA-256 (both): 6f88718249af353e4db106b22cb7b05d1d962895cf2ce73965d1894bae4f2c73
+classes2.dex SHA-256 (both): 26558d50920276641086cead9c99d8a35f372a2a2a061a63f7eeaf43b5d8c6b4
+classes3.dex SHA-256 (both): 8134fa703c093561537b53405d2b520035a5ba287a638957757b3cc5db878653
+Baseline JFR SHA-256: 7894ba8d89fa1b9eb6fa284ee13d8e44d9a57d19f78dc56702e613661892de07
+Candidate repetition 2 JFR SHA-256: c19b819964ee92d07a9deaec7b0383a14a013c3406c18bd3d1ac0633e83fd0bf
+Lazy-set patch SHA-256: 567c7a413b7f486c04ed2703fae7a117b0145d76ec45c66bb7ca700a8b2982e6

@@ -1,0 +1,131 @@
+--- a/src/main/java/com/android/tools/r8/dex/distribution/IndexedItemTransaction.java
++++ b/src/main/java/com/android/tools/r8/dex/distribution/IndexedItemTransaction.java
+@@ -94,15 +94,64 @@
+   public void setupForTracing(DexProgramClass clazz) {
+     assert currentClass == null;
+     currentClass = clazz;
+-    callSitesInCurrentClass = Sets.newIdentityHashSet();
+-    fieldsInCurrentClass = Sets.newIdentityHashSet();
+-    methodsInCurrentClass = Sets.newIdentityHashSet();
+-    methodHandlesInCurrentClass = Sets.newIdentityHashSet();
+-    protosInCurrentClass = Sets.newIdentityHashSet();
+-    stringsInCurrentClass = Sets.newIdentityHashSet();
+-    typesInCurrentClass = Sets.newIdentityHashSet();
++    callSitesInCurrentClass = null;
++    fieldsInCurrentClass = null;
++    methodsInCurrentClass = null;
++    methodHandlesInCurrentClass = null;
++    protosInCurrentClass = null;
++    stringsInCurrentClass = null;
++    typesInCurrentClass = null;
+   }
+-
++
++  private Set<DexCallSite> getCallSitesInCurrentClass() {
++    if (callSitesInCurrentClass == null) {
++      callSitesInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return callSitesInCurrentClass;
++  }
++
++  private Set<DexField> getFieldsInCurrentClass() {
++    if (fieldsInCurrentClass == null) {
++      fieldsInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return fieldsInCurrentClass;
++  }
++
++  private Set<DexMethod> getMethodsInCurrentClass() {
++    if (methodsInCurrentClass == null) {
++      methodsInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return methodsInCurrentClass;
++  }
++
++  private Set<DexMethodHandle> getMethodHandlesInCurrentClass() {
++    if (methodHandlesInCurrentClass == null) {
++      methodHandlesInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return methodHandlesInCurrentClass;
++  }
++
++  private Set<DexProto> getProtosInCurrentClass() {
++    if (protosInCurrentClass == null) {
++      protosInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return protosInCurrentClass;
++  }
++
++  private Set<DexString> getStringsInCurrentClass() {
++    if (stringsInCurrentClass == null) {
++      stringsInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return stringsInCurrentClass;
++  }
++
++  private Set<DexType> getTypesInCurrentClass() {
++    if (typesInCurrentClass == null) {
++      typesInCurrentClass = Sets.newIdentityHashSet();
++    }
++    return typesInCurrentClass;
++  }
++
+   public void tearDownAfterTracing() {
+     currentClass = null;
+     commitItemsInCurrentClass(callSites, callSitesInCurrentClass);
+@@ -124,4 +173,7 @@
+   private <T> void commitItemsInCurrentClass(Reference2IntMap<T> committedItems, Set<T> items) {
++    if (items == null) {
++      return;
++    }
+     for (T item : items) {
+       int counter = committedItems.containsKey(item) ? committedItems.getInt(item) : 0;
+       assert counter != NO_REF_COUNT;
+@@ -136,4 +188,7 @@
+       Reference2IntMap<T> baseCommittedItems,
+       Reference2IntMap<T> committedItemsAlreadyInBase) {
++    if (items == null) {
++      return;
++    }
+     for (T item : items) {
+       Reference2IntMap<T> committedItemsForItem =
+@@ -160,4 +215,4 @@
+   @Override
+   public boolean addField(DexField field) {
+-    return addItemWithReferenceCount(field, base.fields, fields, fieldsInCurrentClass);
++    return addItemWithReferenceCount(field, base.fields, fields, getFieldsInCurrentClass());
+   }
+@@ -165,4 +220,4 @@
+   @Override
+   public boolean addMethod(DexMethod method) {
+-    return addItemWithReferenceCount(method, base.methods, methods, methodsInCurrentClass);
++    return addItemWithReferenceCount(method, base.methods, methods, getMethodsInCurrentClass());
+   }
+@@ -170,4 +225,4 @@
+   @Override
+   public boolean addString(DexString string) {
+-    return addItemWithReferenceCount(string, base.strings, strings, stringsInCurrentClass);
++    return addItemWithReferenceCount(string, base.strings, strings, getStringsInCurrentClass());
+   }
+@@ -199,4 +254,4 @@
+   public boolean addType(DexType type) {
+     assert SyntheticNaming.verifyNotInternalSynthetic(type);
+-    return addItemWithReferenceCount(type, base.types, types, typesInCurrentClass);
++    return addItemWithReferenceCount(type, base.types, types, getTypesInCurrentClass());
+   }
+@@ -204,5 +259,5 @@
+   @Override
+   public boolean addProto(DexProto proto) {
+-    if (addItemWithReferenceCount(proto, base.protos, protos, protosInCurrentClass)) {
++    if (addItemWithReferenceCount(proto, base.protos, protos, getProtosInCurrentClass())) {
+       DexString shorty =
+           base.shortyCache.computeIfAbsent(
+@@ -218,2 +273,3 @@
+-    return addItemWithReferenceCount(callSite, base.callSites, callSites, callSitesInCurrentClass);
++    return addItemWithReferenceCount(
++        callSite, base.callSites, callSites, getCallSitesInCurrentClass());
+   }
+@@ -224,2 +280,2 @@
+-        methodHandle, base.methodHandles, methodHandles, methodHandlesInCurrentClass);
++        methodHandle, base.methodHandles, methodHandles, getMethodHandlesInCurrentClass());
+   }

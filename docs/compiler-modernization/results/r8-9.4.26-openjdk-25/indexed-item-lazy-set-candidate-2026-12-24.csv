@@ -1,0 +1,4 @@
+variant,rep,r8_sha256,elapsed_seconds,max_rss_kb,gc_pause_ms,gc_pause_count,peak_post_gc_used_heap_kb,dex_files,dex_bytes,jfr_status,dex_and_mapping_match_baseline
+baseline,1,57dc840023d1500ce02be0bf9fafe06fdd63ec62e895f7fcc76d5c9b2be0ed7a,246.50,641660,46328.302,697,327680,3,8813035,complete,baseline
+lazy_sets,1,91ec81b34882b5c4e3be7903560ac79d1b19f97c9ad75c51efbb010eb10bd45f,272.95,649968,48605.343,706,327680,3,8813035,truncated_final_2_bytes,true
+lazy_sets,2,91ec81b34882b5c4e3be7903560ac79d1b19f97c9ad75c51efbb010eb10bd45f,269.91,661180,48470.038,718,327680,3,8813035,complete,true

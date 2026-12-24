@@ -47,13 +47,18 @@ validated here.
 6. **R8 internal optimization (only if accepted):** develop as a separate patch against official R8
    `9.4.26` source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Require source-level, phase-matched
    allocation/retained-memory evidence, official R8 tests, repeated minimum-heap or peak-memory
-   improvement, and DEX/mapping semantic verification. No candidate is accepted or proposed yet.
+   improvement, and DEX/mapping semantic verification. The lazy per-class identity-set candidate
+   evaluated on 2026-12-24 was rejected for slower compilation and higher RSS; no R8 patch is proposed
+   upstream.
 
 ## Reproducible demonstrations and measured results
 
 - Fresh host cache suite: `:app:testDebugUnitTest --tests mod.pranav.build.HotSpotResultCacheTest`;
   JUnit XML reports 10 tests, zero skips/failures/errors. The separate-JVM test took 1.294 seconds
   and required overlapping reader/writer activity plus exact DEX/mapping content verification.
+- Fresh cache-test rerun on 2026-12-24 used Gradle `9.8.2`; the test task was forced to execute and
+  JUnit XML reported 10 tests, zero failures/errors/skips, in 4.108 seconds. This is host unit-test
+  evidence only; Android ProjectBuilder integration and repeated-build timing remain unexecuted.
 - Android emulator: GitHub Actions run `51119302523`, commit
   `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`, API 35 `google_apis` x86_64. The ProjectBuilder fixture
   produced equal 65-class ART/HotSpot DEX sets and nonempty mappings; both generated APKs installed
@@ -73,6 +78,10 @@ validated here.
 - No cache speedup is claimed: the prior emulator run predates the cache code, while current host
   process tests validate publication/restoration only. The workflow now requires an explicit cache
   success marker, but that gate has not yet run remotely.
+- No current-commit Android workflow run is claimed. The feature-branch workflow is absent from
+  default branch `main`, so manual dispatch is unavailable; the push-path-eligible `8943488` still
+  produced no observed run despite the API reporting Actions enabled. The push-side restriction remains
+  unresolved and no repository settings were changed.
 - One synthetic x86_64 API 35 emulator run did install and launch generated ART/HotSpot APKs. Physical
   Samsung ARM64, large real-project ART OOM, editor recovery/cancellation, and representative
   real-project behavior remain unexecuted. Use `HOTSPOT_DEVICE_VALIDATION.md` and label results by

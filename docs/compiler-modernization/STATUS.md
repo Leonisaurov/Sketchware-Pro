@@ -957,3 +957,41 @@ public-domain) notices are present for the PoC.
   were not removed. The pinned R8 source build, source-level profiles, and any new R8 candidate remain
   blocked; the 320-MiB host evidence above is not Android memory evidence. The six-component English
   contribution proposal is in `UPSTREAM_PROPOSAL.md`.
+
+## M4.6 follow-up — 2026-12-24 (source profiling and fresh cache test)
+
+- **Pinned R8 source:** Retrieved revision `bf6e13e25526b25c119a16066d5ea88c53347cfb`; the local
+  source root tree matches Gitiles `b9d2f15613ce9ab5dee1c4c282d84f847643efee`. OpenJDK 11 build
+  `11+28` compiled Java 11 class files (major version 55). The 51-MiB runnable source-classpath JAR
+  reports `R8 9.4.26 (build engineering)` and has SHA-256
+  `57dc840023d1500ce02be0bf9fafe06fdd63ec62e895f7fcc76d5c9b2be0ed7a`. The separate
+  `r8-full-exclude-deps.jar` SHA-256 is `4f75e9cc83a47aa417805f68f6da859c1aea042b13024d58d573b7124920b56d`;
+  it intentionally omits dependencies. Canonical full packaging and official R8 tests remain
+  incomplete: the ART dependency archive (368.8 MiB) exceeded root free space (~326 MiB), and an
+  offline probe later hit the host-memory guard at `:resourceshrinker:compileJava`.
+- **Evidence-backed R8 candidate, rejected:** The retained patch lazily initializes the seven
+  per-class identity sets in `IndexedItemTransaction`; JFR traced their map/wrapper allocation to
+  source methods. On the 67,660-class multidex corpus (`-Xmx320m`, G1, four workers), baseline took
+  246.50 s / 641,660 KiB peak RSS; two candidate runs took 272.95 and 269.91 s with 649,968 and
+  661,180 KiB RSS. DEX verification passed, and all three DEX plus mapping hashes were byte-identical
+  to baseline. Candidate median time was 10.1% slower and RSS 2.2% higher than the single baseline;
+  reject it. JFR, per-stack allocation rows, CSV metrics, checksums, and the standalone patch are in
+  `R8_SOURCE_PROFILING.md` and `results/r8-9.4.26-openjdk-25/`. No phase markers, HPROF dominators,
+  or official R8 tests were completed.
+- **Fresh cache unit test:** Gradle `9.8.2` ran `:app:testDebugUnitTest --tests
+  mod.pranav.build.HotSpotResultCacheTest` with an isolated tmpfs Gradle home/project cache and
+  `ANDROID_HOME=/data/workspace/android-sdk`. The test task was forced to execute; JUnit XML reports
+  10 tests, zero failures, errors, or skips (4.108 s). This is host unit-test evidence only; it does
+  not validate ProjectBuilder integration or cache speed. Cache remains opt-in.
+- **Remote CI diagnostics:** The remote branch was `a27b5cee60149e99fba67d84973fb08fb65fa121`.
+  The workflow is active and the authenticated token has `repo`/`workflow` scopes; the repository
+  permissions API reports `enabled=true`, `allowed_actions=all`. Its push filters include the files
+  changed in `8943488`, but the newest branch runs are still the three runs for `90cb331` (two
+  successes and one cancellation); no run appeared for `8943488` or later. The workflow file is
+  absent from default branch `main` (contents API returned 404), so manual dispatch is not supported
+  from this feature branch. No settings were changed, and no dispatch was attempted in this follow-up;
+  the previously reported HTTP 422 remains unresolved.
+- **Android/device status:** The SDK has `adb` but no emulator executable and no attached devices.
+  No Android instrumentation, physical Samsung validation, or APK install/launch was performed.
+  Existing `HOTSPOT_DEVICE_VALIDATION.md` remains the owner-run device package; production defaults
+  and runtime distribution gates were not changed.

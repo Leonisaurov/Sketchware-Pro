@@ -1086,12 +1086,14 @@ public-domain) notices are present for the PoC.
   in this branch; an authorized maintainer must finish legal review and verify settings before
   explicitly enabling it. No scope escalation or large campaign was requested/launched. Any eventual
   artifact is one-day retention and requires approval.
-- **Current validation:** The instrumentation wrapper regression test, Bash syntax checks, JSON
-  template parse, and `git diff --check` passed locally. No local Gradle build was attempted because
-  only 93 MiB remained on `/data` (verified with `df`); the updated Android/R8 tests await the next
-  Actions run.
-  Physical Samsung validation, real-project capacity/cache results, peak memory, and production
-  baseline rows remain unmeasured.
+- **Current validation:** The instrumentation-wrapper regression test, Bash syntax checks, JSON/YAML
+  parsing, and `git diff --check` passed locally. No Gradle build was attempted because only 93 MiB
+  remained on `/data`. Commit `c5bf85e` is pushed, but no run was created for it: GitHub does not
+  register the feature-branch compiler workflow because it is absent from `main`. The only registered
+  Android CI workflow is main-only and contains a `host`-branch push step, so it was not dispatched;
+  a safe feature-branch Android test remains blocked until an authorized maintainer exposes a
+  suitable workflow. Physical Samsung validation, real-project capacity/cache results, peak memory,
+  and production baseline rows remain unmeasured.
 - **Related source research:** Fixed-revision Morphe identity, process-isolation architecture,
   non-equivalent APK-patching workload, and license caution are documented in
   `UPSTREAM_PROPOSAL.md`. No Morphe code was copied, no physical result is claimed, and no production

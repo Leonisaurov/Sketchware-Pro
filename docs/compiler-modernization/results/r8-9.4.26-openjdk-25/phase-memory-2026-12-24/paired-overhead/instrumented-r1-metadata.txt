@@ -1,0 +1,47 @@
+R8=Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/dev/shm/junie-r8-phase-profile-20261224/jvm-tmp R8 9.4.26 (build engineering)
+R8_SHA256=ec2470cc37a64d56811bcf624ef0e1f8da21ab72fc9cef79d1deb8c74356b70f
+LIBRARY_SHA256=ea7a6b4b7a478acbbaa1bd25383325049474f355701fa2f9feec59ff87d993f0
+JDK=Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/dev/shm/junie-r8-phase-profile-20261224/jvm-tmp
+JAVA_HOME=/data/workspace/junie-r8-corpus-25.0.5/jdk25
+HEAP=320m
+INITIAL_HEAP=JVM_DEFAULT
+GC=G1
+COMPACT_OBJECT_HEADERS=default
+R8_THREADS=4
+FAIL_FAST_OOM=1
+JFR=1
+JFR_SETTINGS=/data/home/Develop/Android/Sketchware/tools/r8-memory-lab/r8-phase-profile.jfc
+R8_JVM_OPTIONS=-Dr8.phase.profile=true -Dr8.phase.profile.dir=/dev/shm/junie-r8-phase-profile-20261224/full-profiled-custom-jfc-r1/runs/shape-corpus-multidex-classes-67660/phase-data
+MIN_API=26
+RUN_TIMEOUT_SECONDS=900
+MAX_OUTPUT_FILE_KIB=262144
+MAPPING_OUTPUT=1
+PRESERVE_DEX_OUTPUT=1
+GRAPH_SHAPE=binary
+CORPUS_NAME=multidex
+LIBRARY_JAR_0=/data/workspace/android-sdk/platforms/android-35/android.jar
+LIBRARY_SHA256_0=4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
+PROGRAM_JAR_0=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/corpus-core.jar
+PROGRAM_SHA256_0=d7cf7f00b0120bae97b8da0398a65db59905658050b01a215f509fdfd3b5af5e
+PROGRAM_JAR_1=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/corpus-adapters.jar
+PROGRAM_SHA256_1=ac7d05ffd788b646e0bb32af5a542090768b5d19be0ba127618bdbb945f16110
+PROGRAM_JAR_2=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/dependencies/annotation-jvm-1.9.1.jar
+PROGRAM_SHA256_2=1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0
+PROGRAM_JAR_3=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/dependencies/commons-lang3-3.14.0.jar
+PROGRAM_SHA256_3=7b96bf3ee68949abb5bc465559ac270e0551596fa34523fddf890ec418dde13c
+PROGRAM_JAR_4=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/dependencies/commons-text-1.12.0.jar
+PROGRAM_SHA256_4=de023257ff166044a56bd1aa9124e843cd05dac5806cc705a9311f3556d5a15f
+PROGRAM_JAR_5=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/dependencies/kotlin-stdlib-1.9.24.jar
+PROGRAM_SHA256_5=858b902696da9cf585ab9d98ffc1c2712269828354dfe9107e3711b084a36468
+PROGRAM_JAR_6=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/dependencies/annotations-13.0.jar
+PROGRAM_SHA256_6=ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478
+PROGRAM_JAR_7=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/multidex-binary-66000.jar
+PROGRAM_SHA256_7=37364bb32c3bb209d398f0cf51847c40aa0683de8dbe4f4bef3d4b253edc1b79
+RULES_FILE=/data/workspace/junie-r8-corpus-25.0.5/corpus/program/rules-multidex.pro
+AVAILABLE_PROCESSORS=4
+MEMTOTAL_KB=8155548
+MEMAVAILABLE_KB=1046596
+CGROUP_PATH=/user.slice/user-1000.slice/user@1000.service/app.slice/tcr-1620251-4302.scope
+CGROUP_MEMORY_MAX=1610612736
+CGROUP_MEMORY_HIGH=max
+Linux instabox-box-ab5d7e 6.18.60-instabox #1 SMP PREEMPT_DYNAMIC 2026-10-30 00:00:00 UTC x86_64 GNU/Linux

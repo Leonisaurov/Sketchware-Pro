@@ -1,0 +1,38 @@
+import org.gradle.api.tasks.testing.Test
+
+def buildRoot = new File(
+        System.getenv('R8_GRADLE_BUILD_ROOT') ?: '/dev/shm/junie-r8-official-tests-20261224')
+
+allprojects { project ->
+    def relativePath = project.path.replace(':', '/')
+    project.layout.buildDirectory.set(
+            new File(buildRoot, "${project.rootProject.name}${relativePath}/build"))
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def downloads = taskGraph.allTasks.findAll {
+        it.path.startsWith(':third_party:download')
+    }
+    downloads.each { it.enabled = false }
+    if (!downloads.isEmpty()) {
+        println "R8 official tests: disabled ${downloads.size()} third-party download tasks"
+    }
+}
+
+gradle.projectsEvaluated {
+    if (rootProject.name == 'd8-r8') {
+        def candidateJar = System.getenv('R8_CANDIDATE_JAR')
+        if (candidateJar == null || candidateJar.isEmpty() || !new File(candidateJar).isFile()) {
+            throw new GradleException('R8_CANDIDATE_JAR must name the candidate compiler JAR')
+        }
+        def testProject = rootProject.project(':tests_java_8:shaking')
+        testProject.tasks.withType(Test).configureEach {
+            if (name == 'test') {
+                classpath = testProject.files(candidateJar) + classpath
+                doFirst {
+                    println "R8_CANDIDATE_TEST_JAR=${new File(candidateJar).canonicalPath}"
+                }
+            }
+        }
+    }
+}

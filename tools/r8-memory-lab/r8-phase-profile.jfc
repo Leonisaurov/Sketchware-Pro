@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration label="R8 phase memory profile" version="2.0">
+  <event name="jdk.ObjectAllocationSample">
+    <setting name="enabled">true</setting>
+    <setting name="throttle">1000/s</setting>
+  </event>
+  <event name="com.android.tools.r8.CompilationPhase">
+    <setting name="enabled">true</setting>
+  </event>
+</configuration>

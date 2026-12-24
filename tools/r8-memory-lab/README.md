@@ -39,14 +39,18 @@ tools/r8-memory-lab/run.sh /path/to/r8-9.5.35.jar build/r8-9.5.35-g1-4t
 ```
 
 `HEAP`, `XMS` (optional initial heap), `GC` (`G1`, `Serial`, `Parallel`, `ZGC`, or `Shenandoah`
-when available), `R8_THREADS`, `SIZES`, `FAIL_FAST_OOM`, and `JFR` are configurable.
+when available), `R8_THREADS`, `SIZES`, `FAIL_FAST_OOM`, and `JFR` are configurable. `JFR_SETTINGS`
+selects `profile`, `default`, or an existing `.jfc` file when `JFR=1`; `R8_JVM_OPTIONS` accepts
+space-separated options forwarded only to the measured R8 invocation (for example phase-profiler
+system properties).
 `COMPACT_OBJECT_HEADERS=enabled|disabled`
 selects the OpenJDK 25 header setting; `default` leaves the runtime's actual default unchanged.
 Keep them identical for comparisons. `FAIL_FAST_OOM=1` adds HotSpot's
 `-XX:+ExitOnOutOfMemoryError` so a Java OOM is recorded promptly instead of continuing GC retries;
 it is off by default. `JFR=1` retains a JDK Flight Recorder profile for successful runs; it is also
 off by default because profiling adds overhead. Runs have a 300-second timeout, heap maximum of 2 GiB,
-and per-output-file size cap; override the timeout/file cap only within the script's hard limits. The
+and a default 32-MiB per-output-file cap; `MAX_OUTPUT_FILE_KIB` can explicitly raise that cap up to
+1 GiB for diagnostic HPROFs. Override the timeout/file cap only within the script's hard limits. The
 runner records the compiler version, compiler/library checksums, ordered input checksums and sizes,
 exit classification (`SUCCESS`, `JAVA_OOM`, `JAVA_STACK_OVERFLOW`, `PROCESS_KILLED`, `TIMEOUT`, or
 `OTHER_FAILURE`), elapsed time, maximum RSS, peak/final
@@ -132,3 +136,21 @@ The harness uses a method boundary between `R8.run()` and the post-GC dump so th
 does not artificially retain the analysis graph. Heap dumps can be large; retain them as local or
 CI artifacts, not in source control. The synthetic binary-tree fixture still does not replace
 real Sketchware/AndroidX/Firebase projects.
+
+## Phase-level R8 source profiling
+
+For source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`,
+`build-phase-profile-overlay.sh` compiles an isolated, pinned-source overlay with
+`R8PhaseProfiler.java`; it verifies the unmodified `R8.java` hash and applies exact source anchors to
+a temporary copy. It does not edit the source checkout. Set `JFR_SETTINGS` to
+`r8-phase-profile.jfc` and `R8_JVM_OPTIONS` to a new `r8.phase.profile` output directory to write
+phase CSV plus JFR events. To request one live HPROF, add `r8.phase.dump.phase` and
+`r8.phase.dump.path`; set `MAX_OUTPUT_FILE_KIB=1048576` to permit large dumps. The profiler samples
+heap/RSS every 100 ms, so very brief spikes can be missed; the CSV's GC/phase spans overlap and must
+not be summed.
+
+The 2026-12-24 host results, three-run observer-overhead comparison, MAT reports, and limits are in
+[`docs/compiler-modernization/results/r8-9.4.26-openjdk-25/phase-memory-2026-12-24/REPORT.md`](../../docs/compiler-modernization/results/r8-9.4.26-openjdk-25/phase-memory-2026-12-24/REPORT.md).
+The KeepInfo lazy-reason-set candidate is exploratory only: it has one successful run with exact
+DEX/mapping parity, but its performance and allocation analysis are inconclusive and official R8
+tests did not execute.

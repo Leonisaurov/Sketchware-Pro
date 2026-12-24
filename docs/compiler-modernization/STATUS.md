@@ -976,8 +976,9 @@ public-domain) notices are present for the PoC.
   661,180 KiB RSS. DEX verification passed, and all three DEX plus mapping hashes were byte-identical
   to baseline. Candidate median time was 10.1% slower and RSS 2.2% higher than the single baseline;
   reject it. JFR, per-stack allocation rows, CSV metrics, checksums, and the standalone patch are in
-  `R8_SOURCE_PROFILING.md` and `results/r8-9.4.26-openjdk-25/`. No phase markers, HPROF dominators,
-  or official R8 tests were completed.
+  `R8_SOURCE_PROFILING.md` and `results/r8-9.4.26-openjdk-25/`. At that candidate checkpoint, phase
+  markers and retained-heap reports had not yet been collected; the later baseline phase/MAT work is
+  recorded below and does not change the candidate rejection. Official R8 tests remain incomplete.
 - **Fresh cache unit test:** Gradle `9.8.2` ran `:app:testDebugUnitTest --tests
   mod.pranav.build.HotSpotResultCacheTest` with an isolated tmpfs Gradle home/project cache and
   `ANDROID_HOME=/data/workspace/android-sdk`. The test task was forced to execute; JUnit XML reports
@@ -995,3 +996,55 @@ public-domain) notices are present for the PoC.
   No Android instrumentation, physical Samsung validation, or APK install/launch was performed.
   Existing `HOTSPOT_DEVICE_VALIDATION.md` remains the owner-run device package; production defaults
   and runtime distribution gates were not changed.
+
+## M4.6.1–M4.6.2 follow-up — phase-level R8 memory evidence (2026-12-24)
+
+- **Reproducible phase profile:** On pinned R8 source `bf6e13e25526b25c119a16066d5ea88c53347cfb`,
+  a source-classpath control JAR (`57dc8400…`) and phase-instrumented JAR (`ec2470cc…`) ran the same
+  67,660-class multidex corpus with OpenJDK `25.0.5.1`, `-Xmx320m`, G1 and four workers. Each group
+  has three successful runs under the same custom JFR configuration; DEX output was 3 files /
+  8,813,035 bytes and DEX/mapping files matched byte-for-byte. The custom phase observer samples
+  heap/RSS every 100 ms, records GC deltas/class counts to CSV and JFR, and emits phase events. Its
+  measured median overhead was +1.1% wall time and +1.7% max RSS; this is host-only. Full per-run
+  data and method are in `R8_SOURCE_PROFILING.md` and
+  `results/r8-9.4.26-openjdk-25/phase-memory-2026-12-24/REPORT.md`.
+- **Phase ranking:** Median instrumented spans were `dex-output-write` 25.380 s / 575.1 MiB sampled
+  peak RSS, graph/method preparation 14.956 s / 537.3 MiB, initial tree shaking 12.522 s / 506.8
+  MiB, initial enqueuer 10.213 s / 504.6 MiB, and IR optimization 10.359 s / 537.2 MiB. Phase spans
+  are nested and sampled peaks can miss short spikes; do not sum overlapping durations or treat the
+  heap ceiling as total RSS. This corpus has no resource-shrinking workload, and method counts were
+  not measured.
+- **Retained heap:** Eclipse MAT live-Hprof reports at initial enqueuer and after IR show the system
+  class loader retaining 97% and 95%, respectively. Its retained sets were 6,434,357 objects /
+  227,598,552 bytes shallow initially, and 4,710,524 / 162,706,408 bytes after IR. At both
+  checkpoints, 330,023 `KeepAnnotationCollectionInfo.Builder` and 330,023
+  `IntermediateKeepAnnotationCollectionInfo` objects remained (7,920,552 bytes shallow each);
+  about 132,211 `HashSet`s and 132,367–132,368 `HashMap`s remained. The 287,337,851-byte post-IR
+  HPROF is gzip-preserved in `/data/workspace/junie-r8-deep-memory-2026-12-24/`, and both compact MAT
+  reports are retained in the phase-memory result directory. The captures used distinct instrumented
+  JAR hashes (`9c51dc8b…` and `b64caa2b…`) in separate runs; identical source/input/JVM settings do
+  not establish same-binary object-release behavior. Survival across these checkpoints is not a leak
+  finding; dominator/root paths for the annotation objects remain a follow-up.
+- **Allocation attribution:** Separate baseline JFR SHA `7894ba8d…` attributed 35.581% of sampled
+  weight to `Object[]`; `TaskCollection.removeCompletedFutures` was 5.106% and
+  `IndexedItemTransaction.setupForTracing` 4.332%. `KeepInfo.Joiner` constructor stacks also
+  sampled `HashMap`/`HashSet` creation, making empty per-joiner reason collections a narrow candidate
+  to test. JFR weights are sampling estimates, not exact allocated or retained bytes.
+- **KeepInfo candidate — exploratory, not accepted:** Candidate JAR SHA `7065bba1…` completed one
+  full-corpus run (75.81 s, 548,852 KiB max RSS, 11,367.656 ms GC pause), compared with 65.86 s,
+  579,712 KiB and 10,006.988 ms control medians. That single run was 15.1% slower, 5.3% lower RSS,
+  and 13.6% higher GC pause; all three DEX files and mapping were byte-identical and corpus
+  verification passed. It is insufficient to claim benefit or regression. The source/JAR transformer
+  and isolated candidate-test init script are retained, but a fresh build after finalizing the recipe
+  was blocked by the `tcr` memory reserve. A second attempt ended without a result row; its empty JFR,
+  header-only results, and partial GC log are preserved at
+  `/data/workspace/junie-r8-deep-memory-2026-12-24/keepinfo-lazy-candidate-r2-incomplete/`, with
+  termination cause unknown. The focused official `WhyAreYouKeepingTest` did not execute:
+  `:testbase:assembleDepsJar` could not resolve the missing `jdwp-tests` archive. No official R8 test
+  passed in this follow-up, and the candidate is not proposed upstream.
+- **Remaining blockers / preservation:** A post-write HPROF was generated but its MAT analysis did
+  not complete; the initial-enqueuer raw HPROF was not preserved, though its report was. After
+  preserving the 108-KiB incomplete attempt, `/data` had 40 MiB free; no further build or large
+  artifact copy is safe. The successful candidate run and compressed HPROF remain outside Git under
+  `/data/workspace`; no Android device, new Actions run, R8 upstream PR, production-default change,
+  or runtime-bearing APK is claimed.

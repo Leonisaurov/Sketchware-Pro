@@ -69,31 +69,48 @@ hash, and any patch hash. The existing `.github/workflows/r8-source-memory-exper
 the same pins, but its candidate selector only offers the two rejected experiments; do not dispatch
 that workflow as-is for a new candidate evaluation.
 
-## Required profiling and candidate decision
+## Phase-level profiling and retained heap
 
-Whole-run JFR is not phase evidence. The new source-classpath recordings do resolve allocation
-samples to R8 classes and methods, but no phase markers or live/post-GC HPROFs were collected. Add
-lightweight source markers only after locating the relevant code in the pinned checkout. Mark
-entry/exit and elapsed time for application reading, tree shaking, call-graph construction, method
-processing, IR optimization, and DEX emission; do not infer phase ownership from whole-run samples.
-Emit matching JFR phase events and capture allocation profiles plus live and post-GC HPROFs at the
-same phase boundaries.
+Phase profiling was executed on the pinned source-classpath build. The isolated helpers are
+`tools/r8-memory-lab/R8PhaseProfiler.java`, `instrument-r8-source.py`,
+`build-phase-profile-overlay.sh`, and `r8-phase-profile.jfc`. The source transformer requires the
+exact pinned `R8.java` SHA-256 and 16 unique anchors. `run.sh` accepts an optional custom
+`JFR_SETTINGS` file and space-separated `R8_JVM_OPTIONS`; these options apply only to the measured
+compiler invocation. The helper samples used heap and process RSS every 100 ms, records phase
+timings, GC count/time deltas and program-class counts to CSV/JFR, and can request a live HPROF at
+one phase boundary. A failed optional dump is logged and does not abort R8.
 
-Use the existing `tools/r8-memory-lab/heap_dump.sh`, `run.sh`, and MAT steps in the source workflow
-as the harness, not as evidence that phase profiling is already implemented. Preserve baseline
-JFR/HPROF files and summaries beside their source hash. Analyze top allocating stacks and dominators
-within each phase; select one narrowly scoped candidate only if the profile identifies a concrete
-avoidable allocation or retained reference. Then compare a clean baseline build and one isolated
-patch using identical R8 source, inputs, JDK, GC, `Xmx`, initial heap, worker count, and repetitions.
+The paired control/instrumented three-run results and per-phase CSVs are in
+`results/r8-9.4.26-openjdk-25/phase-memory-2026-12-24/paired-overhead/`; the measured findings,
+MAT class histograms, candidate decision, and reproduction commands are in that directory's
+`REPORT.md`. Control and instrumented medians were 65.86/66.58 s wall time, 579,712/589,528 KiB
+maximum RSS, and 10,006.988/10,549.268 ms GC pause time. Thus the low-rate phase observer added
+about 1.1% wall time and 1.7% RSS on this host workload; do not generalize those overheads to Android.
 
-Run relevant official R8 tests (the existing workflow includes
-`./tools/test.py --no_internal CallGraph`), plus shrinking/obfuscation/mapping/DEX verification on
-the same corpus. Require repeated reductions in minimum successful heap or peak/retained memory and
-semantic equality before accepting a candidate. Otherwise preserve the patch and evidence as
-rejected. The 2026-12-24 lazy-set candidate below was evaluated and rejected; no internal patch is
-accepted.
+MAT reports were generated at initial-enqueuer and post-IR checkpoints. The system class-loader
+retained set contained 6,434,357 objects / 227,598,552 bytes shallow heap at initial enqueuer and
+4,710,524 / 162,706,408 bytes after IR. Persistent structures include 132,211 `HashSet`s,
+132,367–132,368 `HashMap`s, 330,023 each of `KeepAnnotationCollectionInfo.Builder` and
+`IntermediateKeepAnnotationCollectionInfo`, and hundreds of thousands of `HashMap$Node`s. These are
+reachable retained objects at checkpoints, not proof of a leak. The initial-enqueuer raw dump is no
+longer available but its MAT report ZIP is retained; the 287-MB post-IR HPROF is gzip-preserved in
+`/data/workspace/junie-r8-deep-memory-2026-12-24/`. A separate post-write HPROF was generated, but
+MAT analysis of that dump did not complete.
 
-## Candidate evaluation — 2026-12-24
+Whole-run JFR allocation samples remain separate from phase and retained-heap evidence. In the
+baseline profile, `[Ljava.lang.Object;` was 35.581% of sampled weight; notable allocation stacks
+were `TaskCollection.removeCompletedFutures` (5.106%) and
+`IndexedItemTransaction.setupForTracing` (4.332%). Sample weights are estimates, not exact
+allocation totals. The previous indexed-item lazy-set candidate remains rejected as described below.
+
+The source transformer passes all 16 exact-source anchors. `R8PhaseProfiler.java` compiles standalone
+with the pinned JDK 11, and `JfrAllocationStackReport.java` compiles with JDK 25; the integrated
+`R8.java` overlay build was terminated by the `tcr` free-RAM reserve. The full-corpus profile
+measurements were produced by the separately built instrumented JAR SHA-256
+`ec2470cc37a64d56811bcf624ef0e1f8da21ab72fc9cef79d1deb8c74356b70f`. Do not claim that the new
+builder script itself completed until it is rebuilt on a machine with adequate available RAM.
+
+## Candidate evaluation — indexed-item lazy sets — 2026-12-24
 
 - **Patch:** `tools/r8-memory-lab/r8-indexed-item-lazy-sets.patch` lazily creates the seven
   per-class identity sets in `IndexedItemTransaction`; unneeded sets are not allocated. The patch
@@ -131,5 +148,30 @@ accepted.
   offset slower compilation and higher RSS. Only one baseline and two candidate timing samples exist;
   the first candidate JFR ended two bytes short, while candidate repetition 2 is complete. The
   baseline metadata also reports a nonexistent `java.io.tmpdir`, unlike the candidate, so the timing
-  comparison is exploratory. No phase instrumentation, stage-matched heap dumps, official R8 tests,
-  or retained-memory dominator analysis were completed.
+  comparison is exploratory. Phase-level and retained-heap evidence was collected later against the
+  unmodified baseline, but does not change this rejection. The indexed-item candidate still lacks
+  candidate-specific retained-heap comparisons and official R8 tests.
+
+## Candidate evaluation — lazy `KeepInfo.Joiner` reason sets — exploratory
+
+`tools/r8-memory-lab/instrument-keepinfo-lazy-reasons.py` changes the per-joiner reason set to a
+shared empty set until mutation and adds a non-materializing read-only accessor for internal callers.
+The transformation verifies source hashes for `KeepInfo.java` and `KeepInfoCollection.java`; the
+build script requires the exact source-classpath control JAR hash `57dc8400…`. Candidate JAR SHA-256
+was `7065bba12ffcf0d44dbf2124cb945ee673f40d92df921de0e3be320fefbaf8c4`; it remained in session
+scratch and is reproducible with the checked-in build recipe.
+
+One full-corpus run at 320-MiB `Xmx`, G1, four workers and the same custom JFR configuration
+completed in 75.81 s with 548,852 KiB maximum RSS and 11,367.656 ms GC pause time. Relative to the
+three-run control medians, that single sample is 15.1% slower, 5.3% lower RSS and 13.6% higher GC
+pause time. All three DEX files and `mapping.txt` were byte-identical to the source-built baseline;
+`verify-corpus-output.py` passed. This does not establish a stable speed or memory benefit.
+
+The candidate allocation recording is preserved, but its comparison analysis was stopped by the
+host RAM reserve before it reached that recording. A second candidate run attempt was terminated
+without an outcome row; the zero-byte JFR, header-only results, and partial GC log are retained in
+`/data/workspace/junie-r8-deep-memory-2026-12-24/keepinfo-lazy-candidate-r2-incomplete/`, with no
+termination cause established. The focused official
+`WhyAreYouKeepingTest` task did not execute because `:testbase:assembleDepsJar` could not resolve the
+missing `jdwp-tests` third-party archive. The candidate is not accepted or proposed upstream; obtain
+repeated successful measurements and run the relevant official tests before making a decision.

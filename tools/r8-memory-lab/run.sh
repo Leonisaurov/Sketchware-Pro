@@ -25,6 +25,7 @@ fi
 graph_shape=${GRAPH_SHAPE:-binary}
 fail_fast_oom=${FAIL_FAST_OOM:-0}
 jfr=${JFR:-0}
+jfr_settings=${JFR_SETTINGS:-profile}
 min_api=${MIN_API:-26}
 run_timeout_seconds=${RUN_TIMEOUT_SECONDS:-300}
 max_output_file_kib=${MAX_OUTPUT_FILE_KIB:-32768}
@@ -37,6 +38,10 @@ input_jars_override=${INPUT_JARS:-}
 library_jar_override=${LIBRARY_JAR:-}
 library_jars_override=${LIBRARY_JARS:-}
 rules_file_override=${RULES_FILE:-}
+r8_jvm_options=()
+if [[ -n "${R8_JVM_OPTIONS:-}" ]]; then
+    read -r -a r8_jvm_options <<< "$R8_JVM_OPTIONS"
+fi
 
 if [[ ! -f "$r8_jar" ]]; then
     printf 'R8 jar not found: %s\n' "$r8_jar" >&2
@@ -109,6 +114,11 @@ if [[ "$fail_fast_oom" != 0 && "$fail_fast_oom" != 1 ]]; then
     printf 'FAIL_FAST_OOM must be 0 or 1\n' >&2
     exit 2
 fi
+if [[ "$jfr" == 1 && "$jfr_settings" != profile && "$jfr_settings" != default \
+        && ! -f "$jfr_settings" ]]; then
+    printf 'JFR_SETTINGS must be profile, default, or an existing .jfc file\n' >&2
+    exit 2
+fi
 if [[ "$jfr" != 0 && "$jfr" != 1 ]]; then
     printf 'JFR must be 0 or 1\n' >&2
     exit 2
@@ -118,8 +128,8 @@ if [[ ! "$min_api" =~ ^[1-9][0-9]*$ || ! "$run_timeout_seconds" =~ ^[1-9][0-9]*$
     printf 'MIN_API, RUN_TIMEOUT_SECONDS, and MAX_OUTPUT_FILE_KIB must be positive integers\n' >&2
     exit 2
 fi
-if (( run_timeout_seconds > 3600 || max_output_file_kib > 262144 )); then
-    printf 'RUN_TIMEOUT_SECONDS is capped at 3600 and MAX_OUTPUT_FILE_KIB at 262144 KiB\n' >&2
+if (( run_timeout_seconds > 3600 || max_output_file_kib > 1048576 )); then
+    printf 'RUN_TIMEOUT_SECONDS is capped at 3600 and MAX_OUTPUT_FILE_KIB at 1048576 KiB\n' >&2
     exit 2
 fi
 if [[ "$mapping_output" != 0 && "$mapping_output" != 1 ]]; then
@@ -213,8 +223,8 @@ r8_sha256=$(sha256sum "$r8_jar" | cut -d ' ' -f 1)
     printf 'R8=%s\nR8_SHA256=%s\nLIBRARY_SHA256=%s\nJDK=%s\nJAVA_HOME=%s\n' \
         "$r8_version" "$r8_sha256" "$library_sha256" \
         "$("$java_bin" -version 2>&1 | head -n 1)" "$JAVA_HOME"
-    printf 'HEAP=%s\nINITIAL_HEAP=%s\nGC=%s\nCOMPACT_OBJECT_HEADERS=%s\nR8_THREADS=%s\nFAIL_FAST_OOM=%s\nJFR=%s\nMIN_API=%s\n' \
-        "$heap" "$initial_heap_label" "$gc" "$compact_headers" "$threads" "$fail_fast_oom" "$jfr" "$min_api"
+    printf 'HEAP=%s\nINITIAL_HEAP=%s\nGC=%s\nCOMPACT_OBJECT_HEADERS=%s\nR8_THREADS=%s\nFAIL_FAST_OOM=%s\nJFR=%s\nJFR_SETTINGS=%s\nR8_JVM_OPTIONS=%s\nMIN_API=%s\n' \
+        "$heap" "$initial_heap_label" "$gc" "$compact_headers" "$threads" "$fail_fast_oom" "$jfr" "$jfr_settings" "${R8_JVM_OPTIONS:-}" "$min_api"
     printf 'RUN_TIMEOUT_SECONDS=%s\nMAX_OUTPUT_FILE_KIB=%s\nMAPPING_OUTPUT=%s\n' \
         "$run_timeout_seconds" "$max_output_file_kib" "$mapping_output"
     printf 'PRESERVE_DEX_OUTPUT=%s\n' "$preserve_dex_output"
@@ -308,9 +318,9 @@ for count in "${class_counts[@]}"; do
     gc_log="$run_dir/gc.log"
     stdout_log="$run_dir/stdout.log"
     stderr_log="$run_dir/stderr.log"
-    run_java_options=("${java_options[@]}")
+    run_java_options=("${java_options[@]}" "${r8_jvm_options[@]}")
     if [[ "$jfr" == 1 ]]; then
-        run_java_options+=("-XX:StartFlightRecording=filename=$run_dir/r8.jfr,settings=profile,dumponexit=true")
+        run_java_options+=("-XX:StartFlightRecording=filename=$run_dir/r8.jfr,settings=$jfr_settings,dumponexit=true")
     fi
     r8_arguments=(--release --min-api "$min_api" --thread-count "$threads")
     for library in "${library_jars[@]}"; do

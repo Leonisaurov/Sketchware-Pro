@@ -48,8 +48,9 @@ validated here.
    `9.4.26` source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Require source-level, phase-matched
    allocation/retained-memory evidence, official R8 tests, repeated minimum-heap or peak-memory
    improvement, and DEX/mapping semantic verification. The lazy per-class identity-set candidate
-   evaluated on 2026-12-24 was rejected for slower compilation and higher RSS; no R8 patch is proposed
-   upstream.
+   evaluated on 2026-12-24 was rejected for slower compilation and higher RSS. The separate
+   `KeepInfo.Joiner` lazy-reason-set trial has only one successful sample, byte-identical output, and
+   no completed official tests; it is exploratory, not accepted or proposed upstream.
 
 ## Reproducible demonstrations and measured results
 
@@ -75,6 +76,13 @@ validated here.
   successes at 320 MiB establish the lowest repeatedly/functionally verified point from this
   follow-up, not a proven stable minimum; three functionally verified 288-MiB runs are still needed
   before calling 320 MiB the reliable minimum.
+- Pinned R8 source phase profiling on the 67,660-class host corpus measured a 65.86-s control median
+  versus 66.58 s with phase probes (+1.1%), and 579,712 versus 589,528 KiB median maximum RSS
+  (+1.7%). MAT retained-set histograms and phase maxima are documented in
+  `results/r8-9.4.26-openjdk-25/phase-memory-2026-12-24/REPORT.md`; the results are host-only and do
+  not establish Android memory behavior. A candidate lazy-reason-set run lowered observed RSS by
+  5.3% but took 15.1% longer than the control median in one sample; no stable candidate benefit is
+  claimed.
 - No cache speedup is claimed: the prior emulator run predates the cache code, while current host
   process tests validate publication/restoration only. The workflow now requires an explicit cache
   success marker, but that gate has not yet run remotely.

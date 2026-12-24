@@ -1,0 +1,39 @@
+Pinned R8 source revision: bf6e13e25526b25c119a16066d5ea88c53347cfb
+Baseline runnable source-classpath JAR SHA-256: 57dc840023d1500ce02be0bf9fafe06fdd63ec62e895f7fcc76d5c9b2be0ed7a
+Phase-instrumented JAR SHA-256 (session tmpfs): ec2470cc37a64d56811bcf624ef0e1f8da21ab72fc9cef79d1deb8c74356b70f
+KeepInfo candidate JAR SHA-256 (session tmpfs): 7065bba12ffcf0d44dbf2124cb945ee673f40d92df921de0e3be320fefbaf8c4
+Initial-enqueuer HPROF-run JAR SHA-256: 9c51dc8b67b4bfef7644c34bc9ea3635d18177e59a3cfe361aac9956dc18e466
+Post-IR HPROF-run JAR SHA-256: b64caa2bce2586e684b19e0c4ba3c65370df9f919324032276368117c1c34678
+Post-IR and paired-profile R8.class SHA-256: d164ac7d97675c1b28675b9a8abfc61cf3f8e99266c3e7d4303fda74eeace1ad
+Post-IR and paired-profile R8PhaseProfiler.class SHA-256: 3b99f14cddc950371b70d99bc1716fb3d152c04cfffce8fa7e2572c2b281571b
+Post-IR and paired-profile PhaseEvent.class SHA-256: 8cde5dc2776ccd623caefa53692e63e33cd0b166b6956b22233c81527172fa96
+R8.java source-transform output SHA-256: f3b3950c55d7aa6cf52aeb21a3491be36a0a0e0c85e548f0fd2915acd84e4171
+KeepInfo.java pinned source SHA-256: 7e367e0d0ddbb7b034620d1e0c5e1ac7b5515d3d004c91adfd47dd12eec00c91
+KeepInfo.java candidate source SHA-256: 5fe94d6aeead546bf5b998a02792addcc0c3ccbe4435df39fc8d7c6d2f716187
+KeepInfoCollection.java pinned source SHA-256: 524aa19e3366a7d8158f6633493d8aed10143692dc6c14edcb13d8a9d9bd13cd
+KeepInfoCollection.java candidate source SHA-256: 6ec3db952cff387c1266a64b7db08f1ecd1074937543c6d9ddc0097249cd0160
+Baseline allocation-profile JFR SHA-256: 7894ba8d89fa1b9eb6fa284ee13d8e44d9a57d19f78dc56702e613661892de07
+Matched control custom-JFC JFR SHA-256: f576096ab078a4e47d7dca9827c583786d6bd4d3f2201a7f8fe317170f8ac13f
+Matched phase-instrumented custom-JFC JFR SHA-256: bb4700c35218bbf939065d8008079f4ff477a13da9702198f5ee9cf766f6449f
+KeepInfo candidate JFR SHA-256: 560fb3e0a026689e507c55b0101db37a59c8ca64295d2747c45755e23ab718ff
+Post-IR live HPROF uncompressed SHA-256: a699e2db39f015e4ade7ec94d373020c2b471276edce27360e699fde9580bb64
+Post-IR live HPROF compressed SHA-256: cbbf2d4f568e1fb1aae11c806be22e42d5e49e1446ba70f718fefcc4f5d435dc
+Initial-enqueuer MAT report ZIP SHA-256: 4f662a25462c918e3d0c08b41caf39ced0a9c4da91a36f6b58ea958631b297e1
+Post-IR MAT report ZIP SHA-256: a0cdd2050cf890ea20290c0f4530863cc666a472f2d7b4dfcf66df1d9c7a5dca
+KeepInfo candidate mapping SHA-256: 4fe50092f70fc8fc01b181d7992f54f39690762d596f9c7215d9e276e834abce
+KeepInfo candidate classes.dex SHA-256: 6f88718249af353e4db106b22cb7b05d1d962895cf2ce73965d1894bae4f2c73
+KeepInfo candidate classes2.dex SHA-256: 26558d50920276641086cead9c99d8a35f372a2a2a061a63f7eeaf43b5d8c6b4
+KeepInfo candidate classes3.dex SHA-256: 8134fa703c093561537b53405d2b520035a5ba287a638957757b3cc5db878653
+Incomplete KeepInfo attempt metadata SHA-256: bd90fb15f8f127222a2c0dbb3ed815ad5c103570fe6f6ec262fc5f66783fba77
+Incomplete KeepInfo attempt results.csv SHA-256: 3c3945c9f06f2906c92a0c1afbf04d1866bc9e914fd0e13b61bc81bf5630f919
+Incomplete KeepInfo attempt GC log SHA-256: c2191e8564c5c5da1e547cd1f6921ea58339d03af92daefb16a51cbd0151b578
+Incomplete KeepInfo attempt zero-byte JFR SHA-256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Incomplete KeepInfo attempt stdout SHA-256: 1bf7af3a988bbf30ac77e69622783738f3a20bffe5d70ea645a94770c1ee1e3e
+
+Persistent candidate outputs and HPROF:
+/data/workspace/junie-r8-deep-memory-2026-12-24/keepinfo-lazy-candidate-r1/
+/data/workspace/junie-r8-deep-memory-2026-12-24/keepinfo-lazy-candidate-r2-incomplete/
+/data/workspace/junie-r8-deep-memory-2026-12-24/ir-optimization-live.hprof.gz
+Persistent custom-JFC control/instrumented JFRs:
+/data/workspace/junie-r8-deep-memory-2026-12-24/unmodified-source-classpath-custom-jfc-r1.jfr
+/data/workspace/junie-r8-deep-memory-2026-12-24/instrumented-custom-jfc-r1.jfr

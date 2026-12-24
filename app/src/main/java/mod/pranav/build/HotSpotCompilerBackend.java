@@ -137,42 +137,80 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             Files.write(inlineRules.toPath(), String.join("\n", request.getRules())
                     .getBytes(StandardCharsets.UTF_8));
 
-            List<String> arguments = buildArguments(effectiveRequest, runtime, staging,
-                    inlineRules, heapMiB);
-            notifyProgress(listener, "Running R8 " + runtime.r8Version
-                    + " in the HotSpot child process");
-            HotSpotProcessRunner runner = new HotSpotProcessRunner();
-            activeRunner = runner;
-            if (cancellationRequested.get()) runner.cancel();
-            HotSpotProcessRunner.Result processResult = runner.run(runtime, arguments, runDirectory,
-                    PROCESS_TIMEOUT_MINUTES, new HotSpotProcessRunner.Listener() {
-                        @Override
-                        public void onProgress(String message) {
-                            notifyProgress(listener, message);
-                        }
+            int attempt = 0;
+            int retryFromWorkerCount = -1;
+            while (true) {
+                if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                        requestedWorkerCount, effectiveWorkerCount);
+                List<String> arguments = buildArguments(effectiveRequest, runtime, staging,
+                        inlineRules, heapMiB);
+                notifyProgress(listener, "Running R8 " + runtime.r8Version
+                        + (attempt > 0 ? " with the one-worker heap-pressure retry" : "")
+                        + " in the HotSpot child process");
+                HotSpotProcessRunner runner = new HotSpotProcessRunner();
+                activeRunner = runner;
+                if (cancellationRequested.get()) runner.cancel();
+                HotSpotProcessRunner.Result processResult = runner.run(runtime, arguments,
+                        runDirectory, PROCESS_TIMEOUT_MINUTES, new HotSpotProcessRunner.Listener() {
+                            @Override
+                            public void onProgress(String message) {
+                                notifyProgress(listener, message);
+                            }
 
-                        @Override
-                        public void onChildStarted(long pid) {
-                            notifyProgress(listener, "R8 HotSpot PID=" + pid);
-                        }
-                    });
-            childPid = processResult.processId > Integer.MAX_VALUE
-                    ? -1 : (int) processResult.processId;
-            if (processResult.cancelled || cancellationRequested.get()) {
-                return cancelled(heapBytes, childPid, requestedWorkerCount, effectiveWorkerCount);
-            }
-            if (processResult.exitCode != 0) {
+                            @Override
+                            public void onChildStarted(long pid) {
+                                notifyProgress(listener, "R8 HotSpot PID=" + pid);
+                            }
+                        });
+                childPid = processResult.processId > Integer.MAX_VALUE
+                        ? -1 : (int) processResult.processId;
+                if (processResult.cancelled || cancellationRequested.get()) {
+                    return cancelled(heapBytes, childPid, requestedWorkerCount,
+                            effectiveWorkerCount);
+                }
+                if (processResult.exitCode == 0) break;
+
                 String output = processResult.output == null ? "" : processResult.output;
                 String lowerOutput = output.toLowerCase(java.util.Locale.ROOT);
-                boolean outOfMemory = lowerOutput.contains("outofmemoryerror")
-                        || lowerOutput.contains("java heap space");
+                boolean processTerminated = HotSpotRetryPolicy.isProcessTerminationExitCode(
+                        processResult.exitCode);
+                boolean heapPressureOutOfMemory = !processTerminated
+                        && (lowerOutput.contains("java heap space")
+                        || lowerOutput.contains("gc overhead limit exceeded"));
+                boolean outOfMemory = !processTerminated
+                        && (lowerOutput.contains("outofmemoryerror")
+                        || heapPressureOutOfMemory);
+                if (HotSpotRetryPolicy.shouldRetryAfterHeapOutOfMemory(attempt,
+                        processResult.exitCode, heapPressureOutOfMemory,
+                        cancellationRequested.get(), effectiveWorkerCount)) {
+                    if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                            requestedWorkerCount, effectiveWorkerCount);
+                    retryFromWorkerCount = effectiveWorkerCount;
+                    staging.resetStagedOutputsForRetry();
+                    effectiveWorkerCount = HotSpotRetryPolicy.RETRY_WORKER_COUNT;
+                    effectiveRequest = request.withWorkerCount(effectiveWorkerCount);
+                    if (resultCache != null && cacheKey != null) {
+                        cacheKey = HotSpotResultCache.keyFor(effectiveRequest,
+                                runtime.r8Version, runtime.r8Jar, runtime.runtimeRelease,
+                                runtime.runtimeSha256, runtime.abi);
+                    }
+                    attempt++;
+                    notifyProgress(listener, "Retrying R8 once with one worker after Java heap "
+                            + "exhaustion at " + retryFromWorkerCount + " workers");
+                    continue;
+                }
+
                 String category = outOfMemory ? BuildDiagnostics.OUT_OF_MEMORY
-                        : processResult.exitCode == 137 ? BuildDiagnostics.SERVICE_DIED
+                        : processTerminated ? BuildDiagnostics.SERVICE_DIED
                         : BuildDiagnostics.COMPILER_ERROR;
                 String message = "HotSpot R8 exited with code " + processResult.exitCode
-                        + (processResult.exitCode == 137
+                        + (processTerminated
                         ? " (possible external process termination; not classified as Java OOM)" : "")
                         + (output.isEmpty() ? "" : ":\n" + output);
+                if (attempt > 0) {
+                    message = "The one-worker retry after heap exhaustion at "
+                            + retryFromWorkerCount + " workers also failed.\n" + message;
+                }
                 return externalFailure(category, message,
                         outOfMemory ? "java.lang.OutOfMemoryError" : "", heapBytes,
                         childPid, null, requestedWorkerCount, effectiveWorkerCount);
@@ -209,9 +247,14 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                 }
             }
             notifyProgress(listener, "HotSpot R8 published " + dexPaths.size() + " DEX file(s)");
+            String successMessage = "R8 produced " + dexPaths.size()
+                    + " DEX file(s) with HotSpot " + runtime.runtimeRelease;
+            if (attempt > 0) {
+                successMessage += " after a one-worker heap-pressure retry from "
+                        + retryFromWorkerCount + " workers";
+            }
             BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
-                    BuildDiagnostics.SUCCESS, "hotspot-r8", "R8 produced " + dexPaths.size()
-                            + " DEX file(s) with HotSpot " + runtime.runtimeRelease,
+                    BuildDiagnostics.SUCCESS, "hotspot-r8", successMessage,
                     "", heapBytes, childPid).withWorkerCounts(requestedWorkerCount,
                     effectiveWorkerCount);
             return CompilationResult.success(diagnostics, dexPaths);
@@ -240,6 +283,9 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             File inlineRules, int heapMiB) {
         List<String> arguments = new ArrayList<>();
         arguments.add("-Xmx" + heapMiB + "m");
+        if (runtime.runtimeRelease != null && runtime.runtimeRelease.startsWith("jdk-25.")) {
+            arguments.add("-XX:+UseCompactObjectHeaders");
+        }
         arguments.add("-cp");
         arguments.add(runtime.r8Jar.getAbsolutePath());
         arguments.add("com.android.tools.r8.R8");

@@ -91,6 +91,19 @@ public final class CompilationFileStaging {
         }
     }
 
+    void resetStagedOutputsForRetry() throws IOException {
+        if (fileLocks.size() != lockFiles.size()
+                || fileLocks.stream().anyMatch(lock -> !lock.isValid())) {
+            throw new IOException("Compiler output is not locked for retry");
+        }
+        deleteRecursively(stagedOutputDirectory);
+        deleteFile(stagedMappingFile);
+        if (!stagedOutputDirectory.mkdirs() && !stagedOutputDirectory.isDirectory()) {
+            throw new IOException("Could not reset staged compiler output for retry: "
+                    + stagedOutputDirectory);
+        }
+    }
+
     public void publish() throws IOException {
         if (fileLocks.size() != lockFiles.size()
                 || fileLocks.stream().anyMatch(lock -> !lock.isValid())) {

@@ -199,6 +199,47 @@ public final class CompilationFileStagingTest {
     }
 
     @Test
+    public void retryResetKeepsPublishedOutputsUntilRetriedCompilationPublishes() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-retry").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        CompilationFileStaging staging = new CompilationFileStaging(request(
+                "staging-retry-test", outputDirectory, mappingFile));
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            File previousDex = new File(outputDirectory, "classes.dex");
+            Files.writeString(previousDex.toPath(), "previous dex");
+            Files.writeString(mappingFile.toPath(), "previous mapping");
+            staging.prepare();
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "partial.dex").toPath(),
+                    "partial dex");
+            Files.writeString(staging.getStagedMappingFile().toPath(), "partial mapping");
+
+            staging.resetStagedOutputsForRetry();
+
+            File[] stagedFiles = staging.getStagedOutputDirectory().listFiles();
+            assertNotNull(stagedFiles);
+            assertEquals(0, stagedFiles.length);
+            assertFalse(staging.getStagedMappingFile().exists());
+            assertEquals("previous dex", Files.readString(previousDex.toPath()));
+            assertEquals("previous mapping", Files.readString(mappingFile.toPath()));
+
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "classes.dex").toPath(),
+                    "retried dex");
+            Files.writeString(staging.getStagedMappingFile().toPath(), "retried mapping");
+            staging.publish();
+            staging.cleanupStaging();
+
+            assertEquals("retried dex", Files.readString(
+                    new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("retried mapping", Files.readString(mappingFile.toPath()));
+        } finally {
+            staging.cleanupFailedOutputs();
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
     public void interruptedPublishRestoresOutputsNotYetBackedUp() throws Exception {
         File root = Files.createTempDirectory("r8-staging-recovery").toFile();
         File outputDirectory = new File(root, "dex");

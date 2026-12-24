@@ -27,6 +27,8 @@ public final class BuildDiagnostics {
     private static final String KEY_HEAP_MAX = "heap_max_bytes";
     private static final String KEY_PSS = "process_pss_kb";
     private static final String KEY_PROCESS_PID = "process_pid";
+    private static final String KEY_REQUESTED_WORKERS = "requested_worker_count";
+    private static final String KEY_EFFECTIVE_WORKERS = "effective_worker_count";
 
     private final String category;
     private final String phase;
@@ -36,10 +38,12 @@ public final class BuildDiagnostics {
     private final long heapMaxBytes;
     private final long processPssKb;
     private final int processPid;
+    private final int requestedWorkerCount;
+    private final int effectiveWorkerCount;
 
     private BuildDiagnostics(String category, String phase, String message,
             String exceptionClass, long heapUsedBytes, long heapMaxBytes, long processPssKb,
-            int processPid) {
+            int processPid, int requestedWorkerCount, int effectiveWorkerCount) {
         this.category = category;
         this.phase = phase;
         this.message = message;
@@ -48,6 +52,8 @@ public final class BuildDiagnostics {
         this.heapMaxBytes = heapMaxBytes;
         this.processPssKb = processPssKb;
         this.processPid = processPid;
+        this.requestedWorkerCount = requestedWorkerCount;
+        this.effectiveWorkerCount = effectiveWorkerCount;
     }
 
     public static BuildDiagnostics success(String message) {
@@ -57,7 +63,7 @@ public final class BuildDiagnostics {
     public static BuildDiagnostics externalCompiler(String category, String phase,
             String message, String exceptionClass, long heapMaxBytes, int processPid) {
         return new BuildDiagnostics(category, phase, message, exceptionClass,
-                -1, heapMaxBytes, -1, processPid);
+                -1, heapMaxBytes, -1, processPid, -1, -1);
     }
 
     public static BuildDiagnostics fromThrowable(Throwable error, boolean cancelled) {
@@ -98,7 +104,7 @@ public final class BuildDiagnostics {
         } catch (Throwable ignored) {
         }
         return new BuildDiagnostics(category, phase, message, exceptionClass,
-                heapUsed, runtime.maxMemory(), processPssKb, android.os.Process.myPid());
+                heapUsed, runtime.maxMemory(), processPssKb, android.os.Process.myPid(), -1, -1);
     }
 
     private static String classify(Throwable error) {
@@ -147,6 +153,19 @@ public final class BuildDiagnostics {
         return processPid;
     }
 
+    public BuildDiagnostics withWorkerCounts(int requested, int effective) {
+        return new BuildDiagnostics(category, phase, message, exceptionClass, heapUsedBytes,
+                heapMaxBytes, processPssKb, processPid, requested, effective);
+    }
+
+    public int getRequestedWorkerCount() {
+        return requestedWorkerCount;
+    }
+
+    public int getEffectiveWorkerCount() {
+        return effectiveWorkerCount;
+    }
+
     public boolean isDeviceResourceFailure() {
         return OUT_OF_MEMORY.equals(category) || STACK_OVERFLOW.equals(category)
                 || WORKER_REJECTED.equals(category);
@@ -162,6 +181,8 @@ public final class BuildDiagnostics {
         bundle.putLong(KEY_HEAP_MAX, heapMaxBytes);
         bundle.putLong(KEY_PSS, processPssKb);
         bundle.putInt(KEY_PROCESS_PID, processPid);
+        bundle.putInt(KEY_REQUESTED_WORKERS, requestedWorkerCount);
+        bundle.putInt(KEY_EFFECTIVE_WORKERS, effectiveWorkerCount);
         return bundle;
     }
 
@@ -175,6 +196,8 @@ public final class BuildDiagnostics {
                 bundle.getLong(KEY_HEAP_USED, -1),
                 bundle.getLong(KEY_HEAP_MAX, -1),
                 bundle.getLong(KEY_PSS, -1),
-                bundle.getInt(KEY_PROCESS_PID, -1));
+                bundle.getInt(KEY_PROCESS_PID, -1),
+                bundle.getInt(KEY_REQUESTED_WORKERS, -1),
+                bundle.getInt(KEY_EFFECTIVE_WORKERS, -1));
     }
 }

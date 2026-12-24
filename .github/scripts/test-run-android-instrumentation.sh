@@ -35,14 +35,32 @@ run_helper() {
 }
 
 if ! run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED
+I/HotSpotProjectBuilderTest: HOTSPOT_D8_FALLBACK=PASSED
 I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED' \
-    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
+    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_D8_FALLBACK=PASSED \
+    HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
   printf 'Instrumentation evidence gate rejected the explicit pass marker.\n' >&2
   exit 1
 fi
 
+if ! run_helper 'I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_JSON={"schemaVersion":1,"cacheStorageBytes":12}' \
+    HOTSPOT_RESULT_CACHE_JSON=; then
+  printf 'Instrumentation evidence gate rejected valid JSON output.\n' >&2
+  exit 1
+fi
+python3 - "$temporary_directory/compiler-results.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as results_file:
+    results = json.load(results_file)
+assert results["schemaVersion"] == 1
+assert results["cacheStorageBytes"] == 12
+PY
+
 if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED' \
-    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
+    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_D8_FALLBACK=PASSED \
+    HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
   printf 'Instrumentation evidence gate accepted a missing cache marker.\n' >&2
   exit 1
 fi

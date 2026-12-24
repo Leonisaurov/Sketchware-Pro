@@ -82,6 +82,7 @@ import mod.jbk.util.LogUtil;
 import mod.jbk.util.TestkeySignBridge;
 import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.BuildMemoryBudgetManager;
+import mod.pranav.build.CompilationFileStaging;
 import mod.pranav.build.CompilationRequest;
 import mod.pranav.build.CompilationResult;
 import mod.pranav.build.CompilerBackend;
@@ -266,21 +267,38 @@ public class ProjectBuilder {
      * @throws Exception Thrown if the compiler had any problems compiling
      */
     public void createDexFilesFromClasses() throws Exception {
-        if (shrinkerSkipped) {
-            /* R8 may have left partial dex files and a half-written mapping behind. */
-            FileUtil.deleteFile(yq.binDirectoryPath + File.separator + "dex");
-            FileUtil.deleteFile(yq.proguardMappingPath);
-        }
-        FileUtil.makeDir(yq.binDirectoryPath + File.separator + "dex");
         if (!shrinkerSkipped && proguard.isShrinkingEnabled() && proguard.isR8Enabled()) return;
 
         long savedTimeMillis = System.currentTimeMillis();
+        File dexOutputDirectory = new File(yq.binDirectoryPath, "dex");
+        CompilationRequest stagingRequest = new CompilationRequest(
+                "d8-" + yq.sc_id + "-" + System.nanoTime(),
+                new String[0], new String[0], new String[0], new String[0],
+                settings.getMinSdkVersion(), 1, dexOutputDirectory.getAbsolutePath(),
+                yq.proguardMappingPath);
+        CompilationFileStaging staging = null;
+        boolean published = false;
         try {
-            DexCompiler.compileDexFiles(this);
+            staging = new CompilationFileStaging(stagingRequest);
+            staging.prepare();
+            DexCompiler.compileDexFiles(this, staging.getStagedOutputDirectory());
+            Files.createFile(staging.getStagedMappingFile().toPath());
+            staging.publish();
+            published = true;
+            if (shrinkerSkipped) FileUtil.deleteFile(yq.proguardMappingPath);
             LogUtil.d(TAG, "D8 took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
         } catch (Exception e) {
             LogUtil.e(TAG, "D8 failed to process .class files", e);
             throw e;
+        } finally {
+            if (staging != null) {
+                try {
+                    if (published) staging.cleanupStaging();
+                    else staging.cleanupFailedOutputs();
+                } catch (IOException cleanupError) {
+                    LogUtil.e(TAG, "Failed to clean D8 output staging", cleanupError);
+                }
+            }
         }
     }
 
@@ -1106,7 +1124,7 @@ public class ProjectBuilder {
             long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
             long maxMb = runtime.maxMemory() / (1024L * 1024L);
             int threads = Thread.activeCount();
-            int workers = proguard == null ? -1 : proguard.getR8Threads();
+            int requestedWorkers = proguard == null ? -1 : proguard.getR8Threads();
             long processPssKb = -1;
             long dalvikPssKb = -1;
             long nativePssKb = -1;
@@ -1141,7 +1159,7 @@ public class ProjectBuilder {
             } catch (Throwable ignored) {
             }
             LogUtil.d(TAG, stage + " telemetry: activeThreads=" + threads
-                    + ", workerThreads=" + workers
+                    + ", requestedWorkerThreads=" + requestedWorkers
                     + ", heapUsed=" + usedMb + "MB/" + maxMb + "MB"
                     + ", processPss=" + processPssKb + "KB (dalvik=" + dalvikPssKb
                     + "KB, native=" + nativePssKb + "KB, other=" + otherPssKb + "KB)"
@@ -1152,7 +1170,7 @@ public class ProjectBuilder {
             FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
             crashlytics.setCustomKey("telemetry_stage", stage);
             crashlytics.setCustomKey("active_threads", threads);
-            crashlytics.setCustomKey("shrinker_worker_threads", workers);
+            crashlytics.setCustomKey("shrinker_requested_worker_threads", requestedWorkers);
             crashlytics.setCustomKey("heap_used_mb", usedMb);
             crashlytics.setCustomKey("heap_max_mb", maxMb);
             crashlytics.setCustomKey("process_pss_kb", processPssKb);
@@ -1201,7 +1219,7 @@ public class ProjectBuilder {
         } catch (Throwable ignored) {
         }
         LogUtil.d(TAG, "Running R8: " + jars.size() + " program jars, " + config.size()
-                + " config files, threads=" + proguard.getR8Threads()
+                + " config files, requestedThreads=" + proguard.getR8Threads()
                 + ", shrink=" + proguard.isShrinkEnabled()
                 + ", obfuscate=" + proguard.isObfuscateEnabled()
                 + ", optimize=" + proguard.isOptimizeEnabled()
@@ -1236,13 +1254,19 @@ public class ProjectBuilder {
                     + " heapUsedBytes=" + diagnostics.getHeapUsedBytes()
                     + " heapMaxBytes=" + diagnostics.getHeapMaxBytes()
                     + " processPssKb=" + diagnostics.getProcessPssKb()
-                    + " processPid=" + diagnostics.getProcessPid());
+                    + " processPid=" + diagnostics.getProcessPid()
+                    + " requestedWorkerThreads=" + diagnostics.getRequestedWorkerCount()
+                    + " effectiveWorkerThreads=" + diagnostics.getEffectiveWorkerCount());
             try {
                 FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
                 crashlytics.setCustomKey("r8_result_category", diagnostics.getCategory());
                 crashlytics.setCustomKey("r8_result_heap_used_bytes", diagnostics.getHeapUsedBytes());
                 crashlytics.setCustomKey("r8_result_heap_max_bytes", diagnostics.getHeapMaxBytes());
                 crashlytics.setCustomKey("r8_result_process_pss_kb", diagnostics.getProcessPssKb());
+                crashlytics.setCustomKey("r8_requested_worker_threads",
+                        diagnostics.getRequestedWorkerCount());
+                crashlytics.setCustomKey("r8_effective_worker_threads",
+                        diagnostics.getEffectiveWorkerCount());
             } catch (Throwable ignored) {
             }
             if (!result.isSuccess()) {
@@ -1254,7 +1278,7 @@ public class ProjectBuilder {
                 FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
                 crashlytics.setCustomKey("compiler_stage", "runR8");
                 crashlytics.setCustomKey("r8_min_sdk", settings.getMinSdkVersion());
-                crashlytics.setCustomKey("r8_threads", proguard.getR8Threads());
+                crashlytics.setCustomKey("r8_requested_threads", proguard.getR8Threads());
                 crashlytics.setCustomKey("r8_backend", r8Backend);
                 crashlytics.setCustomKey("r8_optimize", proguard.isOptimizeEnabled());
                 crashlytics.log("R8 build failure: " + e.getMessage());

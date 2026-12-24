@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.util.Log;
@@ -13,11 +14,13 @@ import android.util.Log;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import dalvik.system.DexFile;
-
+import com.android.tools.r8.CompilationFailedException;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.Assume;
 import org.junit.runner.RunWith;
+
+import dalvik.system.DexFile;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -68,11 +71,16 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         File cacheDependencyJar = null;
         String mainActivitySource = null;
         String projectProguardRules = null;
+        long artColdMs = -1;
         long hotspotColdMs = -1;
         long cacheHitMs = -1;
         long dependencyMissMs = -1;
         long ruleMissMs = -1;
+        long configurationMissMs = -1;
         long sourceMissMs = -1;
+        long cacheStorageBytes = -1;
+        String cacheOutputDexFingerprint = null;
+        String cacheOutputMappingFingerprint = null;
         try {
             HashMap<String, Object> metadata = createMetadata(projectId, appPackage);
             yq project = new yq(context, projectDirectory.getAbsolutePath(), metadata);
@@ -121,12 +129,23 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             settings.setObfuscateEnabled(true);
             settings.setOptimizeEnabled(false);
 
+            if (cacheEnabled) {
+                cacheDependencyJar = new File(projectDirectory,
+                        "cache-fixtures/dependency.jar");
+                writeCacheDependencyJar(cacheDependencyJar, "dependency-v1");
+                builder.build_settings.setValue(BuildSettings.SETTING_CLASSPATH,
+                        cacheDependencyJar.getAbsolutePath());
+            }
+
             settings.setR8Backend(R8BackendFactory.ORIGINAL_ART);
+            long artColdStarted = SystemClock.elapsedRealtime();
             builder.runR8();
+            artColdMs = SystemClock.elapsedRealtime() - artColdStarted;
             BuildDiagnostics artDiagnostics = builder.getLastR8Diagnostics();
             assertNotNull("ProjectBuilder did not retain ART diagnostics", artDiagnostics);
             assertEquals(artDiagnostics.getMessage(), BuildDiagnostics.SUCCESS,
                     artDiagnostics.getCategory());
+            assertEffectiveWorkers(artDiagnostics);
             Set<String> artDexClasses = readDexClasses(dexDirectory);
             assertTrue("ART produced no DEX classes", !artDexClasses.isEmpty());
             assertTrue("ART mapping is empty or missing",
@@ -142,13 +161,6 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             hotspotApk = new File(downloadsDirectory, projectId + "-hotspot.apk");
             stageGeneratedApk(new File(project.finalToInstallApkPath), artApk);
 
-            if (cacheEnabled) {
-                cacheDependencyJar = new File(projectDirectory,
-                        "cache-fixtures/dependency.jar");
-                writeCacheDependencyJar(cacheDependencyJar, "dependency-v1");
-                builder.build_settings.setValue(BuildSettings.SETTING_CLASSPATH,
-                        cacheDependencyJar.getAbsolutePath());
-            }
             settings.setR8Backend(R8BackendFactory.EMBEDDED_HOTSPOT);
             long hotspotColdStarted = SystemClock.elapsedRealtime();
             builder.runR8();
@@ -157,6 +169,10 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             assertNotNull("ProjectBuilder did not retain HotSpot diagnostics", hotspotDiagnostics);
             assertEquals(hotspotDiagnostics.getMessage(), BuildDiagnostics.SUCCESS,
                     hotspotDiagnostics.getCategory());
+            assertEffectiveWorkers(hotspotDiagnostics);
+            assertEquals("ART and HotSpot used different requested worker counts",
+                    artDiagnostics.getRequestedWorkerCount(),
+                    hotspotDiagnostics.getRequestedWorkerCount());
             assertEquals("ProjectBuilder did not report the HotSpot compiler phase",
                     "hotspot-r8", hotspotDiagnostics.getPhase());
             assertTrue("HotSpot R8 was not launched in a child process",
@@ -172,10 +188,32 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     hotspotDexClasses.contains("bench.C000000"));
             assertTrue("Generated Activity is absent from HotSpot DEX",
                     hotspotDexClasses.contains(appPackage + ".MainActivity"));
+            String hotspotDexFingerprint = dexFingerprint(dexDirectory);
+            String hotspotMappingFingerprint = sha256(mappingFile);
+
+            File malformedClassFile = new File(classesDirectory, "Malformed.class");
+            writeText(malformedClassFile, "not a class file");
+            builder.shrinkerSkipped = true;
+            Exception d8Failure = null;
+            try {
+                builder.createDexFilesFromClasses();
+            } catch (Exception error) {
+                d8Failure = error;
+            } finally {
+                builder.shrinkerSkipped = false;
+                malformedClassFile.delete();
+            }
+            assertTrue("D8 did not reject the malformed class fixture",
+                    d8Failure instanceof CompilationFailedException);
+            assertTrue("Malformed class fixture was not removed", !malformedClassFile.exists());
+            assertEquals("Failed D8 fallback replaced the last successful DEX output",
+                    hotspotDexFingerprint, dexFingerprint(dexDirectory));
+            assertEquals("Failed D8 fallback replaced the last successful mapping",
+                    hotspotMappingFingerprint, sha256(mappingFile));
 
             if (cacheEnabled) {
-                String originalDexFingerprint = dexFingerprint(dexDirectory);
-                String originalMappingFingerprint = sha256(mappingFile);
+                cacheOutputDexFingerprint = hotspotDexFingerprint;
+                cacheOutputMappingFingerprint = hotspotMappingFingerprint;
                 File[] originalDexFiles = dexDirectory.listFiles(file -> file.isFile()
                         && file.getName().matches("classes[0-9]*\\.dex"));
                 assertNotNull("Could not enumerate DEX files before cache-hit verification",
@@ -197,9 +235,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                         cacheHitDiagnostics.getCategory());
                 assertEquals("ProjectBuilder did not report the R8 cache hit",
                         "hotspot-r8-cache", cacheHitDiagnostics.getPhase());
-                assertEquals("Cache hit changed the DEX files", originalDexFingerprint,
+                assertEquals("Cache hit changed the DEX files", cacheOutputDexFingerprint,
                         dexFingerprint(dexDirectory));
-                assertEquals("Cache hit changed the mapping", originalMappingFingerprint,
+                assertEquals("Cache hit changed the mapping", cacheOutputMappingFingerprint,
                         sha256(mappingFile));
 
                 writeCacheDependencyJar(cacheDependencyJar, "dependency-v2");
@@ -215,6 +253,13 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 ruleMissMs = SystemClock.elapsedRealtime() - ruleMissStarted;
                 assertHotSpotCacheMiss(builder, "rule change");
 
+                builder.settings.setValue(
+                        ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "27");
+                long configurationMissStarted = SystemClock.elapsedRealtime();
+                builder.runR8();
+                configurationMissMs = SystemClock.elapsedRealtime() - configurationMissStarted;
+                assertHotSpotCacheMiss(builder, "compiler configuration change");
+
                 String revisedSource = mainActivitySource.replace(
                         "public final class MainActivity extends Activity {",
                         "public final class MainActivity extends Activity {\n"
@@ -229,21 +274,50 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 builder.runR8();
                 sourceMissMs = SystemClock.elapsedRealtime() - sourceMissStarted;
                 assertHotSpotCacheMiss(builder, "source change");
-                assertNotEquals("Source change reused stale DEX files", originalDexFingerprint,
+                assertNotEquals("Source change reused stale DEX files", cacheOutputDexFingerprint,
                         dexFingerprint(dexDirectory));
 
+                cacheStorageBytes = directoryBytes(
+                        new File(context.getCacheDir(), "hotspot-r8-results-v1"));
                 cacheValidation = "passed";
-                Log.i(TAG, "HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED coldMs=" + hotspotColdMs
-                        + " hitMs=" + cacheHitMs + " dependencyMissMs=" + dependencyMissMs
-                        + " ruleMissMs=" + ruleMissMs + " sourceMissMs=" + sourceMissMs
-                        + " dexSha256=" + dexFingerprint(dexDirectory)
-                        + " mappingSha256=" + sha256(mappingFile));
+                Log.i(TAG, "HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED hotspotColdR8Ms="
+                        + hotspotColdMs + " artColdR8Ms=" + artColdMs
+                        + " cacheHitR8Ms=" + cacheHitMs
+                        + " dependencyMissR8Ms=" + dependencyMissMs
+                        + " ruleMissR8Ms=" + ruleMissMs
+                        + " configurationMissR8Ms=" + configurationMissMs
+                        + " sourceMissR8Ms=" + sourceMissMs
+                        + " cacheStorageBytes=" + cacheStorageBytes
+                        + " dexFingerprint=" + dexFingerprint(dexDirectory)
+                        + " mappingSha256=" + sha256(mappingFile)
+                        + " d8FailurePreservedOutputs=true");
             }
 
             builder.getDexFilesReady();
             builder.buildApk();
             builder.signDebugApk();
             stageGeneratedApk(new File(project.finalToInstallApkPath), hotspotApk);
+
+            builder.shrinkerSkipped = true;
+            try {
+                builder.createDexFilesFromClasses();
+            } finally {
+                builder.shrinkerSkipped = false;
+            }
+            Set<String> d8FallbackClasses = readDexClasses(dexDirectory);
+            assertTrue("D8 fallback omitted the generated Activity",
+                    d8FallbackClasses.contains(appPackage + ".MainActivity"));
+            assertTrue("D8 fallback did not remove the stale R8 mapping", !mappingFile.exists());
+            Log.i(TAG, "HOTSPOT_D8_FALLBACK=PASSED classes=" + d8FallbackClasses.size()
+                    + " mappingRemoved=true");
+            if (cacheEnabled) {
+                logCacheResults(Build.VERSION.SDK_INT, Build.MODEL, Build.SUPPORTED_ABIS[0],
+                        hotspotDexClasses.size(), artDiagnostics, hotspotDiagnostics,
+                        artColdMs, hotspotColdMs, cacheHitMs, dependencyMissMs, ruleMissMs,
+                        configurationMissMs, sourceMissMs, cacheStorageBytes,
+                        cacheOutputDexFingerprint, cacheOutputMappingFingerprint, true, true);
+            }
+
             dexValidation = "passed";
             Log.i(TAG, "HOTSPOT_PROJECT_BUILDER_APKS package=" + appPackage
                     + " art=" + artApk.getAbsolutePath()
@@ -408,8 +482,86 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         file.getParentFile().mkdirs();
         try (FileOutputStream output = new FileOutputStream(file)) {
             output.write(text.getBytes(StandardCharsets.UTF_8));
-            output.getFD().sync();
         }
+    }
+
+    private static long directoryBytes(File file) {
+        if (file.isFile()) return file.length();
+        File[] children = file.listFiles();
+        if (children == null) return 0;
+        long total = 0;
+        for (File child : children) total += directoryBytes(child);
+        return total;
+    }
+
+    private static void logCacheResults(int apiLevel, String model, String abi, int classCount,
+            BuildDiagnostics artDiagnostics, BuildDiagnostics hotspotDiagnostics,
+            long artColdMs, long hotspotColdMs, long cacheHitMs, long dependencyMissMs,
+            long ruleMissMs, long configurationMissMs, long sourceMissMs, long cacheStorageBytes,
+            String dexFingerprint, String mappingFingerprint, boolean d8FailurePreservedOutputs,
+            boolean d8SuccessVerified) throws Exception {
+        JSONObject results = new JSONObject();
+        results.put("schemaVersion", 1);
+        results.put("workload", new JSONObject()
+                .put("kind", "generated_projectbuilder_fixture")
+                .put("realUserProject", false)
+                .put("classCount", classCount)
+                .put("artAndHotspotInputsMatched", true));
+        results.put("device", new JSONObject()
+                .put("apiLevel", apiLevel)
+                .put("model", model)
+                .put("abi", abi));
+        results.put("timingScope",
+                "ProjectBuilder.runR8 only; Java/resources/APK assembly/signing excluded");
+        results.put("workers", new JSONObject()
+                .put("artRequested", artDiagnostics.getRequestedWorkerCount())
+                .put("artEffective", artDiagnostics.getEffectiveWorkerCount())
+                .put("hotspotRequested", hotspotDiagnostics.getRequestedWorkerCount())
+                .put("hotspotEffective", hotspotDiagnostics.getEffectiveWorkerCount()));
+        results.put("timingsMs", new JSONObject()
+                .put("artColdR8", artColdMs)
+                .put("hotspotColdR8", hotspotColdMs)
+                .put("identicalHotspotR8CacheHit", cacheHitMs)
+                .put("dependencyChangeR8", dependencyMissMs)
+                .put("ruleChangeR8", ruleMissMs)
+                .put("compilerConfigurationChangeR8", configurationMissMs)
+                .put("sourceChangeR8", sourceMissMs));
+        results.put("memory", new JSONObject()
+                .put("artHeapUsedAtCompletionBytes", jsonValue(artDiagnostics.getHeapUsedBytes()))
+                .put("artPssAtCompletionKb", jsonValue(artDiagnostics.getProcessPssKb()))
+                .put("hotspotHeapLimitBytes", jsonValue(hotspotDiagnostics.getHeapMaxBytes()))
+                .put("hotspotPssAtCompletionKb", jsonValue(
+                        hotspotDiagnostics.getProcessPssKb()))
+                .put("peakHeapBytes", JSONObject.NULL)
+                .put("peakCombinedPssKb", JSONObject.NULL));
+        results.put("cache", new JSONObject()
+                .put("storageBytesAfterWorkflow", cacheStorageBytes)
+                .put("hitDexFingerprint", dexFingerprint)
+                .put("hitMappingSha256", mappingFingerprint)
+                .put("hitOutputCorrectness", true)
+                .put("missesAfterDependencyRuleConfigurationAndSourceChanges", true));
+        results.put("outputRecovery", new JSONObject()
+                .put("d8FallbackFailurePreservedOutputs", d8FailurePreservedOutputs)
+                .put("d8FallbackSuccessVerified", d8SuccessVerified));
+        Log.i(TAG, "HOTSPOT_RESULT_CACHE_JSON=" + results);
+    }
+
+    private static Object jsonValue(long value) {
+        return value < 0 ? JSONObject.NULL : value;
+    }
+
+    private static void assertEffectiveWorkers(BuildDiagnostics diagnostics) {
+        assertTrue("Compiler did not report its requested worker count",
+                diagnostics.getRequestedWorkerCount() > 0);
+        assertTrue("Compiler did not report its effective worker count",
+                diagnostics.getEffectiveWorkerCount() > 0);
+        assertTrue("Memory policy raised the requested worker count",
+                diagnostics.getEffectiveWorkerCount() <= diagnostics.getRequestedWorkerCount());
+        BuildDiagnostics restored = BuildDiagnostics.fromBundle(diagnostics.toBundle());
+        assertEquals("Worker count was lost from compiler diagnostics IPC",
+                diagnostics.getRequestedWorkerCount(), restored.getRequestedWorkerCount());
+        assertEquals("Effective worker count was lost from compiler diagnostics IPC",
+                diagnostics.getEffectiveWorkerCount(), restored.getEffectiveWorkerCount());
     }
 
     private static void stageGeneratedApk(File generatedApk, File stagedApk) throws Exception {

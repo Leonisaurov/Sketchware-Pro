@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "status": "template_unmeasured",
+  "note": "Template only; null values are unmeasured, not zero.",
+  "device": {
+    "model": "Samsung SM-G781U",
+    "abi": "arm64-v8a",
+    "androidRelease": "13",
+    "buildFingerprint": null
+  },
+  "source": {
+    "branch": "feat/compiler-modernization",
+    "commit": null,
+    "appApkSha256": null,
+    "instrumentationApkSha256": null
+  },
+  "workload": {
+    "projectType": null,
+    "inputSha256": null,
+    "programClassCount": null,
+    "dependencyCount": null,
+    "multidex": null,
+    "r8RulesSha256": null,
+    "minApi": null
+  },
+  "runs": [
+    {
+      "backend": "original_baseline",
+      "phase": "cold",
+      "cacheState": "disabled",
+      "requestedWorkerCount": null,
+      "effectiveWorkerCount": null,
+      "elapsedMs": null,
+      "peakCompilerHeapBytes": null,
+      "peakCompilerRssKb": null,
+      "peakCompilerPssKb": null,
+      "peakApplicationPssKb": null,
+      "peakCombinedPssKb": null,
+      "gcOverheadMs": null,
+      "maximumSuccessfulWorkload": null,
+      "outcome": null,
+      "failureCategory": null,
+      "dexSha256": null,
+      "mappingSha256": null
+    },
+    {
+      "backend": "modernized_art",
+      "phase": "cold",
+      "cacheState": "disabled",
+      "requestedWorkerCount": null,
+      "effectiveWorkerCount": null,
+      "elapsedMs": null,
+      "peakCompilerHeapBytes": null,
+      "peakCompilerRssKb": null,
+      "peakCompilerPssKb": null,
+      "peakApplicationPssKb": null,
+      "peakCombinedPssKb": null,
+      "gcOverheadMs": null,
+      "maximumSuccessfulWorkload": null,
+      "outcome": null,
+      "failureCategory": null,
+      "dexSha256": null,
+      "mappingSha256": null
+    },
+    {
+      "backend": "experimental_hotspot",
+      "phase": "cold",
+      "cacheState": "disabled",
+      "requestedWorkerCount": null,
+      "effectiveWorkerCount": null,
+      "elapsedMs": null,
+      "compilerHeapLimitBytes": null,
+      "peakCompilerHeapBytes": null,
+      "peakCompilerRssKb": null,
+      "peakCompilerPssKb": null,
+      "peakApplicationPssKb": null,
+      "peakCombinedPssKb": null,
+      "gcOverheadMs": null,
+      "maximumSuccessfulWorkload": null,
+      "outcome": null,
+      "failureCategory": null,
+      "dexSha256": null,
+      "mappingSha256": null
+    },
+    {
+      "backend": "optimized_candidate",
+      "phase": "cold",
+      "cacheState": "disabled",
+      "requestedWorkerCount": null,
+      "effectiveWorkerCount": null,
+      "elapsedMs": null,
+      "peakCompilerHeapBytes": null,
+      "peakCompilerRssKb": null,
+      "peakCompilerPssKb": null,
+      "peakApplicationPssKb": null,
+      "peakCombinedPssKb": null,
+      "gcOverheadMs": null,
+      "maximumSuccessfulWorkload": null,
+      "outcome": null,
+      "failureCategory": null,
+      "dexSha256": null,
+      "mappingSha256": null
+    }
+  ],
+  "cacheWorkflow": {
+    "coldBuildMs": null,
+    "identicalRepeatBuildMs": null,
+    "sourceChangeBuildMs": null,
+    "dependencyChangeBuildMs": null,
+    "ruleChangeBuildMs": null,
+    "compilerConfigurationChangeBuildMs": null,
+    "cacheStorageBytes": null,
+    "hitOutputCorrect": null,
+    "failedOrInterruptedBuildRecovery": null
+  },
+  "recovery": {
+    "cancellationChildTerminated": null,
+    "previousOutputsPreserved": null,
+    "subsequentBuildPassed": null,
+    "editorResponsive": null
+  }
+}

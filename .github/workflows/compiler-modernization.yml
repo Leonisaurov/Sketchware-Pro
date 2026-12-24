@@ -314,12 +314,14 @@ jobs:
               .ci-artifacts/hotspot-project-builder/instrumentation.txt \
               pro.sketchware \
               HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED \
-              HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED && \
+              HOTSPOT_D8_FALLBACK=PASSED \
+              HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED \
+              HOTSPOT_RESULT_CACHE_JSON= && \
             bash .github/scripts/install-generated-project-apks.sh \
               .ci-artifacts/hotspot-project-builder/logcat.txt \
               .ci-artifacts/hotspot-project-builder
 
-      - name: Upload ProjectBuilder logs only
+      - name: Upload ProjectBuilder logs and machine-readable results
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -327,6 +329,56 @@ jobs:
           path: .ci-artifacts/hotspot-project-builder/**
           if-no-files-found: warn
           retention-days: 14
+
+  hotspot-device-arm64-artifact:
+    name: Build authorized HotSpot ARM64 device-test APKs
+    # Keep runtime-bearing artifacts disabled until legal approval and Actions scope are verified.
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install compile SDK and build tools
+        run: |
+          sdkmanager --install \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'platform-tools'
+
+      - name: Build HotSpot ARM64 app and instrumentation APKs
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            -PhotspotRuntimeEnabled=true \
+            -PhotspotResultCacheEnabled=true \
+            -PhotspotAbi=arm64-v8a \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+
+      - name: Upload short-lived ARM64 device-test APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-modernization-hotspot-arm64-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
 
   r8-corpus-representative:
     name: R8 corpus representative (branch dispatcher)

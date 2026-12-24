@@ -98,4 +98,12 @@ public class BuildMemoryBudgetPolicyTest {
         assertTrue(budget.recommendedHeapCeilingBytes > 512 * MIB);
         assertEquals(Long.MAX_VALUE, budget.effectiveHeapLimitBytes);
     }
+
+    @Test
+    public void workerLimitReducesConfiguredParallelismWithoutIncreasingIt() {
+        assertEquals(1, BuildMemoryBudgetPolicy.limitWorkers(4, 1));
+        assertEquals(2, BuildMemoryBudgetPolicy.limitWorkers(4, 2));
+        assertEquals(1, BuildMemoryBudgetPolicy.limitWorkers(1, 4));
+        assertEquals(1, BuildMemoryBudgetPolicy.limitWorkers(0, 0));
+    }
 }

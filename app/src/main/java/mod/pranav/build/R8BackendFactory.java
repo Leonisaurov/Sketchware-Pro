@@ -16,6 +16,6 @@ public final class R8BackendFactory {
         if (EMBEDDED_HOTSPOT.equals(selection)) {
             return new HotSpotCompilerBackend(context, configuredHotspotHeapBytes);
         }
-        return new R8Compiler();
+        return new R8Compiler(context);
     }
 }

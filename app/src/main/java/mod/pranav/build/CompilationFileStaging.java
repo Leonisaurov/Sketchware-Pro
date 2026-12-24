@@ -17,7 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
-final class CompilationFileStaging {
+public final class CompilationFileStaging {
     private final File outputDirectory;
     private final File mappingFile;
     private final File stagedOutputDirectory;
@@ -30,7 +30,7 @@ final class CompilationFileStaging {
     private final List<FileLock> fileLocks = new ArrayList<>();
     private final String requestId;
 
-    CompilationFileStaging(CompilationRequest request) throws IOException {
+    public CompilationFileStaging(CompilationRequest request) throws IOException {
         requestId = request.getRequestId();
         outputDirectory = new File(request.getOutputDirectory()).getCanonicalFile();
         mappingFile = new File(request.getMappingOutput()).getCanonicalFile();
@@ -51,11 +51,11 @@ final class CompilationFileStaging {
         lockFiles.sort(Comparator.comparing(File::getAbsolutePath));
     }
 
-    File getStagedOutputDirectory() {
+    public File getStagedOutputDirectory() {
         return stagedOutputDirectory;
     }
 
-    File getStagedMappingFile() {
+    public File getStagedMappingFile() {
         return stagedMappingFile;
     }
 
@@ -63,14 +63,14 @@ final class CompilationFileStaging {
         return outputDirectory;
     }
 
-    void prepare() throws IOException {
+    public void prepare() throws IOException {
         File outputParent = outputDirectory.getParentFile();
         if (outputParent != null && !outputParent.isDirectory() && !outputParent.mkdirs()) {
-            throw new IOException("Could not create R8 output parent: " + outputParent);
+            throw new IOException("Could not create compiler output parent: " + outputParent);
         }
         File mappingParent = mappingFile.getParentFile();
         if (mappingParent != null && !mappingParent.isDirectory() && !mappingParent.mkdirs()) {
-            throw new IOException("Could not create R8 mapping parent: " + mappingParent);
+            throw new IOException("Could not create compiler mapping parent: " + mappingParent);
         }
         try {
             acquireLock();
@@ -78,7 +78,8 @@ final class CompilationFileStaging {
             deleteRecursively(stagedOutputDirectory);
             deleteFile(stagedMappingFile);
             if (!stagedOutputDirectory.mkdirs() && !stagedOutputDirectory.isDirectory()) {
-                throw new IOException("Could not create staged R8 output: " + stagedOutputDirectory);
+                throw new IOException("Could not create staged compiler output: "
+                        + stagedOutputDirectory);
             }
         } catch (IOException | RuntimeException error) {
             try {
@@ -90,13 +91,13 @@ final class CompilationFileStaging {
         }
     }
 
-    void publish() throws IOException {
+    public void publish() throws IOException {
         if (fileLocks.size() != lockFiles.size()
                 || fileLocks.stream().anyMatch(lock -> !lock.isValid())) {
-            throw new IOException("R8 output is not locked for publication");
+            throw new IOException("Compiler output is not locked for publication");
         }
         if (!stagedMappingFile.exists() && !stagedMappingFile.createNewFile()) {
-            throw new IOException("R8 did not create its staged mapping file");
+            throw new IOException("Compiler did not create its staged mapping file");
         }
         int originalOutputs = (outputDirectory.exists() ? 1 : 0)
                 | (mappingFile.exists() ? 2 : 0);
@@ -123,7 +124,7 @@ final class CompilationFileStaging {
             moveAtomically(stagedMappingFile, mappingFile);
             publishedMapping = true;
             if (!transactionMarker.delete()) {
-                throw new IOException("Could not finish R8 output publication");
+                throw new IOException("Could not finish compiler output publication");
             }
             try {
                 deleteRecursively(backupOutputDirectory);
@@ -137,11 +138,11 @@ final class CompilationFileStaging {
             } catch (IOException rollbackError) {
                 error.addSuppressed(rollbackError);
             }
-            throw new IOException("Could not atomically publish R8 outputs", error);
+            throw new IOException("Could not atomically publish compiler outputs", error);
         }
     }
 
-    void cleanupStaging() throws IOException {
+    public void cleanupStaging() throws IOException {
         if (!lockOwnerMatches()) return;
         acquireLock(false);
         try {
@@ -154,14 +155,12 @@ final class CompilationFileStaging {
         }
     }
 
-    void cleanupFailedOutputs() throws IOException {
+    public void cleanupFailedOutputs() throws IOException {
         if (!lockOwnerMatches()) return;
         acquireLock(false);
         try {
             if (!lockOwnerMatches()) return;
             recoverInterruptedPublish();
-            deleteRecursively(outputDirectory);
-            deleteFile(mappingFile);
             deleteRecursively(stagedOutputDirectory);
             deleteFile(stagedMappingFile);
         } finally {
@@ -184,7 +183,7 @@ final class CompilationFileStaging {
                     lock = channel.tryLock();
                 } catch (OverlappingFileLockException error) {
                     IOException failure = new IOException(
-                            "R8 is already compiling to this output path", error);
+                            "A compiler is already compiling to this output path", error);
                     closeChannel(channel, failure);
                     throw failure;
                 } catch (IOException | RuntimeException error) {
@@ -193,7 +192,7 @@ final class CompilationFileStaging {
                 }
                 if (lock == null) {
                     IOException failure = new IOException(
-                            "R8 is already compiling to this output path");
+                            "A compiler is already compiling to this output path");
                     closeChannel(channel, failure);
                     throw failure;
                 }
@@ -281,7 +280,7 @@ final class CompilationFileStaging {
             if (outputWasMoved) moveAtomically(backupOutputDirectory, outputDirectory);
             if (mappingWasMoved) moveAtomically(backupMappingFile, mappingFile);
             if (!transactionMarker.delete()) {
-                throw new IOException("Could not clear interrupted R8 publication marker");
+                throw new IOException("Could not clear interrupted compiler publication marker");
             }
             return;
         }
@@ -296,7 +295,7 @@ final class CompilationFileStaging {
         if (hadOutput) moveAtomically(backupOutputDirectory, outputDirectory);
         if (hadMapping) moveAtomically(backupMappingFile, mappingFile);
         if (transactionMarker.exists() && !transactionMarker.delete()) {
-            throw new IOException("Could not clear interrupted R8 publication marker");
+            throw new IOException("Could not clear interrupted compiler publication marker");
         }
     }
 
@@ -306,7 +305,7 @@ final class CompilationFileStaging {
 
     private static void deleteFile(File file) throws IOException {
         if (file.exists() && !file.delete()) {
-            throw new IOException("Could not delete temporary R8 file: " + file);
+            throw new IOException("Could not delete temporary compiler file: " + file);
         }
     }
 

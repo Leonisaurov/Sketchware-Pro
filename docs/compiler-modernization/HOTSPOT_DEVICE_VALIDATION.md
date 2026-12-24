@@ -9,13 +9,53 @@ must be reported separately. Do not publish or share a runtime-bearing APK while
 in `RUNTIME_DISTRIBUTION.md` is unresolved.
 
 The existing `HotSpotProjectBuilderInstrumentationTest` covers a tiny generated Sketchware project:
-ART and HotSpot class-set/mapping equality, cold compilation, cache-hit restoration after deleting
-DEX/mapping, misses after dependency/rule/source changes, APK generation/signing, and timing logs.
-The test method itself does not install or launch its generated APKs; the CI workflow's follow-up
-script does. GitHub Actions run `51119302523` (commit `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`)
-passed this synthetic ProjectBuilder flow on an API 35 x86_64 emulator and installed/launched both
-generated APKs. That commit predates the cache code, so it is not cache evidence. No large real
-project or physical-device editor recovery has been validated.
+ART and HotSpot class-set/mapping equality, cold R8 runs, cache-hit restoration after deleting
+DEX/mapping, misses after dependency/rule/source/compiler-configuration changes, APK generation/signing,
+R8-stage timing logs, result-cache directory size, and a forced D8 fallback failure that must preserve
+the previously published DEX/mapping plus a successful D8 fallback that removes the stale mapping.
+Timings cover `ProjectBuilder.runR8()` only; Java
+compilation, resource compilation, APK assembly/signing, and peak memory are not measured. The test
+method itself does not install or launch its generated APKs; the CI workflow's follow-up script does.
+GitHub Actions run `51119302523` (commit `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`) passed this
+synthetic ProjectBuilder flow on an API 35 x86_64 emulator and installed/launched both generated
+APKs. That commit predates the cache and D8 failure checks, so it is not evidence for them. No large
+real project or physical-device editor recovery has been validated.
+
+## Run without a local Android development environment
+
+The ARM64 artifact job is hard-disabled in this branch. After the runtime redistribution/source review
+in `RUNTIME_DISTRIBUTION.md` is complete, an authorized maintainer must verify repository and
+organization Actions settings, then explicitly enable the job and set
+`SKETCHWARE_HOTSPOT_ARM64_DEVICE_TEST_LEGAL_APPROVAL=true`. Only then will a qualifying push build
+and upload `compiler-modernization-hotspot-arm64-apks-<commit>` for one day. No runtime-bearing
+artifact is currently available from this branch; this is not a release or production-default change.
+
+Download that artifact from the Actions run in a browser and extract the two APKs. On the host, install
+only Android SDK Platform-Tools (`adb`); Android Studio, Gradle, a JDK, and the full Android SDK are not
+needed. With USB debugging enabled on the SM-G781U, check whether Sketchware is already installed:
+
+```sh
+adb devices -l
+adb shell pm path pro.sketchware
+```
+
+If `pm path` returns an installed package, stop and use a disposable Android user/profile or a device
+without existing Sketchware data. The test APK is debug-signed and must not replace or uninstall a
+production installation without a backup and explicit authorization. On an isolated profile/device:
+
+```sh
+adb install -r -g app-debug.apk
+adb install -r -g app-debug-androidTest.apk
+adb shell am instrument -w -r pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s HotSpotProjectBuilderTest:I > device-logcat.txt
+sed -n 's/^.*HOTSPOT_RESULT_CACHE_JSON=//p' device-logcat.txt | tail -n 1 > production-device-results.json
+```
+
+The JSON is an instrumented generated-project smoke result, not a representative user-project
+baseline; [`results/production-device-run-template.json`](results/production-device-run-template.json)
+is the template for separately recorded real-project runs. For a real project, open the debug
+Sketchware app, use a disposable project copy, compare ART and HotSpot with the same project/settings,
+and record the recovery and cache workflows below.
 
 ## Build and instrumentation
 
@@ -44,7 +84,8 @@ Require the `HotSpotProjectBuilderInstrumentationTest` success marker, no skippe
 assertions, a child PID distinct from the editor PID, nonempty DEX and mapping outputs, matching ART
 and HotSpot DEX class sets, a cache hit with byte-identical DEX/mapping restoration, and cache misses
 after each tested input change. Save the complete instrumentation output, logcat, generated APKs,
-and DEX/mapping hashes as private test artifacts.
+the extracted JSON, and DEX/mapping hashes. Interpret heap and PSS fields according to their labels:
+completion snapshots and HotSpot heap ceilings are not peak measurements.
 
 ## Real-project and recovery matrix
 
@@ -67,8 +108,9 @@ child PID/exit category, PSS/RSS, DEX count/size, mapping hash, APK install resu
    small project. Repeat after a controlled HotSpot heap failure only if the disposable test setup
    can recover safely.
 6. **Consecutive builds/cache:** run cold HotSpot, repeat for a cache hit, then change source, rules,
-   and dependency JAR separately and require misses. Record cold and hit timings and validate the
-   restored DEX/mapping hashes. A cache-hit speedup is accepted only from measured device timings.
+   dependency JAR, and compiler configuration separately and require misses. Record cold and hit
+   timings, cache storage, and validate the restored DEX/mapping hashes. A cache-hit speedup is
+   accepted only from measured device timings.
 7. **Memory:** sample editor and child PSS during each run; preserve the budget log, process PID,
    configured `Xmx`, and peak/after-build memory. Do not infer native OOM solely from Java heap data.
 

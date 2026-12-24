@@ -18,6 +18,11 @@ import pro.sketchware.utility.FileUtil;
 
 public class DexCompiler {
     public static void compileDexFiles(ProjectBuilder builder) throws CompilationFailedException {
+        compileDexFiles(builder, new File(builder.yq.binDirectoryPath, "dex"));
+    }
+
+    public static void compileDexFiles(ProjectBuilder builder, File outputDirectory)
+            throws CompilationFailedException {
         int minApiLevel;
 
         try {
@@ -46,7 +51,7 @@ public class DexCompiler {
                 .setIntermediate(true)
                 .setMinApiLevel(minApiLevel)
                 .addLibraryFiles(libraryFiles)
-                .setOutput(new File(builder.yq.binDirectoryPath, "dex").toPath(), OutputMode.DexIndexed)
+                .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
                 .addProgramFiles(programFiles)
                 .build());
     }

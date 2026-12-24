@@ -14,10 +14,12 @@ is resolved.
 
 The budget reserves system memory and estimates editor memory outside its ART heap, then caps the
 recommended compiler heap by the configured HotSpot limit and 32-bit address-space limit. The
-backend applies the heap ceiling; `recommendedWorkers` is currently advisory and the requested worker
-count is still passed to R8. Missing/corrupt runtime failures are fail-closed but are not all treated
-as resource failures for automatic D8 fallback. Exercise editor recovery on device before proposing
-any policy change. No global backend, GC, compact-header, or worker default is changed.
+backend applies the heap ceiling and clamps R8's worker count to the memory recommendation without
+exceeding the project's configured count. ART and HotSpot report requested/effective workers; the
+HotSpot cache key and subprocess arguments use the same effective count. Missing/corrupt runtime
+failures are fail-closed but are not all treated as resource failures for automatic D8 fallback.
+Exercise editor recovery on device before proposing any backend-default change. ART remains the
+production default; no GC, compact-header, or configured worker default is changed.
 
 The installer verifies the bundled runtime archive before extraction and later accepts an extracted
 runtime when its launcher and SHA marker exist; it does not rehash every extracted file on each
@@ -25,6 +27,38 @@ launch. Thus in-place corruption can pass the marker check and fail at launch. J
 classified as OOM, while exit 137 is treated as service death rather than proven OOM. Output DEX and
 mapping files are staged with lock/rollback recovery, but physical editor-survival behavior is not
 validated here.
+
+## Morphe source comparison
+
+Identity was checked against the public sources at fixed revisions:
+
+- [`MorpheApp/morphe-manager`](https://github.com/MorpheApp/morphe-manager/tree/ad23db98208b8bd650a051ed70295890b5d660eb), commit `ad23db98208b8bd650a051ed70295890b5d660eb`.
+- [`MorpheApp/morphe-jvm`](https://github.com/MorpheApp/morphe-jvm/tree/eea3d096264aa21048329248e1ba45b771da3ec4), commit `eea3d096264aa21048329248e1ba45b771da3ec4`, release `jdk-25.0.5.1-3`.
+
+Morphe Manager patches existing Android APKs; it is not an Android Java-source-to-DEX build system.
+Its `EmbeddedJvm` starts the Java-based patcher in a process separate from ART, while `morphe-jvm`
+packages a Termux-built OpenJDK with Morphe-specific changes. This is relevant evidence for runtime
+isolation and packaging, but its patch workload, inputs, outputs, and memory profile are not
+equivalent to Sketchware's Java compilation, R8, DEX publication, and APK assembly pipeline.
+
+Compatible architectural lessons are a separately killable JVM process, pinned ABI-specific runtime
+inputs, explicit runtime availability/failure handling, and preserving provenance/notices. Sketchware
+already has its own HotSpot process runner and installer; no Morphe source has been copied. The
+manager repository is GPL-3.0, while the OpenJDK base uses GPL-2.0 with the Classpath Exception and
+the applied Termux/Morphe patches still require per-file provenance and license review. No code
+transfer should be considered without a separate compatibility and licensing review.
+
+| Aspect | Morphe evidence | Sketchware relevance |
+|---|---|---|
+| Runtime/execution | The patcher runs in the `:patcher` service process; its default embedded OpenJDK is a child process. ART is an alternate VM. | Sketchware's production default remains ART; its optional HotSpot compiler is already a child process. Keep backend policy unchanged until matched device evidence exists. |
+| Workload | Morphe patches an existing APK; it does not compile Sketchware Java sources or run this project's R8/D8 pipeline. | No direct performance or memory comparison is valid; compare only process and packaging patterns. |
+| Memory/failure | The `patcher-core` README describes a configurable heap budget based on device memory, a 512-MiB starting heap, child termination on cancellation, and ART fallback when the JVM cannot start. A public issue records exit 137 during memory pressure. | These are architectural observations, not proof that the same budget fits Sketchware. Preserve failure categories and existing DEX/mapping transactionally; distinguish startup failure from an OS-killed compiler. |
+| Dependencies/storage | Runtime archives are ABI-specific and checksum-pinned; packaging keeps required JDK modules, native libraries, source/recipe archives, and notices. | Reuse the provenance/checksum discipline, not the runtime or patches. Sketchware's staged DEX publication and app-cache lifecycle remain separate. |
+| Cache | The checked Morphe README/build configuration documents runtime packaging and patch execution, not a comparable Java-to-DEX/R8 result cache. | No cache equivalence or speedup can be inferred; validate Sketchware's production cache against its own invalidation matrix. |
+
+The upstream references are [`patcher-core`](https://github.com/MorpheApp/morphe-manager/tree/ad23db98208b8bd650a051ed70295890b5d660eb/patcher-core),
+[`morphe-jvm`](https://github.com/MorpheApp/morphe-jvm/tree/eea3d096264aa21048329248e1ba45b771da3ec4),
+and the [reported memory-pressure failure](https://github.com/MorpheApp/morphe-manager/issues/1169).
 
 ## Independently reviewable components
 
@@ -53,6 +87,20 @@ validated here.
    no completed official tests; it is exploratory, not accepted or proposed upstream.
 
 ## Reproducible demonstrations and measured results
+
+The production-oriented comparison table is intentionally unpopulated until actual matched
+Sketchware projects have been measured. A dash means **unmeasured**, not zero or “no regression”; the
+API 35 generated fixture and host-only R8 corpus do not fill these production cells.
+
+| Metric | Original baseline | Modernized ART | Experimental HotSpot | Optimized candidate |
+|---|---|---|---|---|
+| Cold build time | — | — | — | — |
+| Repeated build time | — | — | — | — |
+| Peak heap | — | — | — | — |
+| Peak total memory | — | — | — | — |
+| Maximum successful workload | — | — | — | — |
+| OOM behavior | — | — | — | — |
+| Output correctness | — | — | — | — |
 
 - Fresh host cache suite: `:app:testDebugUnitTest --tests mod.pranav.build.HotSpotResultCacheTest`;
   JUnit XML reports 10 tests, zero skips/failures/errors. The separate-JVM test took 1.294 seconds
@@ -84,8 +132,10 @@ validated here.
   5.3% but took 15.1% longer than the control median in one sample; no stable candidate benefit is
   claimed.
 - No cache speedup is claimed: the prior emulator run predates the cache code, while current host
-  process tests validate publication/restoration only. The workflow now requires an explicit cache
-  success marker, but that gate has not yet run remotely.
+  process tests validate publication/restoration only. The Android instrumentation now compares
+  ART and HotSpot with a shared dependency classpath and measures production-cache cold/hit, source,
+  dependency, rules, compiler-configuration invalidation, and cache-directory size; its current
+  fixture remains synthetic and the updated gate has not yet run remotely.
 - No current-commit Android workflow run is claimed. The feature-branch workflow is absent from
   default branch `main`, so manual dispatch is unavailable; the push-path-eligible `8943488` still
   produced no observed run despite the API reporting Actions enabled. The push-side restriction remains

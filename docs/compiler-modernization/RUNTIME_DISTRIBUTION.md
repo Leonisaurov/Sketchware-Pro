@@ -52,5 +52,7 @@ resolve and record all of the following:
    dependencies. Test that the APK includes them and that runtime extraction retains its legal files.
 4. Publish the exact corresponding source/patches and recipe with the same version/ABI identifiers
    and verify download/checksum availability before releasing any runtime-bearing APK.
-5. Keep the runtime opt-in and unpublished until the owner/legal review signs off. The Sketchware Pro
-   production default must not change as part of this licensing work.
+5. Keep the runtime opt-in and unpublished until the owner/legal review signs off. Only then may an
+   authorized maintainer enable the hard-disabled one-day ARM64 Actions test job and set
+   `SKETCHWARE_HOTSPOT_ARM64_DEVICE_TEST_LEGAL_APPROVAL=true`; it is not a public release mechanism.
+   The Sketchware Pro production default must not change as part of this licensing work.

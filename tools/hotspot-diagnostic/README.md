@@ -10,8 +10,8 @@ ADB-launched shell is required at runtime.
 
 The build requires the Android SDK platform `android-37.0`, Build Tools `37.0.0`, JDK 17+, network
 access, and enough disk for both runtime archives, the 400,000-class fixture, APKs, and extraction
-on a device. CI builds/tests x86_64 and also publishes an ARM64 app/instrumentation APK pair for
-physical-device testing. Build just the physical-device variant locally with:
+on a device. The feature-branch workflow does not run this standalone diagnostic app's x86_64 job or
+publish its ARM64 APK. Build the physical-device variant locally, after the licensing review, with:
 
 ```sh
 ./gradlew -p tools/hotspot-diagnostic :app:assembleDebug :app:assembleDebugAndroidTest
@@ -49,5 +49,7 @@ at least 2 GiB available to the app; the test refuses to claim a 512-MiB compari
 cannot safely attempt the 1-GiB run. Save the on-screen summary and instrumentation log. A result on
 CI x86_64 is not a Samsung ARM64 / Android 13 result.
 
-CI uploads the ARM64 pair separately as `compiler-modernization-hotspot-arm64-apks-<commit>`; that
-build artifact is for physical-device testing and is not run by the x86_64 emulator job.
+The gated `compiler-modernization-hotspot-arm64-apks-<commit>` artifact described in
+`docs/compiler-modernization/HOTSPOT_DEVICE_VALIDATION.md` is for the Sketchware production-path
+instrumentation, not this standalone diagnostic application. No diagnostic-app ARM64 artifact is
+currently uploaded by this branch's workflow.

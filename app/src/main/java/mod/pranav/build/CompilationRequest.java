@@ -85,6 +85,11 @@ public final class CompilationRequest {
         return workerCount;
     }
 
+    public CompilationRequest withWorkerCount(int workerCount) {
+        return new CompilationRequest(requestId, projectId, rules, configFiles, libraryFiles,
+                inputFiles, minApi, workerCount, outputDirectory, mappingOutput);
+    }
+
     public String getOutputDirectory() {
         return outputDirectory;
     }

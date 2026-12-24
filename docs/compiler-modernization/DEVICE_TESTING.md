@@ -67,9 +67,12 @@ adb install -r tools/hotspot-diagnostic/app/build/outputs/apk/androidTest/debug/
 adb shell am instrument -w -r pro.sketchware.hotspotdiagnostic.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-For CI-built APKs, download the `compiler-modernization-hotspot-arm64-apks-<commit>` artifact and
-install `hotspot-diagnostic-arm64-debug.apk` plus
-`hotspot-diagnostic-arm64-debug-androidTest.apk` from it.
+This branch's workflow does not upload an ARM64 artifact for the standalone diagnostic app. The
+separate one-day ARM64 artifact for the Sketchware production-path test is hard-disabled in this
+branch. After legal approval and verification of Actions settings, an authorized maintainer must
+explicitly enable the artifact job; see
+[`HOTSPOT_DEVICE_VALIDATION.md`](HOTSPOT_DEVICE_VALIDATION.md). Do not treat it as a diagnostic-app
+build or redistribute it before approval.
 
 The build needs network access and substantial free disk for the runtime, R8, fixture, and APK. After
 installation, the app's compiler inputs are bundled and the test runs offline. The 400k-class
@@ -85,12 +88,15 @@ are not physical Samsung ARM64 results.
 
 ## CI
 
-`.github/workflows/compiler-modernization.yml` runs unit tests and builds Sketchware plus the HotSpot
-diagnostic app and instrumentation APKs on pushes to `feat/compiler-modernization`. Separate API 35
-x86_64 emulator jobs independently install and run the Sketchware and HotSpot instrumentation
-suites, so an experimental runtime-build failure does not hide an ART-worker result. CI also builds
-and uploads an ARM64 HotSpot APK/instrumentation pair, but does not execute that variant. Each build
-uploads its APKs independently. The HotSpot CI job rejects a successful JUnit summary if the 400k
-memory comparison was skipped or its explicit pass marker is absent.
+`.github/workflows/compiler-modernization.yml` runs unit tests and the normal Sketchware build on
+pushes to `feat/compiler-modernization`; a separate API 35 x86_64 job exercises the runtime-enabled
+Sketchware ProjectBuilder path. The standalone HotSpot diagnostic-app jobs are not run by this
+feature-branch workflow. The ARM64 Sketchware production-path artifact job is hard-disabled in this
+branch. After legal approval and verification of Actions settings, an authorized maintainer may
+explicitly enable it; it is not produced by the ordinary branch workflow. The standalone diagnostic
+ARM64 job does not upload its APK pair. The HotSpot CI job rejects a successful JUnit summary if the
+400k memory comparison was skipped or its explicit pass marker is absent.
 If a hosted runner has no usable virtualization, its emulator job fails and the uploaded APKs can
-still be tested on a physical device using the steps above.
+still be tested on a physical device using the steps above; those ordinary APKs do not contain the
+experimental runtime. Physical HotSpot testing requires the separate, legally approved artifact job
+to be explicitly enabled by an authorized maintainer.

@@ -88,7 +88,7 @@ public final class CompilerWorker extends Service {
         }
         sendProgress(message.replyTo, request.getRequestId(), "R8 worker started");
         workerExecutor.execute(() -> {
-            CompilerBackend backend = new R8Compiler();
+            CompilerBackend backend = new R8Compiler(CompilerWorker.this);
             activeBackend = backend;
             if (cancelRequested) backend.cancel();
             CompilationResult result;

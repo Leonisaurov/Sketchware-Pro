@@ -51,8 +51,12 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         boolean published = false;
         long heapBytes = -1;
         int childPid = -1;
+        int requestedWorkerCount = Math.max(1, request.getWorkerCount());
+        int effectiveWorkerCount = -1;
         HotSpotResultCache resultCache = null;
         String cacheKey = null;
+        CompilationRequest effectiveRequest = request;
+        BuildMemoryBudgetPolicy.Budget budget = null;
         try {
             notifyProgress(listener, "Preparing the pinned HotSpot runtime");
             if (!pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {
@@ -65,7 +69,20 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + " does not match the selected build ABI "
                         + pro.sketchware.BuildConfig.HOTSPOT_ABI);
             }
-            if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+            if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                    requestedWorkerCount, effectiveWorkerCount);
+
+            budget = BuildMemoryBudgetManager.estimateHotSpot(
+                    context, configuredHeapBytes, "arm64-v8a".equals(runtime.abi)
+                            || "x86_64".equals(runtime.abi));
+            heapBytes = budget.recommendedHeapCeilingBytes / MIB * MIB;
+            effectiveWorkerCount = BuildMemoryBudgetPolicy.limitWorkers(
+                    requestedWorkerCount, budget.recommendedWorkers);
+            effectiveRequest = request.withWorkerCount(effectiveWorkerCount);
+            notifyProgress(listener, "HotSpot memory budget: Xmx=" + heapBytes / MIB
+                    + " MiB, workers=" + effectiveWorkerCount + "/" + requestedWorkerCount
+                    + " requested, available=" + budget.availableMemoryBytes
+                    + " bytes, pressure=" + budget.pressure);
 
             staging.prepare();
             boolean cacheHit = false;
@@ -74,7 +91,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         new File(context.getCacheDir(), "hotspot-r8-results-v1"),
                         RESULT_CACHE_MAX_BYTES);
                 try {
-                    cacheKey = HotSpotResultCache.keyFor(request, runtime.r8Version, runtime.r8Jar,
+                    cacheKey = HotSpotResultCache.keyFor(effectiveRequest,
+                            runtime.r8Version, runtime.r8Jar,
                             runtime.runtimeRelease, runtime.runtimeSha256, runtime.abi);
                     cacheHit = resultCache.restore(cacheKey, staging.getStagedOutputDirectory(),
                             staging.getStagedMappingFile());
@@ -84,7 +102,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                 }
             }
             if (cacheHit) {
-                if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+                if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                        requestedWorkerCount, effectiveWorkerCount);
                 staging.publish();
                 published = true;
                 List<String> dexPaths = dexPaths(staging.getOutputDirectory());
@@ -95,14 +114,11 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + " DEX file(s)");
                 BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
                         BuildDiagnostics.SUCCESS, "hotspot-r8-cache", "Reused a complete cached R8 result",
-                        "", -1, -1);
+                        "", -1, -1).withWorkerCounts(requestedWorkerCount,
+                        effectiveWorkerCount);
                 return CompilationResult.success(diagnostics, dexPaths);
             }
 
-            BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetManager.estimateHotSpot(
-                    context, configuredHeapBytes, "arm64-v8a".equals(runtime.abi)
-                            || "x86_64".equals(runtime.abi));
-            heapBytes = budget.recommendedHeapCeilingBytes / MIB * MIB;
             if (!budget.mayStartCompilation || heapBytes < 256L * MIB) {
                 String message = "HotSpot compilation was not started: system memory pressure is "
                         + budget.pressure + ", available=" + budget.availableMemoryBytes
@@ -110,12 +126,10 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + " bytes, runtime native reserve=" + budget.outsideHeapEstimateBytes
                         + " bytes. Close other apps and retry.";
                 return externalFailure(BuildDiagnostics.WORKER_REJECTED, message,
-                        "", heapBytes, childPid, null);
+                        "", heapBytes, childPid, null, requestedWorkerCount,
+                        effectiveWorkerCount);
             }
             int heapMiB = (int) Math.min(Integer.MAX_VALUE, heapBytes / MIB);
-            notifyProgress(listener, "HotSpot memory budget: Xmx=" + heapMiB
-                    + " MiB, available=" + budget.availableMemoryBytes
-                    + " bytes, pressure=" + budget.pressure);
 
             runDirectory = new File(new File(runtime.workspace, "runs"), UUID.randomUUID().toString());
             if (!runDirectory.mkdirs()) throw new IOException("Could not create HotSpot R8 work directory");
@@ -123,7 +137,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             Files.write(inlineRules.toPath(), String.join("\n", request.getRules())
                     .getBytes(StandardCharsets.UTF_8));
 
-            List<String> arguments = buildArguments(request, runtime, staging, inlineRules, heapMiB);
+            List<String> arguments = buildArguments(effectiveRequest, runtime, staging,
+                    inlineRules, heapMiB);
             notifyProgress(listener, "Running R8 " + runtime.r8Version
                     + " in the HotSpot child process");
             HotSpotProcessRunner runner = new HotSpotProcessRunner();
@@ -144,7 +159,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             childPid = processResult.processId > Integer.MAX_VALUE
                     ? -1 : (int) processResult.processId;
             if (processResult.cancelled || cancellationRequested.get()) {
-                return cancelled(heapBytes, childPid);
+                return cancelled(heapBytes, childPid, requestedWorkerCount, effectiveWorkerCount);
             }
             if (processResult.exitCode != 0) {
                 String output = processResult.output == null ? "" : processResult.output;
@@ -160,7 +175,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + (output.isEmpty() ? "" : ":\n" + output);
                 return externalFailure(category, message,
                         outOfMemory ? "java.lang.OutOfMemoryError" : "", heapBytes,
-                        childPid, null);
+                        childPid, null, requestedWorkerCount, effectiveWorkerCount);
             }
 
             List<String> stagedDexPaths = dexPaths(staging.getStagedOutputDirectory());
@@ -170,16 +185,19 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             if (!staging.getStagedMappingFile().isFile()) {
                 throw new IOException("HotSpot R8 did not produce the staged mapping file");
             }
-            if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+            if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                    requestedWorkerCount, effectiveWorkerCount);
+            List<String> dexPaths = new ArrayList<>(stagedDexPaths.size());
+            for (String stagedDexPath : stagedDexPaths) {
+                dexPaths.add(new File(staging.getOutputDirectory(),
+                        new File(stagedDexPath).getName()).getAbsolutePath());
+            }
             staging.publish();
             published = true;
-            List<String> dexPaths = dexPaths(staging.getOutputDirectory());
-            if (dexPaths.isEmpty()) {
-                throw new IOException("HotSpot R8 publication produced no DEX files");
-            }
             if (resultCache != null && cacheKey != null && !cancellationRequested.get()) {
                 try {
-                    String completedKey = HotSpotResultCache.keyFor(request, runtime.r8Version,
+                    String completedKey = HotSpotResultCache.keyFor(effectiveRequest,
+                            runtime.r8Version,
                             runtime.r8Jar, runtime.runtimeRelease, runtime.runtimeSha256, runtime.abi);
                     if (cacheKey.equals(completedKey) && !cancellationRequested.get()) {
                         boolean cached = resultCache.store(cacheKey, staging.getOutputDirectory(),
@@ -194,15 +212,18 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
                     BuildDiagnostics.SUCCESS, "hotspot-r8", "R8 produced " + dexPaths.size()
                             + " DEX file(s) with HotSpot " + runtime.runtimeRelease,
-                    "", heapBytes, childPid);
+                    "", heapBytes, childPid).withWorkerCounts(requestedWorkerCount,
+                    effectiveWorkerCount);
             return CompilationResult.success(diagnostics, dexPaths);
         } catch (Throwable error) {
             BuildDiagnostics details = BuildDiagnostics.fromThrowable(error,
                     cancellationRequested.get());
-            if (cancellationRequested.get()) return cancelled(heapBytes, childPid);
+            if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
+                    requestedWorkerCount, effectiveWorkerCount);
             notifyProgress(listener, "HotSpot R8 failed: " + details.getCategory());
             return externalFailure(details.getCategory(), details.getMessage(),
-                    details.getExceptionClass(), heapBytes, childPid, error);
+                    details.getExceptionClass(), heapBytes, childPid, error,
+                    requestedWorkerCount, effectiveWorkerCount);
         } finally {
             activeRunner = null;
             try {
@@ -261,16 +282,20 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         if (runner != null) runner.cancel();
     }
 
-    private static CompilationResult cancelled(long heapBytes, int childPid) {
+    private static CompilationResult cancelled(long heapBytes, int childPid,
+            int requestedWorkerCount, int effectiveWorkerCount) {
         return CompilationResult.failure(BuildDiagnostics.externalCompiler(
                 BuildDiagnostics.CANCELLED, "hotspot-r8", "HotSpot R8 compilation cancelled",
-                "java.util.concurrent.CancellationException", heapBytes, childPid), null);
+                "java.util.concurrent.CancellationException", heapBytes, childPid)
+                .withWorkerCounts(requestedWorkerCount, effectiveWorkerCount), null);
     }
 
     private static CompilationResult externalFailure(String category, String message,
-            String exceptionClass, long heapBytes, int childPid, Throwable failure) {
+            String exceptionClass, long heapBytes, int childPid, Throwable failure,
+            int requestedWorkerCount, int effectiveWorkerCount) {
         return CompilationResult.failure(BuildDiagnostics.externalCompiler(category, "hotspot-r8",
-                message, exceptionClass, heapBytes, childPid), failure);
+                message, exceptionClass, heapBytes, childPid)
+                .withWorkerCounts(requestedWorkerCount, effectiveWorkerCount), failure);
     }
 
     private static CompilationResult failure(BuildDiagnostics diagnostics, Throwable failure) {

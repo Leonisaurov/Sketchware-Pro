@@ -73,6 +73,6 @@ public final class BuildMemoryBudgetManager {
                 + " recommendedHeapCeiling=" + budget.recommendedHeapCeilingBytes
                 + " recommendedWorkers=" + budget.recommendedWorkers
                 + " mayStart=" + budget.mayStartCompilation
-                + " (recommendation only; not applied automatically)";
+                + " (worker recommendation caps the configured count)";
     }
 }

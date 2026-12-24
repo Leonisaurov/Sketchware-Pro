@@ -106,8 +106,10 @@ public final class HotSpotResultCacheTest {
         assertNotEquals(original, keyFor(request(root, source, library, config,
                         new String[]{"-dontshrink"}, 28, 4), r8Jar, "9.4.26", "25.0.5.1",
                 "runtime-sha", "x86_64"));
-        assertNotEquals(original, keyFor(request(root, source, library, config,
-                        new String[]{"-dontshrink"}, 26, 2), r8Jar, "9.4.26", "25.0.5.1",
+        CompilationRequest reducedWorkers = request.withWorkerCount(2);
+        assertEquals(request.getRequestId(), reducedWorkers.getRequestId());
+        assertEquals(2, reducedWorkers.getWorkerCount());
+        assertNotEquals(original, keyFor(reducedWorkers, r8Jar, "9.4.26", "25.0.5.1",
                 "runtime-sha", "x86_64"));
     }
 

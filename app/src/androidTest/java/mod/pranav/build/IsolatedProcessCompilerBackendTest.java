@@ -67,6 +67,13 @@ public final class IsolatedProcessCompilerBackendTest {
             assertTrue(result.getDiagnostics().getCategory() + ": "
                     + result.getDiagnostics().getMessage(), result.isSuccess());
             assertEquals(BuildDiagnostics.SUCCESS, result.getDiagnostics().getCategory());
+            assertTrue("Worker did not report its requested R8 worker count",
+                    result.getDiagnostics().getRequestedWorkerCount() > 0);
+            assertTrue("Worker did not report its effective R8 worker count",
+                    result.getDiagnostics().getEffectiveWorkerCount() > 0);
+            assertTrue("Worker count exceeded the request",
+                    result.getDiagnostics().getEffectiveWorkerCount()
+                            <= result.getDiagnostics().getRequestedWorkerCount());
             assertTrue("R8 returned no DEX files", !result.getDexPaths().isEmpty());
             assertTrue("Worker progress was not delivered", progress.stream()
                     .anyMatch(message -> message.equals("R8 worker started")));

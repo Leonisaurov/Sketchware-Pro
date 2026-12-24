@@ -171,6 +171,34 @@ public final class CompilationFileStagingTest {
     }
 
     @Test
+    public void failedCompilationPreservesPreviouslyPublishedOutputs() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-failure").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        CompilationFileStaging staging = new CompilationFileStaging(request(
+                "staging-failure-test", outputDirectory, mappingFile));
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            File previousDex = new File(outputDirectory, "classes.dex");
+            Files.writeString(previousDex.toPath(), "previous dex");
+            Files.writeString(mappingFile.toPath(), "previous mapping");
+            staging.prepare();
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "partial.dex").toPath(),
+                    "partial dex");
+            Files.writeString(staging.getStagedMappingFile().toPath(), "partial mapping");
+
+            staging.cleanupFailedOutputs();
+
+            assertEquals("previous dex", Files.readString(previousDex.toPath()));
+            assertEquals("previous mapping", Files.readString(mappingFile.toPath()));
+            assertFalse(new File(staging.getStagedOutputDirectory(), "partial.dex").exists());
+            assertFalse(staging.getStagedMappingFile().exists());
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
     public void interruptedPublishRestoresOutputsNotYetBackedUp() throws Exception {
         File root = Files.createTempDirectory("r8-staging-recovery").toFile();
         File outputDirectory = new File(root, "dex");
@@ -195,12 +223,11 @@ public final class CompilationFileStagingTest {
                     StandardCopyOption.ATOMIC_MOVE);
             Files.write(transactionMarker.toPath(), new byte[]{3});
 
-            staging.cleanupStaging();
+            staging.cleanupFailedOutputs();
 
             assertEquals("old dex", Files.readString(
                     new File(outputDirectory, "classes.dex").toPath()));
             assertEquals("old mapping", Files.readString(mappingFile.toPath()));
-            staging.cleanupFailedOutputs();
         } finally {
             deleteRecursively(root);
         }
@@ -268,7 +295,7 @@ public final class CompilationFileStagingTest {
             staging.prepare();
             return true;
         } catch (IOException error) {
-            if ("R8 is already compiling to this output path".equals(error.getMessage())) {
+            if ("A compiler is already compiling to this output path".equals(error.getMessage())) {
                 return false;
             }
             throw error;

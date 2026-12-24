@@ -41,6 +41,22 @@ fi
 
 adb logcat -d > "$log_directory/logcat.txt" 2>&1 || true
 adb shell dumpsys meminfo "$package" > "$log_directory/meminfo.txt" 2>&1 || true
+if ! python3 - "$log_directory/logcat.txt" "$log_directory/compiler-results.json" <<'PY'
+import json
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+marker = "HOTSPOT_RESULT_CACHE_JSON="
+records = [line.split(marker, 1)[1].strip() for line in source.splitlines() if marker in line]
+if records:
+    result = json.loads(records[-1])
+    pathlib.Path(sys.argv[2]).write_text(json.dumps(result, separators=(",", ":")) + "\n")
+PY
+then
+  echo "Could not parse the machine-readable compiler result from logcat."
+  test_status=1
+fi
 for required_marker in "${required_markers[@]}"; do
   if [[ -n "$required_marker" ]] \
       && ! grep -Fq -- "$required_marker" "$log_directory/logcat.txt"; then

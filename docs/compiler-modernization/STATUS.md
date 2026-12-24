@@ -908,9 +908,10 @@ public-domain) notices are present for the PoC.
 - **Production integration audit:** ART inline remains default; ART worker and HotSpot require
   explicit selection, and HotSpot also requires packaged runtime assets. HotSpot's budget uses
   available memory, system reserve, editor PSS outside the ART heap, configured heap, and address
-  space to set `Xmx`; its worker recommendation is advisory and the requested worker count still
-  reaches R8. Cancellation kills the reported child PID, Java OOM text is classified separately from
-  exit 137 (`SERVICE_DIED`), and DEX/mapping publication is staged with locking and rollback. The
+  space to set `Xmx`; ART and HotSpot now cap workers to the recommendation and report requested vs.
+  effective counts, with HotSpot's effective count included in cache identity and process arguments.
+  Cancellation kills the reported child PID, Java OOM text is classified separately from exit 137
+  (`SERVICE_DIED`), and DEX/mapping publication is staged with locking and rollback. The
   runtime archive is hash-checked on extraction, but an installed runtime tree is not fully rehashed;
   missing/corrupt runtime IO errors do not automatically select ART. These paths and editor survival
   have no physical-device evidence, so production defaults were not changed.
@@ -1048,3 +1049,50 @@ public-domain) notices are present for the PoC.
   artifact copy is safe. The successful candidate run and compressed HPROF remain outside Git under
   `/data/workspace`; no Android device, new Actions run, R8 upstream PR, production-default change,
   or runtime-bearing APK is claimed.
+
+## M4.7 follow-up — production failure safety and reproducible device evidence (2026-12-24)
+
+- **Checkpoint and preservation:** Local and remote `feat/compiler-modernization` both resolve to
+  `e0946bf34dc7aa6f0fe58e38f78c17d7a9e0c084`. The worktree also contains unrelated
+  `workspace/`, `hotspot-runtime/build/`, and `tools/r8-memory-lab/corpus/build/` artifacts; they are
+  preserved and excluded from this change.
+- **Production reliability fix:** `CompilationFileStaging.cleanupFailedOutputs()` now recovers an
+  interrupted publish and deletes only staged output, rather than deleting the last successfully
+  published DEX and mapping. D8 now also writes into the transaction's staged directory and publishes
+  only after successful compilation; a failed shrinker fallback leaves the prior DEX/mapping intact.
+  The ProjectBuilder emulator test forces a D8 error with a malformed class and verifies both prior
+  outputs. This is a distinct failure-safety change, not the completed staging-concurrency fix; it is
+  awaiting remote execution.
+- **Production worker adaptation:** ART inline, isolated ART, and HotSpot now clamp R8 worker counts
+  to the existing memory recommendation while preserving the configured count as an upper bound.
+  Requested/effective counts cross worker IPC, appear in diagnostics/JSON, and HotSpot uses the
+  effective count in both R8 arguments and cache identity. This is a production candidate, not a
+  measured memory/runtime win; matched device timing and pressure tests remain required.
+- **ProjectBuilder evidence setup:** The Android integration test now places the same dependency JAR
+  on the classpath before both ART and HotSpot runs. It records R8-stage cold/repeat timings, requested
+  and effective workers, output fingerprints, cache misses for dependency/rule/min-API/source changes,
+  D8 fallback failure preservation, and result-cache directory bytes, then emits JSON. This remains a
+  generated fixture, not a representative user-project benchmark; peak
+  heap and combined PSS are explicitly null, while completion snapshots and heap ceilings are labeled
+  separately. `results/production-device-run-template.json` keeps all not-yet-measured real-device
+  values null.
+- **Actions gate and budget:** `origin` is the public fork `Leonisaurov/Sketchware-Pro`; the latest
+  visible Compiler Modernization run (ID `51119302523`) took 8m10s, while the separate R8 memory
+  experiment was cancelled after 6h. Repository lookup for the new artifact-specific variable
+  `SKETCHWARE_HOTSPOT_ARM64_DEVICE_TEST_LEGAL_APPROVAL` returned 404. Actions-policy access returned
+  403 and the usage endpoint 404, so available minute/concurrency quotas and allowed-action policy
+  could not be verified. Organization-level variable inspection also returned 403 (`admin:org`
+  required), so the combined `vars` context is not fully known. The ARM64 upload job is hard-disabled
+  in this branch; an authorized maintainer must finish legal review and verify settings before
+  explicitly enabling it. No scope escalation or large campaign was requested/launched. Any eventual
+  artifact is one-day retention and requires approval.
+- **Current validation:** The instrumentation wrapper regression test, Bash syntax checks, JSON
+  template parse, and `git diff --check` passed locally. No local Gradle build was attempted because
+  only 93 MiB remained on `/data` (verified with `df`); the updated Android/R8 tests await the next
+  Actions run.
+  Physical Samsung validation, real-project capacity/cache results, peak memory, and production
+  baseline rows remain unmeasured.
+- **Related source research:** Fixed-revision Morphe identity, process-isolation architecture,
+  non-equivalent APK-patching workload, and license caution are documented in
+  `UPSTREAM_PROPOSAL.md`. No Morphe code was copied, no physical result is claimed, and no production
+  default or runtime distribution was changed.

@@ -175,4 +175,9 @@ public final class BuildMemoryBudgetPolicy {
                 physicalHeapBudget, addressSpaceLimit, effectiveHeapLimit, recommendedHeap,
                 recommendedWorkers, mayStartCompilation);
     }
+
+    public static int limitWorkers(int configuredWorkers, int recommendedWorkers) {
+        return Math.max(1, Math.min(Math.max(1, configuredWorkers),
+                Math.max(1, recommendedWorkers)));
+    }
 }

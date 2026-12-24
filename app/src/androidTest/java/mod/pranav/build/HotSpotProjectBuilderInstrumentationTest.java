@@ -533,7 +533,10 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 .put("hotspotPssAtCompletionKb", jsonValue(
                         hotspotDiagnostics.getProcessPssKb()))
                 .put("peakHeapBytes", JSONObject.NULL)
+                .put("peakCompilerPssKb", JSONObject.NULL)
+                .put("peakApplicationPssKb", JSONObject.NULL)
                 .put("peakCombinedPssKb", JSONObject.NULL));
+        results.put("gcOverheadMs", JSONObject.NULL);
         results.put("cache", new JSONObject()
                 .put("storageBytesAfterWorkflow", cacheStorageBytes)
                 .put("hitDexFingerprint", dexFingerprint)

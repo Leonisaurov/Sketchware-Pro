@@ -1072,10 +1072,10 @@ public-domain) notices are present for the PoC.
   on the classpath before both ART and HotSpot runs. It records R8-stage cold/repeat timings, requested
   and effective workers, output fingerprints, cache misses for dependency/rule/min-API/source changes,
   D8 fallback failure preservation, and result-cache directory bytes, then emits JSON. This remains a
-  generated fixture, not a representative user-project benchmark; peak
-  heap and combined PSS are explicitly null, while completion snapshots and heap ceilings are labeled
-  separately. `results/production-device-run-template.json` keeps all not-yet-measured real-device
-  values null.
+  generated fixture, not a representative user-project benchmark; peak heap, compiler/application/
+  combined PSS, and GC overhead are explicitly null, while completion snapshots and heap ceilings are
+  labeled separately. `results/production-device-run-template.json` keeps all not-yet-measured
+  real-device values null.
 - **Actions gate and budget:** `origin` is the public fork `Leonisaurov/Sketchware-Pro`; the latest
   visible Compiler Modernization run (ID `51119302523`) took 8m10s, while the separate R8 memory
   experiment was cancelled after 6h. Repository lookup for the new artifact-specific variable
@@ -1088,8 +1088,8 @@ public-domain) notices are present for the PoC.
   artifact is one-day retention and requires approval.
 - **Current validation:** The instrumentation-wrapper regression test, Bash syntax checks, JSON/YAML
   parsing, and `git diff --check` passed locally. No Gradle build was attempted because only 93 MiB
-  remained on `/data`. Commit `c5bf85e` is pushed, but no run was created for it: GitHub does not
-  register the feature-branch compiler workflow because it is absent from `main`, and dispatching its
+  remained on `/data`. The implementation is pushed, but no run was created: GitHub does not register
+  the feature-branch compiler workflow because it is absent from `main`, and dispatching its
   historical workflow ID `463036908` against the feature branch returned HTTP 404. The only
   registered Android CI workflow is main-only and contains a `host`-branch push step, so it was not
   dispatched; a safe feature-branch Android test remains blocked until an authorized maintainer

@@ -11,8 +11,11 @@ in `RUNTIME_DISTRIBUTION.md` is unresolved.
 The existing `HotSpotProjectBuilderInstrumentationTest` covers a tiny generated Sketchware project:
 ART and HotSpot class-set/mapping equality, cold compilation, cache-hit restoration after deleting
 DEX/mapping, misses after dependency/rule/source changes, APK generation/signing, and timing logs.
-It does not install or launch the generated project APK, exercise a large real project, or prove
-physical-device editor recovery.
+The test method itself does not install or launch its generated APKs; the CI workflow's follow-up
+script does. GitHub Actions run `51119302523` (commit `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`)
+passed this synthetic ProjectBuilder flow on an API 35 x86_64 emulator and installed/launched both
+generated APKs. That commit predates the cache code, so it is not cache evidence. No large real
+project or physical-device editor recovery has been validated.
 
 ## Build and instrumentation
 

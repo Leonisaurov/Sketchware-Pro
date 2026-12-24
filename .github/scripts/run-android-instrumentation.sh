@@ -6,7 +6,10 @@ test_apk="$2"
 target="$3"
 output="$4"
 package="$5"
-required_marker="${6:-}"
+required_markers=()
+if [[ "$#" -ge 6 ]]; then
+  required_markers=("${@:6}")
+fi
 log_directory=$(dirname "$output")
 mkdir -p "$log_directory"
 
@@ -38,8 +41,11 @@ fi
 
 adb logcat -d > "$log_directory/logcat.txt" 2>&1 || true
 adb shell dumpsys meminfo "$package" > "$log_directory/meminfo.txt" 2>&1 || true
-if [[ -n "$required_marker" ]] && ! grep -Fq "$required_marker" "$log_directory/logcat.txt"; then
-  echo "Required instrumentation evidence was not recorded: $required_marker"
-  test_status=1
-fi
+for required_marker in "${required_markers[@]}"; do
+  if [[ -n "$required_marker" ]] \
+      && ! grep -Fq -- "$required_marker" "$log_directory/logcat.txt"; then
+    echo "Required instrumentation evidence was not recorded: $required_marker"
+    test_status=1
+  fi
+done
 exit "$test_status"

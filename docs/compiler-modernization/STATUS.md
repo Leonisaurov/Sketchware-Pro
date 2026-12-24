@@ -921,12 +921,33 @@ public-domain) notices are present for the PoC.
   Commons Compress is Apache-2.0; XZ is public-domain/0BSD. Source/recipe archive hashes, the exact
   Morphe/Termux patch inventory, full per-file notice review, and legal confirmation of corresponding
   source obligations remain unresolved. Do not publish runtime-bearing APKs.
-- **Android and upstream readiness:** SDK `adb devices -l` found no attached device; the emulator
-  binary is absent. `HOTSPOT_DEVICE_VALIDATION.md` now specifies the Samsung SM-G781U Android 13
-  package: project compilation/APK execution, ART-limit case, cancellation, OOM recovery, consecutive
-  builds/cache invalidation, and memory capture. Workflow audit confirms the branch's normal APK job
-  uses the default `hotspotRuntimeEnabled=false`; the explicit runtime-enabled ProjectBuilder job
-  uploads logs only, not its APKs. No runtime-bearing APK is published by this push. No
-  physical/emulator test or cache speedup is claimed. The owner-level Actions HTTP 422 remains
-  unresolved and was not retried. The six-component English contribution proposal is in
-  `UPSTREAM_PROPOSAL.md`; no upstream PR was opened.
+- **Previously successful API 35 emulator integration:** GitHub Actions run `51119302523` on
+  2026-12-22 used commit `90cb331fbbcbcb3248daec1eeb036ca5d8ad3178`, before the cache implementation
+  (`b10f3e6`) and expanded ProjectBuilder cache assertions (`8f68385`). Its x86_64 API 35 emulator
+  run reported `OK (7 tests)`; the ProjectBuilder fixture compiled with ART and embedded HotSpot,
+  produced matching 65-class DEX sets and a nonempty 3,929-byte mapping, and packaged, installed,
+  and launched both generated APKs to the `HOTSPOT_PROJECT_APK_OK` marker. The reported
+  `hotspotHeapBytes=2653945856` is the configured heap ceiling, not observed heap use or process
+  memory. The retained artifact was `compiler-modernization-hotspot-project-builder-logs-90cb331...`
+  (artifact ID `17574100750`). This is synthetic-project emulator evidence only; it does not validate
+  cache behavior or speed, large-project ART OOM, ARM64, or a physical device.
+- **Cache integration gate:** The current instrumentation sets the cache opt-in but conditionally
+  skips its cache assertions if the build flag is false. The emulator wrapper previously required
+  only the general ProjectBuilder marker. It now supports multiple required log markers and the
+  workflow requires both `HOTSPOT_PROJECT_BUILDER_INTEGRATION=PASSED` and
+  `HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED`; the mocked-ADB regression test proves a missing cache
+  marker fails. This change has not yet run on GitHub Actions.
+- **Current Android/CI status:** As of this audit, no Actions run exists for `8acd82f`; the last
+  successful ProjectBuilder emulator evidence is the earlier run above. The local SDK has no
+  attached device and no emulator executable. `HOTSPOT_DEVICE_VALIDATION.md` retains the Samsung
+  SM-G781U Android 13 package for real-project compilation/APK execution, ART-limit failure,
+  cancellation, OOM recovery, cache invalidation, and memory capture. The normal APK workflow keeps
+  `hotspotRuntimeEnabled=false`; the explicit runtime-enabled ProjectBuilder job uploads logs only.
+  No runtime-bearing APK is published, and no upstream PR was opened. The prior owner-level
+  `workflow_dispatch` HTTP 422 was not retried.
+- **Remaining local source blocker:** A later disk check found only 10,461,184 bytes free on `/data`
+  (down from a prior 109,727,744-byte sample during this session); the machine still has OpenJDK 21
+  but not the JDK 11 source-build toolchain. Preserved caches, corpus, and build outputs were not
+  removed. The pinned R8 source build, source-level profiles, and any new R8 candidate remain blocked;
+  the 320-MiB host evidence above is not Android memory evidence. The six-component English
+  contribution proposal is in `UPSTREAM_PROPOSAL.md`.

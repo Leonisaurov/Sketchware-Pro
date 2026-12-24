@@ -26,20 +26,32 @@ adb() {
 export -f adb
 
 run_helper() {
-  FAKE_LOGCAT="$1" bash "$helper" app.apk test.apk target \
+  local fake_logcat="$1"
+  shift
+  FAKE_LOGCAT="$fake_logcat" bash "$helper" app.apk test.apk target \
       "$temporary_directory/instrumentation.txt" sample.package \
-      HOTSPOT_MEMORY_COMPARISON=PASSED \
+      "$@" \
       >"$temporary_directory/driver-output.txt" 2>&1
 }
 
-if ! run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED'; then
+if ! run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED
+I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED' \
+    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
   printf 'Instrumentation evidence gate rejected the explicit pass marker.\n' >&2
   exit 1
 fi
 
-if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=SKIPPED'; then
+if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED' \
+    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
+  printf 'Instrumentation evidence gate accepted a missing cache marker.\n' >&2
+  exit 1
+fi
+
+if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=SKIPPED
+I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED' \
+    HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
   printf 'Instrumentation evidence gate accepted a skipped memory comparison.\n' >&2
   exit 1
 fi
 
-printf 'Instrumentation memory-evidence gate tests passed.\n'
+printf 'Instrumentation evidence gate tests passed.\n'

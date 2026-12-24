@@ -198,7 +198,7 @@ jobs:
 
   android-instrumentation:
     name: R8 worker instrumentation (API 35)
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/feat/compiler-modernization'
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/feat/compiler-modernization'
     needs: build-and-unit-tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -245,7 +245,7 @@ jobs:
 
   hotspot-project-builder-instrumentation:
     name: Sketchware ProjectBuilder HotSpot integration (API 35)
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/feat/compiler-modernization'
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/feat/compiler-modernization'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

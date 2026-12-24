@@ -1102,20 +1102,22 @@ public-domain) notices are present for the PoC.
 
 ## M4.8 follow-up — host validation and device package (2026-12-24)
 
-- **Checkpoint:** Tested exact commit `767a02788326b4f20f35f34405573fb04940b751` on
-  `feat/compiler-modernization`; `origin/feat/compiler-modernization` resolved to the same SHA.
-  Existing untracked `workspace/`, `hotspot-runtime/build/`, and
+- **Checkpoint:** Code validation ran on exact commit `767a02788326b4f20f35f34405573fb04940b751`.
+  The device-package/status-only follow-up was committed and pushed as `4e4869eecf132c2bf2c1fd5fb20115bc5d792f6f`;
+  `origin/feat/compiler-modernization` resolves to that SHA, with no production code changes after
+  the tested commit. Existing untracked `workspace/`, `hotspot-runtime/build/`, and
   `tools/r8-memory-lab/corpus/build/` contents were preserved.
-- **Safe CI investigation:** GitHub lists Compiler modernization workflow ID `463036908` as active,
-  but the default-branch contents API returned 404 for
-  `.github/workflows/compiler-modernization.yml`. Its feature-branch definition has scoped push,
-  `pull_request` to `main`, and `workflow_dispatch` triggers. Dispatching it against the exact feature
-  ref returned HTTP 422, `Actions has been disabled for this repository`; the repository Actions
-  permissions API simultaneously reported `enabled=true` and `allowed_actions=all`, and the account
-  had repository admin permission. This contradiction remains unresolved; no settings changed, no
-  run was created, and no run ID exists for this checkpoint. The registered main Android workflow was
-  not dispatched because its release path and push-only `host` update are unrelated to this test.
-  The HotSpot ARM64 artifact job remains hard-disabled pending legal review.
+- **Safe CI investigation:** In the pushed fork `Leonisaurov/Sketchware-Pro`, Compiler modernization
+  workflow ID `463036908` is active and its feature-branch file has scoped push,
+  `pull_request` to `main`, and `workflow_dispatch` triggers; the default-branch contents API returns
+  404 for that file. Direct dispatch to `feat/compiler-modernization` returned HTTP 422,
+  `Actions has been disabled for this repository`, while the same fork's permissions API reported
+  `enabled=true`, `allowed_actions=all`, and the account had repository admin permission. The
+  contradiction remains unresolved. The documentation-only push does not match the workflow's
+  code-path filters; the most recent listed run remains ID `51119302523` on old commit `90cb331`.
+  No new run ID exists and no settings changed. The workflow and its reusable R8 corpus job contain
+  no branch-push/release step; the HotSpot ARM64 runtime artifact job remains hard-disabled pending
+  legal review.
 - **Unit tests:** With Gradle `9.8.2` and host JDK `21.0.12.1`,
   `:app:testDebugUnitTest` passed on the checkpoint: 29 tests, 0 failures, 0 skips. This includes
   9 `CompilationFileStagingTest` cases (transaction recovery, prior-output preservation, and

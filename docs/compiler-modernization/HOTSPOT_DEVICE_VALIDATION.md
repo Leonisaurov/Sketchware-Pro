@@ -87,6 +87,66 @@ after each tested input change. Save the complete instrumentation output, logcat
 the extracted JSON, and DEX/mapping hashes. Interpret heap and PSS fields according to their labels:
 completion snapshots and HotSpot heap ceilings are not peak measurements.
 
+## Small, medium, and large real-project workloads
+
+Prepare three disposable snapshots of actual Sketchware projects; a generated instrumentation
+fixture or synthetic R8 corpus does not count as a real-project tier:
+
+1. **Small:** the smallest nontrivial project that exercises normal Sketchware source generation and
+   DEX output.
+2. **Medium:** a typical multi-screen project with the dependencies and rules normally used by the
+   owner. Select it from the real project set, not by enlarging a synthetic fixture.
+3. **Large:** the largest representative project available. Prefer the exact project/settings that
+   previously reproduced an ART memory failure. If none is available, label it `largest_available`,
+   not as an OOM reproduction.
+
+Freeze a copy and record its input manifest/hash, program class count, ordered dependency JAR hashes,
+rules hash, min API, and multidex state. Run the same snapshot with cache disabled through the
+unmodified production baseline (record its exact commit and APK hash), current default ART inline,
+ART worker, and experimental HotSpot only when its runtime is locally authorized. Keep the requested
+workers and all other settings fixed where the backend permits; do not force undocumented ART heap
+limits. Compare successful DEX class sets, mapping semantics, and generated APK behavior. Use separate
+runs for cold compilation, an identical cache-hit repeat, and each source/dependency/rule/compiler
+configuration cache invalidation. Repeat successful timing configurations at least three times;
+preserve the project snapshot before any intentional OOM attempt.
+If the exact baseline source commit and APK are unavailable, mark that comparison unmeasured rather
+than treating the current build as its own baseline.
+
+The ProjectBuilder instrumentation's `HOTSPOT_RESULT_CACHE_JSON` is for its generated fixture only.
+For each real-project tier, copy
+[`results/production-device-run-template.json`](results/production-device-run-template.json) to a
+separate result file, fill its `workload` and `runs` fields from measured runs, and leave unsupported
+or unmeasured values `null` (never use zero as a placeholder). Include the baseline/current APK
+hashes and source commit. Do not copy fixture timings or completion-time memory snapshots into a
+real-project record.
+
+Start live log capture before a build and stop it after the run; do not clear the device log buffer:
+
+```sh
+adb logcat -b all -v epoch > device-logcat-live.txt
+```
+
+In a second terminal, sample editor, isolated ART worker, and (when known) HotSpot child PSS during
+the build. Obtain the HotSpot PID from the `R8 HotSpot PID=` progress line; leave `HOTSPOT_PID` empty
+for ART-only runs. Stop the loop with Ctrl-C after the build and retain the complete raw samples:
+
+```sh
+HOTSPOT_PID= # Set to the PID from the R8 HotSpot PID= progress line when available.
+while :; do
+  printf '\n=== %s ===\n' "$(date -u +%FT%TZ)"
+  adb shell dumpsys meminfo pro.sketchware
+  adb shell dumpsys meminfo pro.sketchware:r8_compiler
+  if [ -n "$HOTSPOT_PID" ]; then adb shell dumpsys meminfo "$HOTSPOT_PID"; fi
+  sleep 1
+done > pss-samples.txt
+```
+
+Also save `adb shell dumpsys activity processes`, the compiler budget/worker diagnostics, and SHA-256
+hashes for the APKs and outputs. Preserve logcat GC records only when the runtime actually emitted
+them. The current ProjectBuilder JSON reports GC overhead and peak heap/PSS as `null`, and the
+HotSpot child is not launched with explicit Java GC logging; do not infer GC frequency, pauses, or
+peak memory from completion snapshots or heap ceilings. Keep unavailable metrics `null`.
+
 ## Real-project and recovery matrix
 
 Use disposable copies of real projects and preserve the original project before any intentional
@@ -113,6 +173,13 @@ child PID/exit category, PSS/RSS, DEX count/size, mapping hash, APK install resu
    accepted only from measured device timings.
 7. **Memory:** sample editor and child PSS during each run; preserve the budget log, process PID,
    configured `Xmx`, and peak/after-build memory. Do not infer native OOM solely from Java heap data.
+
+After any failure or cancellation, wait for the worker/HotSpot child to exit and save logs, memory
+samples, exit classification, and hashes before retrying. Do not clear app data/cache or manually
+delete staged DEX, mapping, or transaction-marker files. Reopen the app and build the known-small
+snapshot first; verify the last successful DEX/mapping hashes are unchanged after a failed compile.
+If the small recovery build fails, stop and restore only the disposable project from its saved copy
+before attempting another large workload.
 
 Suggested collection commands (keep the original logs; do not clear them):
 

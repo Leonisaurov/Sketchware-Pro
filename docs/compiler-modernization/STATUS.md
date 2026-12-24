@@ -1099,3 +1099,51 @@ public-domain) notices are present for the PoC.
   non-equivalent APK-patching workload, and license caution are documented in
   `UPSTREAM_PROPOSAL.md`. No Morphe code was copied, no physical result is claimed, and no production
   default or runtime distribution was changed.
+
+## M4.8 follow-up — host validation and device package (2026-12-24)
+
+- **Checkpoint:** Tested exact commit `767a02788326b4f20f35f34405573fb04940b751` on
+  `feat/compiler-modernization`; `origin/feat/compiler-modernization` resolved to the same SHA.
+  Existing untracked `workspace/`, `hotspot-runtime/build/`, and
+  `tools/r8-memory-lab/corpus/build/` contents were preserved.
+- **Safe CI investigation:** GitHub lists Compiler modernization workflow ID `463036908` as active,
+  but the default-branch contents API returned 404 for
+  `.github/workflows/compiler-modernization.yml`. Its feature-branch definition has scoped push,
+  `pull_request` to `main`, and `workflow_dispatch` triggers. Dispatching it against the exact feature
+  ref returned HTTP 422, `Actions has been disabled for this repository`; the repository Actions
+  permissions API simultaneously reported `enabled=true` and `allowed_actions=all`, and the account
+  had repository admin permission. This contradiction remains unresolved; no settings changed, no
+  run was created, and no run ID exists for this checkpoint. The registered main Android workflow was
+  not dispatched because its release path and push-only `host` update are unrelated to this test.
+  The HotSpot ARM64 artifact job remains hard-disabled pending legal review.
+- **Unit tests:** With Gradle `9.8.2` and host JDK `21.0.12.1`,
+  `:app:testDebugUnitTest` passed on the checkpoint: 29 tests, 0 failures, 0 skips. This includes
+  9 `CompilationFileStagingTest` cases (transaction recovery, prior-output preservation, and
+  concurrency), 8 `BuildMemoryBudgetPolicyTest` cases (pressure and worker limits), 10
+  `HotSpotResultCacheTest` cases (identity, integrity, cancellation, and publication), and 2
+  cancellation-policy cases. The Gradle report is under `app/build/reports/tests/testDebugUnitTest/`.
+  The repository's 4-GiB Gradle heap exceeded the local test cgroup; a command-line 1.5-GiB heap,
+  512-MiB metaspace cap, one worker, and in-process Kotlin compilation allowed the real task to pass
+  without changing project build settings.
+- **Android integration compile:** `:app:assembleDebugAndroidTest` passed in 53 seconds and compiled
+  `HotSpotProjectBuilderInstrumentationTest` plus its generated fixture. It was not installed or
+  executed. `adb` is absent, no emulator executable is installed, and no physical device is attached;
+  therefore no current IPC, D8 fallback, generated APK execution, cache integration, or Samsung
+  instrumentation result is claimed. The wrapper regression test, Bash syntax checks, and
+  `git diff --check` also passed.
+- **Memory evidence boundary:** Existing host-only evidence remains in
+  `results/r8-9.4.26-openjdk-25/`: three repeated 67,660-class multidex runs at `-Xmx320m` passed
+  functional verification, and the 2026-12-23 comparisons exercise multiple heaps/workers on
+  OpenJDK 25. The phase profile is also host-only. These are CLI R8/corpus measurements, not matched
+  complete Sketchware production-baseline versus memory-aware ART/HotSpot tests; no new capacity
+  result or accepted optimization was produced in this follow-up. The previously rejected and
+  inconclusive candidates were not rerun.
+- **Device package:** `HOTSPOT_DEVICE_VALIDATION.md` now specifies real small/medium/large workload
+  selection, fixed-input backend comparisons, per-tier JSON from the existing unmeasured template,
+  live PSS/logcat collection, honest null GC/peak fields, and failed-build recovery. It remains an
+  owner-run procedure, not a physical measurement. ART remains the production default, HotSpot stays
+  experimental, and runtime-bearing APK distribution remains disabled.
+- **Disk and artifacts:** To create bounded test headroom, only the ignored project-generated JDK 17
+  and JDK 25 downloads under `build/r8-test-toolchains-20261224/` were removed; they are replaceable
+  toolchains, not benchmark outputs. `/data/workspace` profiles/corpora and other untracked trees were
+  not touched. 785 MiB remained on `/data` after the test builds.

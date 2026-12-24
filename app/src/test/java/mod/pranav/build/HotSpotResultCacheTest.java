@@ -9,6 +9,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipFile;
 
 import static org.junit.Assert.assertEquals;
@@ -87,6 +93,8 @@ public final class HotSpotResultCacheTest {
                 "runtime-sha", "x86_64"));
         assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
                 "changed-runtime-sha", "x86_64"));
+        assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.6",
+                "runtime-sha", "x86_64"));
         assertNotEquals(original, keyFor(request, r8Jar, "9.4.26", "25.0.5.1",
                 "runtime-sha", "arm64-v8a"));
 
@@ -99,6 +107,47 @@ public final class HotSpotResultCacheTest {
                 "runtime-sha", "x86_64"));
         assertNotEquals(original, keyFor(request(root, source, library, config,
                         new String[]{"-dontshrink"}, 26, 2), r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+    }
+
+    @Test
+    public void inputAndLibraryIdentityAndOrderContributeToTheKey() throws Exception {
+        File root = temporaryFolder.newFolder("cache-input-order");
+        File firstSource = write(root, "first-source.jar", "first-source");
+        File secondSource = write(root, "second-source.jar", "second-source");
+        File firstLibrary = write(root, "first-library.jar", "first-library");
+        File secondLibrary = write(root, "second-library.jar", "second-library");
+        File config = write(root, "config.pro", "-keep class sample.** { *; }");
+        File r8Jar = write(root, "r8.jar", "r8-9.4.26");
+        String[] configFiles = {config.getAbsolutePath()};
+        String[] rules = {"-dontshrink"};
+        String[] libraries = {firstLibrary.getAbsolutePath(), secondLibrary.getAbsolutePath()};
+        String[] inputs = {firstSource.getAbsolutePath(), secondSource.getAbsolutePath()};
+        CompilationRequest originalRequest = new CompilationRequest("cache-order", rules,
+                configFiles, libraries, inputs, 26, 4,
+                new File(root, "out.dex").getAbsolutePath(),
+                new File(root, "mapping.txt").getAbsolutePath());
+        String original = keyFor(originalRequest, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64");
+
+        CompilationRequest reversedInputs = new CompilationRequest("cache-order", rules,
+                configFiles, libraries,
+                new String[]{secondSource.getAbsolutePath(), firstSource.getAbsolutePath()},
+                26, 4, new File(root, "out.dex").getAbsolutePath(),
+                new File(root, "mapping.txt").getAbsolutePath());
+        assertNotEquals(original, keyFor(reversedInputs, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+
+        CompilationRequest reversedLibraries = new CompilationRequest("cache-order", rules,
+                configFiles,
+                new String[]{secondLibrary.getAbsolutePath(), firstLibrary.getAbsolutePath()},
+                inputs, 26, 4, new File(root, "out.dex").getAbsolutePath(),
+                new File(root, "mapping.txt").getAbsolutePath());
+        assertNotEquals(original, keyFor(reversedLibraries, r8Jar, "9.4.26", "25.0.5.1",
+                "runtime-sha", "x86_64"));
+
+        Files.writeString(secondLibrary.toPath(), "transitive-library-revised");
+        assertNotEquals(original, keyFor(originalRequest, r8Jar, "9.4.26", "25.0.5.1",
                 "runtime-sha", "x86_64"));
     }
 
@@ -157,7 +206,12 @@ public final class HotSpotResultCacheTest {
         assertFalse(cache.store(key(3), dexDirectory, missingMapping));
 
         File mapping = write(root, "mapping.txt", "mapping");
-        assertFalse(cache.store(key(4), dexDirectory, mapping, () -> true));
+        Files.write(mapping.toPath(), new byte[128 * 1024]);
+        AtomicInteger cancellationChecks = new AtomicInteger();
+        assertFalse(cache.store(key(4), dexDirectory, mapping,
+                () -> cancellationChecks.incrementAndGet() >= 4));
+        assertTrue("Cache store did not reach mid-stream cancellation",
+                cancellationChecks.get() >= 4);
         File[] afterCancelledStore = cacheDirectory.listFiles();
         assertTrue(afterCancelledStore == null || afterCancelledStore.length == 0);
 
@@ -170,6 +224,45 @@ public final class HotSpotResultCacheTest {
         try (ZipFile zip = new ZipFile(files[0])) {
             assertNotNull(zip.getEntry("mapping.txt"));
             assertNotNull(zip.getEntry("classes.dex"));
+        }
+    }
+
+    @Test
+    public void concurrentStoresPublishACompleteRestorableEntry() throws Exception {
+        File root = temporaryFolder.newFolder("cache-concurrent-store");
+        HotSpotResultCache cache = new HotSpotResultCache(new File(root, "cache"),
+                1024 * 1024);
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        Files.writeString(new File(dexDirectory, "classes.dex").toPath(), "dex-one");
+        Files.writeString(new File(dexDirectory, "classes2.dex").toPath(), "dex-two");
+        File mapping = write(root, "mapping.txt", "sample.Type -> a:\n");
+        String key = key(9);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> firstStore = executor.submit(() -> {
+                start.await();
+                return cache.store(key, dexDirectory, mapping);
+            });
+            Future<Boolean> secondStore = executor.submit(() -> {
+                start.await();
+                return cache.store(key, dexDirectory, mapping);
+            });
+            start.countDown();
+            assertTrue(firstStore.get(10, TimeUnit.SECONDS));
+            assertTrue(secondStore.get(10, TimeUnit.SECONDS));
+
+            File stagedDirectory = new File(root, "staged-dex");
+            File stagedMapping = new File(root, "staged-mapping.txt");
+            assertTrue(cache.restore(key, stagedDirectory, stagedMapping));
+            assertEquals("dex-one", Files.readString(
+                    new File(stagedDirectory, "classes.dex").toPath()));
+            assertEquals("dex-two", Files.readString(
+                    new File(stagedDirectory, "classes2.dex").toPath()));
+            assertEquals("sample.Type -> a:\n", Files.readString(stagedMapping.toPath()));
+        } finally {
+            executor.shutdownNow();
         }
     }
 

@@ -277,6 +277,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --max-workers=2 \
             -PhotspotRuntimeEnabled=true \
+            -PhotspotResultCacheEnabled=true \
             -PhotspotAbi=x86_64 \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest

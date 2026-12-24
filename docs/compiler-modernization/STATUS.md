@@ -809,3 +809,63 @@ public-domain) notices are present for the PoC.
   because Actions execution is blocked at the fork level. The exact Gradle corpus build,
   phase-specific R8 profile, Android HotSpot measurements, and internal R8 optimization experiment
   remain outstanding; no source candidate was integrated without evidence.
+
+## M4.5 follow-up — 2026-12-23 (extended HotSpot matrix and cache audit)
+
+- **Checkpoint and provenance:** Continued from `999c9fa` on `feat/compiler-modernization`. All
+  measured inputs use official R8 9.4.26 (`870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`),
+  OpenJDK `25.0.5.1`, and API 26 library inputs. The tracked summary is
+  `results/r8-9.4.26-openjdk-25/hotspot-extended-comparison-2026-12-23.csv`; raw result directories
+  and the original corpus under `/data/workspace/junie-r8-corpus-25.0.5/` were left intact.
+- **Scaled matrix:** At 11,660 classes / 128 MiB / three samples, compact-header's strict paired
+  comparison was slower by 2.52 s median, +13,760 KiB RSS, -7,168 KiB post-GC heap and -652 ms GC
+  pause. Five separately blocked candidates compared `Xms32`, Serial, Serial+compact, and 1/2 workers;
+  control position was rotated across blocks. Dispersion and order effects were large, so no
+  combination was accepted. Rep-1 outputs for all seven configurations passed the scaled corpus
+  verifier (one DEX, 360,603 bytes).
+- **Multidex matrix:** At 67,660 classes / 384 MiB / three matched samples, compact headers reduced
+  median time by 2.16 s and GC pause by 1.53 s, but increased median RSS by 2,124 KiB and did not
+  change peak heap. Serial reduced RSS by 30,276 KiB but added 12.91 s of GC pauses; Serial+compact
+  added 5.33 s of pauses. `Xms32` was near neutral, workers=1 was slower, and workers=2 had a highly
+  dispersed control comparison. The separately preserved `functional-multidex-validated-2026-12-23`
+  outputs for all seven configurations passed (three DEX, 8,812,967 bytes); the metrics-only matrix
+  directory itself did not retain DEX/mapping files.
+- **Large synthetic load:** At 200,000 classes / 512 MiB / three matched samples, compact headers
+  lowered the paired GC-pause delta by 7.32 s but increased median RSS by 31,052 KiB. Candidate raw
+  median time was 161.73 s versus 148.18 s for control, while the paired median delta was -6.45 s;
+  this disagreement and its dispersion show order/load sensitivity. Both variants produced
+  5,005,972 DEX bytes; no corpus-semantic validator exists for this synthetic input. Do not combine
+  or generalize the small-corpus gains.
+- **Minimum-heap sweep:** At 256 MiB, G1 control, compact headers, `Xms32`, Serial, workers=1 and
+  workers=2 ended in `JAVA_OOM`; Serial+compact timed out at 300 s with 240,578 ms GC pauses. At
+  288 MiB, G1 control and compact both succeeded (261.02 s and 162.62 s respectively); Serial,
+  Serial+compact and `Xms32` also succeeded, while workers=1 OOMed. The workers=2 result is only one
+  success at 324.02 s under a 600-s retry after an empty first result file. All variants succeeded
+  in the single 320-MiB sweep. These are exploratory one-shot feasibility results with
+  `PRESERVE_DEX_OUTPUT=0`, not repeated functional builds; 272 MiB was not tested. No configuration
+  demonstrated a lower minimum than G1 at the tested points; the lowest repeated and functionally
+  verified heap remains 384 MiB. Raw attempts are preserved under
+  `/data/workspace/junie-r8-corpus-25.0.5/extended-minheap-{256,288,320}m-2026-12-23/`.
+- **Runtime policy:** `HotSpotCompilerBackend` passes `-Xmx` but no GC, `-Xms`, or compact-header
+  flags. Host OpenJDK 25 reports G1 enabled and compact headers disabled by default; the packaged
+  Android runtime's effective flags have not been read on device. No adaptive policy was added, and
+  ART, the original backend, and existing user controls remain unchanged.
+- **Cache audit and tests:** `ProjectBuilder.runR8()` supplies program JARs, the effective classpath,
+  rule/config files, min API and worker count. Cache keys hash ordered canonical paths and contents,
+  R8 JAR/version, runtime release/hash and ABI; external file-valued ProGuard rules bypass reuse.
+  ZIP checksums, cancellation, transactional output staging, size eviction and same-process writer
+  serialization are covered. Cross-process lock behavior was not verified. Nine test cases are
+  listed in the JUnit XML with zero failures/errors; Gradle reported the unit test and Android-test
+  compile tasks `UP-TO-DATE` during this run, so they were not force-rebuilt here.
+- **Real-builder integration:** `HotSpotProjectBuilderInstrumentationTest` now runs `ProjectBuilder`
+  cold and repeated, deletes DEX/mapping before the cache-hit call to prove restoration, changes a
+  classpath JAR/rule/source to require misses, and logs timings/fingerprints. The existing emulator
+  job opts the cache in only for this integration test; the app default stays off. Instrumentation
+  was not run locally; Actions remains blocked by the previously diagnosed HTTP 422, and no Samsung
+  SM-G781U / Android 13 device was available.
+- **R8 source profiling:** No R8 source checkout is present locally; repository searches found only
+  the pinned binary and harness. The whole-run JFR still cannot attribute `IdentityHashMap` samples
+  to phases/symbols. No phase markers, unminified source build, new internal candidate, or candidate
+  patch was produced; rejected A/B were not revisited. Do not redistribute runtime binaries while
+  licensing review is pending. Do not retry Actions or open an upstream PR until the owner resolves
+  the restriction.

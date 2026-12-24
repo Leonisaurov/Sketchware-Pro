@@ -924,6 +924,9 @@ public-domain) notices are present for the PoC.
 - **Android and upstream readiness:** SDK `adb devices -l` found no attached device; the emulator
   binary is absent. `HOTSPOT_DEVICE_VALIDATION.md` now specifies the Samsung SM-G781U Android 13
   package: project compilation/APK execution, ART-limit case, cancellation, OOM recovery, consecutive
-  builds/cache invalidation, and memory capture. No physical/emulator test or cache speedup is
-  claimed. The owner-level Actions HTTP 422 remains unresolved and was not retried. The six-component
-  English contribution proposal is in `UPSTREAM_PROPOSAL.md`; no upstream PR was opened.
+  builds/cache invalidation, and memory capture. Workflow audit confirms the branch's normal APK job
+  uses the default `hotspotRuntimeEnabled=false`; the explicit runtime-enabled ProjectBuilder job
+  uploads logs only, not its APKs. No runtime-bearing APK is published by this push. No
+  physical/emulator test or cache speedup is claimed. The owner-level Actions HTTP 422 remains
+  unresolved and was not retried. The six-component English contribution proposal is in
+  `UPSTREAM_PROPOSAL.md`; no upstream PR was opened.

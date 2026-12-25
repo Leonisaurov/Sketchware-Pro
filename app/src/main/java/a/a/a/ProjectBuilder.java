@@ -47,7 +47,6 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Set;
@@ -91,6 +90,7 @@ import mod.pranav.build.IsolatedProcessCompilerBackend;
 import mod.pranav.build.JarBuilder;
 import mod.pranav.build.R8BackendFactory;
 import mod.pranav.build.R8Compiler;
+import mod.pranav.build.StagedDexCompilation;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.util.library.BuiltInLibraryManager;
@@ -397,30 +397,12 @@ public class ProjectBuilder {
     }
 
 
-    /**
-     * Places DEX files in the bin directory as classes.dex, classes2.dex, ... without merging them.
-     * R8 already produced correctly sized, indexed DEX files, and merging them again with dx's DexMerger
-     * can overflow its buffers. Only valid for minSdkVersion >= 21, where multiple DEX files are supported natively.
-     *
-     * @param dexes All DEX files that belong into the app, including R8's output in the "dex" directory
-     * @throws IOException Thrown if a DEX file couldn't be copied
-     */
-    private void placeDexesWithoutMerging(List<File> dexes) throws IOException {
-        File binDirectory = new File(yq.binDirectoryPath);
-
-        /* Remove stale DEX files from previous builds */
-        File[] existing = binDirectory.listFiles();
-        if (existing != null) {
-            for (File file : existing) {
-                if (file.isFile() && file.getName().matches("classes\\d*\\.dex")) {
-                    file.delete();
-                }
-            }
-        }
-
+    /** Returns the R8 DEX outputs first, followed by library DEX inputs without copying them. */
+    private ArrayList<File> getDexesWithoutMerging(List<File> dexes) {
         /* R8's output goes first, in numeric order */
         List<File> r8Dexes = new ArrayList<>();
-        File[] r8Output = new File(binDirectory, "dex").listFiles((dir, name) -> name.endsWith(".dex"));
+        File[] r8Output = new File(yq.binDirectoryPath, "dex")
+                .listFiles((dir, name) -> name.endsWith(".dex"));
         if (r8Output != null) {
             r8Dexes.addAll(Arrays.asList(r8Output));
         }
@@ -437,24 +419,13 @@ public class ProjectBuilder {
             }
         }
 
-        int number = 1;
-        for (File dex : ordered) {
-            String name = number == 1 ? "classes.dex" : "classes" + number + ".dex";
-            Files.copy(dex.toPath(), new File(binDirectory, name).toPath(), StandardCopyOption.REPLACE_EXISTING);
-            number++;
-        }
+        return new ArrayList<>(ordered);
     }
 
-    /**
-     * Merges DEX files using D8 into classes.dex, classes2.dex, etc.
-     *
-     * @param outputDirectory Directory where merged DEX files will be written.
-     * @param dexes List of DEX files to merge.
-     * @throws Exception Thrown if D8 fails to merge DEX files.
-     */
-    private void dexLibraries(File outputDirectory, List<File> dexes) throws Exception {
+    /** Merges DEX files with D8 and transactionally publishes the indexed output set. */
+    private List<File> dexLibraries(File outputDirectory, List<File> dexes) throws Exception {
         if (dexes == null || dexes.isEmpty()) {
-            return;
+            return new ArrayList<>();
         }
 
         int minApiLevel;
@@ -464,25 +435,22 @@ public class ProjectBuilder {
         } catch (NumberFormatException e) {
             minApiLevel = 21;
         }
-
-        File[] existingDexFiles = outputDirectory.listFiles((dir, name) -> name.startsWith("classes") && name.endsWith(".dex"));
-        if (existingDexFiles != null) {
-            for (File existingDex : existingDexFiles) {
-                existingDex.delete();
-            }
-        }
+        final int mergeMinApiLevel = minApiLevel;
 
         Collection<Path> dexPaths = new LinkedList<>();
         for (File dexFile : dexes) {
             dexPaths.add(dexFile.toPath());
         }
 
-        D8.run(D8Command.builder()
-                .setMode(CompilationMode.RELEASE)
-                .setMinApiLevel(minApiLevel)
-                .addProgramFiles(dexPaths)
-                .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
-                .build());
+        File mappingFile = new File(outputDirectory.getParentFile(),
+                "." + outputDirectory.getName() + "-mapping");
+        return StagedDexCompilation.compile(outputDirectory, mappingFile, stagedOutputDirectory ->
+                D8.run(D8Command.builder()
+                        .setMode(CompilationMode.RELEASE)
+                        .setMinApiLevel(mergeMinApiLevel)
+                        .addProgramFiles(dexPaths)
+                        .setOutput(stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
+                        .build()));
     }
 
     /**
@@ -596,7 +564,9 @@ public class ProjectBuilder {
     }
 
     public void buildApk() throws By {
-        String firstDexPath = dexesToAddButNotMerge.isEmpty() ? yq.classesDexPath : dexesToAddButNotMerge.remove(0).getAbsolutePath();
+        boolean hasExplicitDexInputs = !dexesToAddButNotMerge.isEmpty();
+        String firstDexPath = hasExplicitDexInputs
+                ? dexesToAddButNotMerge.remove(0).getAbsolutePath() : yq.classesDexPath;
         try {
             ApkBuilder apkBuilder = new ApkBuilder(new File(yq.unsignedUnalignedApkPath), new File(yq.resourcesApkPath), new File(firstDexPath), null, null, System.out);
 
@@ -621,7 +591,7 @@ public class ProjectBuilder {
                 apkBuilder.addNativeLibraries(new File(nativeLibraryDirectory));
             }
 
-            if (dexesToAddButNotMerge.isEmpty()) {
+            if (!hasExplicitDexInputs) {
                 List<String> dexFiles = FileUtil.listFiles(yq.binDirectoryPath, "dex");
                 for (String dexFile : dexFiles) {
                     if (!Uri.fromFile(new File(dexFile)).getLastPathSegment().equals("classes.dex")) {
@@ -734,16 +704,17 @@ public class ProjectBuilder {
 
         if (settings.getMinSdkVersion() < 21 || !yq.N.isDebugBuild) {
             try {
-                dexLibraries(new File(yq.binDirectoryPath), dexes);
+                File mergedDexDirectory = new File(yq.binDirectoryPath, "merged-dex");
+                dexesToAddButNotMerge = new ArrayList<>(dexLibraries(mergedDexDirectory, dexes));
             } catch (Exception | OutOfMemoryError | StackOverflowError e) {
                 if (settings.getMinSdkVersion() < 21) {
                     throw e;
                 }
 
-                /* dx's DexMerger can overflow on big inputs (BufferOverflowException), ART supports multiple DEX files natively */
-                LogUtil.e(TAG, "Merging DEX files failed, placing them without merging", new RuntimeException(e));
-                placeDexesWithoutMerging(dexes);
-                dexesToAddButNotMerge = new ArrayList<>();
+                /* ART supports multiple DEX files natively, so keep the inputs separate. */
+                LogUtil.e(TAG, "Merging DEX files failed, keeping source DEX files separate",
+                        new RuntimeException(e));
+                dexesToAddButNotMerge = getDexesWithoutMerging(dexes);
             }
             LogUtil.d(TAG, "Merging DEX files took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
         } else {

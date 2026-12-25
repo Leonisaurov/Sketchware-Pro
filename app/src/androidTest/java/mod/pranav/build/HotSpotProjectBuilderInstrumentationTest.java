@@ -14,7 +14,11 @@ import android.util.Log;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.android.tools.r8.CompilationMode;
 import com.android.tools.r8.CompilationFailedException;
+import com.android.tools.r8.D8;
+import com.android.tools.r8.D8Command;
+import com.android.tools.r8.OutputMode;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.Assume;
@@ -27,9 +31,14 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.TreeSet;
@@ -122,6 +131,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             builder.compileJavaCode();
             extractProgramClasses(InstrumentationRegistry.getInstrumentation().getContext(),
                     classesDirectory);
+            assertD8MergeFailurePreservesPublishedOutputs(projectDirectory);
             ProguardHandler settings = builder.proguard;
             settings.setProguardEnabled(true);
             settings.setR8Enabled(true);
@@ -150,6 +160,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             assertTrue("ART produced no DEX classes", !artDexClasses.isEmpty());
             assertTrue("ART mapping is empty or missing",
                     mappingFile.isFile() && mappingFile.length() > 0);
+            assertD8MergeSuccess(projectDirectory, dexDirectory, artDexClasses);
             builder.getDexFilesReady();
             builder.buildApk();
             builder.signDebugApk();
@@ -422,6 +433,70 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             }
         }
         return classes;
+    }
+
+    private static void assertD8MergeFailurePreservesPublishedOutputs(File projectDirectory)
+            throws Exception {
+        File outputDirectory = new File(projectDirectory, "bin/merged-dex");
+        assertTrue("Could not create D8 merge output directory", outputDirectory.mkdirs());
+        File previousPrimary = new File(outputDirectory, "classes.dex");
+        File previousSecondary = new File(outputDirectory, "classes2.dex");
+        writeText(previousPrimary, "previous-primary-dex");
+        writeText(previousSecondary, "previous-secondary-dex");
+        String primarySha256 = sha256(previousPrimary);
+        String secondarySha256 = sha256(previousSecondary);
+        File malformedDex = new File(projectDirectory, "malformed-merge-input.dex");
+        writeText(malformedDex, "not a DEX file");
+        File mappingPlaceholder = new File(projectDirectory, "bin/.merged-dex-mapping");
+
+        Exception mergeFailure = null;
+        try {
+            StagedDexCompilation.compile(outputDirectory, mappingPlaceholder, stagedOutput ->
+                    D8.run(D8Command.builder()
+                            .setMode(CompilationMode.RELEASE)
+                            .setMinApiLevel(26)
+                            .addProgramFiles(malformedDex.toPath())
+                            .setOutput(stagedOutput.toPath(), OutputMode.DexIndexed)
+                            .build()));
+        } catch (Exception error) {
+            mergeFailure = error;
+        }
+
+        assertTrue("D8 unexpectedly accepted malformed DEX input",
+                mergeFailure instanceof CompilationFailedException);
+        assertEquals("D8 merge failure replaced the previously published primary DEX",
+                primarySha256, sha256(previousPrimary));
+        assertEquals("D8 merge failure replaced the previously published secondary DEX",
+                secondarySha256, sha256(previousSecondary));
+        assertTrue("D8 merge mapping placeholder was not cleaned up", !mappingPlaceholder.exists());
+        Log.i(TAG, "HOTSPOT_D8_MERGE_FAILURE_PRESERVATION=PASSED");
+    }
+
+    private static void assertD8MergeSuccess(File projectDirectory, File inputDexDirectory,
+            Set<String> expectedDexClasses) throws Exception {
+        File[] inputDexFiles = inputDexDirectory.listFiles((directory, name) ->
+                name.matches("classes[0-9]*\\.dex"));
+        assertNotNull("Could not enumerate ART DEX inputs for D8 merge", inputDexFiles);
+        assertTrue("ART produced no DEX inputs for D8 merge", inputDexFiles.length > 0);
+        Arrays.sort(inputDexFiles, Comparator.comparing(File::getName));
+        List<Path> inputDexPaths = new ArrayList<>();
+        for (File inputDex : inputDexFiles) inputDexPaths.add(inputDex.toPath());
+
+        File outputDirectory = new File(projectDirectory, "bin/merged-dex");
+        File mappingPlaceholder = new File(projectDirectory, "bin/.merged-dex-mapping");
+        List<File> outputs = StagedDexCompilation.compile(outputDirectory, mappingPlaceholder,
+                stagedOutput -> D8.run(D8Command.builder()
+                        .setMode(CompilationMode.RELEASE)
+                        .setMinApiLevel(26)
+                        .addProgramFiles(inputDexPaths)
+                        .setOutput(stagedOutput.toPath(), OutputMode.DexIndexed)
+                        .build()));
+
+        assertTrue("D8 produced no staged merged outputs", !outputs.isEmpty());
+        assertEquals("D8 merge changed the ART DEX class set", expectedDexClasses,
+                readDexClasses(outputDirectory));
+        assertTrue("D8 merge mapping placeholder was not cleaned up", !mappingPlaceholder.exists());
+        Log.i(TAG, "HOTSPOT_D8_MERGE_SUCCESS=PASSED outputDexes=" + outputs.size());
     }
 
     private static void assertHotSpotCacheMiss(ProjectBuilder builder, String changedInput) {

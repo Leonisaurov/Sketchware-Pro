@@ -1244,3 +1244,44 @@ public-domain) notices are present for the PoC.
   cancellation, packaged-JDK OOM recovery, D8/HotSpot instrumentation, generated APK behavior, ARM64,
   and real-project tiers remain unvalidated. ART remains the production default, HotSpot remains
   experimental, and runtime distribution is unchanged.
+
+## M4.11 follow-up — transactional D8 merge output (2026-12-25)
+
+- **Checkpoint and inputs:** Work started at `869ccf5a401dd2aa8c84a043414b1289e0591d58` on
+  `feat/compiler-modernization`. No `.swb` or `.sws` projects are present in the repository; the
+  repository `workspace/` contains only Eclipse metadata. `/data/workspace` contains the Android SDK
+  and R8 source/corpus profiling artifacts, not Sketchware project snapshots. The documented
+  small/medium/large real-project tiers and JSON template exist, but no tier has a measured real
+  project result.
+- **D8 publication fix:** `ProjectBuilder.dexLibraries()` previously deleted the current DEX files
+  before running D8 directly in the published output directory. It now compiles into the existing
+  `CompilationFileStaging` transaction and publishes only a nonempty, ordered indexed DEX set after
+  success. The Android API 21+ fallback passes ordered R8/library DEX inputs directly to APK
+  packaging rather than deleting/copying over root-level outputs. `buildApk()` remembers whether its
+  DEX list was explicit before removing the primary path, preventing a one-file staged result from
+  triggering legacy root-directory enumeration. ART remains the default; HotSpot and runtime APK
+  distribution are unchanged.
+- **Executable tests:** `StagedDexCompilationTest` runs the app-pinned D8 library on the desktop JDK
+  against a compiled test class, verifies the published `dex\n` header, then supplies malformed DEX
+  input and verifies the D8 failure preserves the previous output byte-for-byte. Its other cases
+  cover successful replacement/order, empty output, staging reset/cleanup, and prior-output
+  preservation. `HotSpotProjectBuilderInstrumentationTest` now also contains actual D8 success and
+  malformed-input preservation checks against its generated project fixture; this test source was
+  compiled but not executed on Android.
+- **Validation:** Gradle `9.8.2` / OpenJDK `21.0.12.1` ran
+  `:app:testDebugUnitTest --tests mod.pranav.build.StagedDexCompilationTest --tests mod.pranav.build.CompilationFileStagingTest`
+  and `:app:assembleDebugAndroidTest`: **14 tests passed, 0 failures, 0 errors, 0 skipped** (4 D8
+  staging, 10 shared staging); Android-test APK assembly succeeded. This is host-D8 and Android
+  source-compilation evidence, not Android execution or a real Sketchware project build.
+- **Measurements and backlog:** No performance comparison was run because there is no real project
+  input and this change is a reliability correction, not a claimed optimization. The existing pinned
+  synthetic 67,660-class R8 profile (OpenJDK 25, `-Xmx320m`, four workers) measured DEX output write
+  as its longest phase at `25.380 s` of `65.86 s` total; it is not evidence that real Sketchware
+  projects are DEX-write-bound. ART receives `ProguardHandler.getR8Threads()` (all available cores
+  unless configured), while HotSpot applies the memory-budget worker cap; no matched project
+  measurements justify tuning either. Next priority is to obtain frozen small/medium/large real
+  project snapshots and an authorized ARM64 device, then capture matched backend, phase, worker,
+  peak-memory, cache, dependency, and output-hash data before selecting a performance change.
+- **Remaining blockers:** `adb` is unavailable and no emulator or authorized device is connected;
+  Android instrumentation and generated APK installation/launch remain unverified. The previously
+  documented effective GitHub Actions policy block remains unresolved; no new dispatch was attempted.

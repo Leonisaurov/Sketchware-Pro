@@ -1189,3 +1189,58 @@ public-domain) notices are present for the PoC.
   OOM/retry fixture covering staged-output reset, one-worker retry, retry failure, cancellation, and
   preservation of published DEX/mapping. Then run the small/medium/large real-project matrix and
   physical ARM64 checks only with authorized runtime artifacts.
+
+## M4.10 follow-up — controlled desktop child OOM and retry lifecycle (2026-12-25)
+
+- **Checkpoint and preservation:** Work started at `1fde1201ebf1a9c86dda506380f59fa26fb1ba49` on
+  `feat/compiler-modernization`; `origin/feat/compiler-modernization` matched that SHA. Existing
+  untracked `workspace/`, `hotspot-runtime/build/`, and `tools/r8-memory-lab/corpus/build/` artifacts
+  were preserved.
+- **Production failure classification:** `HotSpotRetryPolicy` now requires a positive, non-signal
+  child exit and both an `OutOfMemoryError` diagnostic and an eligible `Java heap space` or `GC
+  overhead limit exceeded` message. Metaspace, unrelated errors, bare heap-space text, and signal
+  exits are excluded. The extracted `HotSpotRetryExecutor` is the retry loop used by
+  `HotSpotCompilerBackend`; it checks cancellation, invokes the production classifier/policy, resets
+  staging, limits retry count to one, and returns the final child result for backend diagnostics.
+- **Genuine child-process OOM evidence:** The new desktop-JVM fixture runs separately with
+  `-Xms8m -Xmx32m -XX:+UseSerialGC`, reports its actual `Runtime.maxMemory()`, writes partial staged
+  files, then attempts a 64-MiB byte array. The integration test observed exit status `1`, a heap
+  maximum no greater than 33,554,432 bytes, and the JVM diagnostic
+  `java.lang.OutOfMemoryError: Java heap space`; it passed those values through the production
+  classifier and retry policy. This is a genuine child JVM heap failure, not a parent-JVM OOM or a
+  mocked OOM message.
+- **Lifecycle and output integrity:** Four host integration tests cover the first eligible failure,
+  production-loop staging reset, one-worker fixture retry and publication of two
+  checksum/signature-validated minimal DEX fixtures plus mapping; a second genuine child OOM stopping
+  after one retry and cleaning staged files; signal cancellation with child termination and staged
+  cleanup; and syntax-error-style, missing-dependency-style, and invalid-configuration child exits
+  that do not retry. Previously published DEX/mapping bytes remain unchanged on initial failure,
+  retry failure, and cancellation.
+  The fixture receives worker-count metadata `4` then `1`; it does not run R8 or create actual parallel
+  compiler workers. Existing `CompilationFileStagingTest` also passes its ten transaction,
+  consistency, preservation, interruption-recovery, and concurrency cases. Fixture success output is
+  not an R8 compilation.
+- **Validation:** Gradle `9.8.2` / host JDK `21.0.12.1` command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 4 -m 2G -r 512M ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs='-Xmx768m -XX:MaxMetaspaceSize=384m' -Dkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest --tests mod.pranav.build.HotSpotCompilerBackendTest --tests mod.pranav.build.HotSpotRetryPolicyTest --tests mod.pranav.build.HotSpotRetryLifecycleIntegrationTest --tests mod.pranav.build.CompilationFileStagingTest`
+  passed **18 tests, 0 failures, 0 errors, 0 skipped** (1 backend metadata, 3 policy, 4 child
+  lifecycle, and 10 staging). `git diff --check` also passed. This is host JDK integration evidence,
+  not Android runtime or bundled HotSpot backend evidence: the production process runner requires
+  Android `/system/bin/sh` and its packaged runtime, so the test invokes the host JVM through the
+  exact `HotSpotRetryExecutor` used by the backend, but does not invoke
+  `HotSpotCompilerBackend.compile()` or `HotSpotProcessRunner`.
+- **Backlog and next measurement:** D8 still compiles into `CompilationFileStaging` and publishes only
+  on success; the existing cache suite covers key identity/order, complete restore, corruption,
+  cancellation, cross-process/concurrent publication, and eviction. The worker recommendation
+  remains a memory-budget heuristic without matched real-project pressure data. The pinned synthetic
+  67,660-class R8 profile ranked `dex-output-write` highest at 25.380 seconds, but does not establish
+  a Sketchware project bottleneck; prior device evidence also shows fewer workers are not universally
+  faster or lower-memory. Next, run the documented small/medium/large real-project matrix on an
+  authorized device, measuring effective workers, available/peak memory, R8/D8 phase times, cold/hit
+  cache correctness, dependency counts, and output hashes before proposing changes for worker
+  allocation, duplicate processing, or large dependency graphs.
+- **External validation blockers:** No Actions dispatch was repeated; the documented effective
+  repository/organization Actions policy failure still requires an authorized owner to resolve. No
+  `adb`, emulator, or authorized physical Android device is available here, so production runner
+  cancellation, packaged-JDK OOM recovery, D8/HotSpot instrumentation, generated APK behavior, ARM64,
+  and real-project tiers remain unvalidated. ART remains the production default, HotSpot remains
+  experimental, and runtime distribution is unchanged.

@@ -137,69 +137,66 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             Files.write(inlineRules.toPath(), String.join("\n", request.getRules())
                     .getBytes(StandardCharsets.UTF_8));
 
-            int attempt = 0;
-            int retryFromWorkerCount = -1;
-            while (true) {
-                if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
-                        requestedWorkerCount, effectiveWorkerCount);
-                List<String> arguments = buildArguments(effectiveRequest, runtime, staging,
-                        inlineRules, heapMiB);
-                notifyProgress(listener, "Running R8 " + runtime.r8Version
-                        + (attempt > 0 ? " with the one-worker heap-pressure retry" : "")
-                        + " in the HotSpot child process");
-                HotSpotProcessRunner runner = new HotSpotProcessRunner();
-                activeRunner = runner;
-                if (cancellationRequested.get()) runner.cancel();
-                HotSpotProcessRunner.Result processResult = runner.run(runtime, arguments,
-                        runDirectory, PROCESS_TIMEOUT_MINUTES, new HotSpotProcessRunner.Listener() {
-                            @Override
-                            public void onProgress(String message) {
-                                notifyProgress(listener, message);
-                            }
+            HotSpotRuntimeInstaller.RuntimeFiles compilationRuntime = runtime;
+            File compilationRunDirectory = runDirectory;
+            int[] attemptsStarted = {0};
+            HotSpotRetryExecutor.Outcome retryOutcome = HotSpotRetryExecutor.execute(
+                    effectiveRequest, staging, cancellationRequested::get, currentRequest -> {
+                        List<String> arguments = buildArguments(currentRequest, compilationRuntime,
+                                staging, inlineRules, heapMiB);
+                        notifyProgress(listener, "Running R8 " + compilationRuntime.r8Version
+                                + (attemptsStarted[0] > 0
+                                ? " with the one-worker heap-pressure retry" : "")
+                                + " in the HotSpot child process");
+                        HotSpotProcessRunner runner = new HotSpotProcessRunner();
+                        activeRunner = runner;
+                        if (cancellationRequested.get()) runner.cancel();
+                        HotSpotProcessRunner.Result processResult = runner.run(
+                                compilationRuntime, arguments, compilationRunDirectory,
+                                PROCESS_TIMEOUT_MINUTES,
+                                new HotSpotProcessRunner.Listener() {
+                                    @Override
+                                    public void onProgress(String message) {
+                                        notifyProgress(listener, message);
+                                    }
 
-                            @Override
-                            public void onChildStarted(long pid) {
-                                notifyProgress(listener, "R8 HotSpot PID=" + pid);
-                            }
-                        });
-                childPid = processResult.processId > Integer.MAX_VALUE
-                        ? -1 : (int) processResult.processId;
-                if (processResult.cancelled || cancellationRequested.get()) {
-                    return cancelled(heapBytes, childPid, requestedWorkerCount,
-                            effectiveWorkerCount);
-                }
-                if (processResult.exitCode == 0) break;
-
+                                    @Override
+                                    public void onChildStarted(long pid) {
+                                        notifyProgress(listener, "R8 HotSpot PID=" + pid);
+                                    }
+                                });
+                        attemptsStarted[0]++;
+                        return new HotSpotRetryExecutor.ChildResult(processResult.exitCode,
+                                processResult.processId, processResult.cancelled,
+                                processResult.output);
+                    }, retryFromWorkerCount -> notifyProgress(listener,
+                            "Retrying R8 once with one worker after Java heap exhaustion at "
+                                    + retryFromWorkerCount + " workers"));
+            effectiveRequest = retryOutcome.request;
+            effectiveWorkerCount = effectiveRequest.getWorkerCount();
+            if (retryOutcome.childResult != null) {
+                childPid = retryOutcome.childResult.processId > Integer.MAX_VALUE
+                        ? -1 : (int) retryOutcome.childResult.processId;
+            }
+            if (retryOutcome.cancelled || cancellationRequested.get()) {
+                return cancelled(heapBytes, childPid, requestedWorkerCount,
+                        effectiveWorkerCount);
+            }
+            HotSpotRetryExecutor.ChildResult processResult = retryOutcome.childResult;
+            if (processResult == null) {
+                throw new IOException("HotSpot retry execution returned no child result");
+            }
+            if (retryOutcome.retryCount > 0 && resultCache != null && cacheKey != null) {
+                cacheKey = HotSpotResultCache.keyFor(effectiveRequest,
+                        runtime.r8Version, runtime.r8Jar, runtime.runtimeRelease,
+                        runtime.runtimeSha256, runtime.abi);
+            }
+            if (processResult.exitCode != 0) {
                 String output = processResult.output == null ? "" : processResult.output;
-                String lowerOutput = output.toLowerCase(java.util.Locale.ROOT);
                 boolean processTerminated = HotSpotRetryPolicy.isProcessTerminationExitCode(
                         processResult.exitCode);
-                boolean heapPressureOutOfMemory = !processTerminated
-                        && (lowerOutput.contains("java heap space")
-                        || lowerOutput.contains("gc overhead limit exceeded"));
-                boolean outOfMemory = !processTerminated
-                        && (lowerOutput.contains("outofmemoryerror")
-                        || heapPressureOutOfMemory);
-                if (HotSpotRetryPolicy.shouldRetryAfterHeapOutOfMemory(attempt,
-                        processResult.exitCode, heapPressureOutOfMemory,
-                        cancellationRequested.get(), effectiveWorkerCount)) {
-                    if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
-                            requestedWorkerCount, effectiveWorkerCount);
-                    retryFromWorkerCount = effectiveWorkerCount;
-                    staging.resetStagedOutputsForRetry();
-                    effectiveWorkerCount = HotSpotRetryPolicy.RETRY_WORKER_COUNT;
-                    effectiveRequest = request.withWorkerCount(effectiveWorkerCount);
-                    if (resultCache != null && cacheKey != null) {
-                        cacheKey = HotSpotResultCache.keyFor(effectiveRequest,
-                                runtime.r8Version, runtime.r8Jar, runtime.runtimeRelease,
-                                runtime.runtimeSha256, runtime.abi);
-                    }
-                    attempt++;
-                    notifyProgress(listener, "Retrying R8 once with one worker after Java heap "
-                            + "exhaustion at " + retryFromWorkerCount + " workers");
-                    continue;
-                }
-
+                boolean outOfMemory = HotSpotRetryPolicy.isOutOfMemoryFailure(
+                        processResult.exitCode, output);
                 String category = outOfMemory ? BuildDiagnostics.OUT_OF_MEMORY
                         : processTerminated ? BuildDiagnostics.SERVICE_DIED
                         : BuildDiagnostics.COMPILER_ERROR;
@@ -207,9 +204,10 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         + (processTerminated
                         ? " (possible external process termination; not classified as Java OOM)" : "")
                         + (output.isEmpty() ? "" : ":\n" + output);
-                if (attempt > 0) {
+                if (retryOutcome.retryCount > 0) {
                     message = "The one-worker retry after heap exhaustion at "
-                            + retryFromWorkerCount + " workers also failed.\n" + message;
+                            + retryOutcome.retryFromWorkerCount + " workers also failed.\n"
+                            + message;
                 }
                 return externalFailure(category, message,
                         outOfMemory ? "java.lang.OutOfMemoryError" : "", heapBytes,
@@ -249,9 +247,9 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             notifyProgress(listener, "HotSpot R8 published " + dexPaths.size() + " DEX file(s)");
             String successMessage = "R8 produced " + dexPaths.size()
                     + " DEX file(s) with HotSpot " + runtime.runtimeRelease;
-            if (attempt > 0) {
+            if (retryOutcome.retryCount > 0) {
                 successMessage += " after a one-worker heap-pressure retry from "
-                        + retryFromWorkerCount + " workers";
+                        + retryOutcome.retryFromWorkerCount + " workers";
             }
             BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
                     BuildDiagnostics.SUCCESS, "hotspot-r8", successMessage,

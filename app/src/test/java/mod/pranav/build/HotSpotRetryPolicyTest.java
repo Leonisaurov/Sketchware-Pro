@@ -31,4 +31,25 @@ public final class HotSpotRetryPolicyTest {
         assertFalse(HotSpotRetryPolicy.shouldRetryAfterHeapOutOfMemory(
                 0, 3, true, true, 4));
     }
+
+    @Test
+    public void detectsOnlyHeapSpaceAndGcOverheadOutOfMemoryFailures() {
+        assertTrue(HotSpotRetryPolicy.isHeapPressureOutOfMemory(1,
+                "java.lang.OutOfMemoryError: Java heap space"));
+        assertTrue(HotSpotRetryPolicy.isHeapPressureOutOfMemory(2,
+                "java.lang.OutOfMemoryError: GC overhead limit exceeded"));
+        assertFalse(HotSpotRetryPolicy.isHeapPressureOutOfMemory(1,
+                "java.lang.OutOfMemoryError: Metaspace"));
+        assertFalse(HotSpotRetryPolicy.isHeapPressureOutOfMemory(1,
+                "Compilation failed: missing dependency"));
+        assertFalse(HotSpotRetryPolicy.isHeapPressureOutOfMemory(1,
+                "Java heap space"));
+        assertFalse(HotSpotRetryPolicy.isHeapPressureOutOfMemory(137,
+                "java.lang.OutOfMemoryError: Java heap space"));
+        assertFalse(HotSpotRetryPolicy.isHeapPressureOutOfMemory(1, null));
+        assertTrue(HotSpotRetryPolicy.isOutOfMemoryFailure(1,
+                "java.lang.OutOfMemoryError: Metaspace"));
+        assertFalse(HotSpotRetryPolicy.isOutOfMemoryFailure(137,
+                "java.lang.OutOfMemoryError: Java heap space"));
+    }
 }

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Tests for the API 35 Billing APK ZIP reproducibility analyzer."""
+
+import hashlib
+import importlib.util
+import struct
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).parents[2] / ".github/scripts/analyze-billing-apk-reproducibility.py"
+SPEC = importlib.util.spec_from_file_location("billing_apk_reproducibility", SCRIPT)
+ANALYZER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ANALYZER)
+
+
+def write_apk(path, entries, timestamp=(2026, 1, 2, 3, 4, 6), compression_level=6,
+              compression_type=zipfile.ZIP_DEFLATED):
+    with zipfile.ZipFile(path, "w", compression=compression_type,
+                         compresslevel=compression_level) as archive:
+        for name, content in entries:
+            info = zipfile.ZipInfo(name, timestamp)
+            info.compress_type = compression_type
+            archive.writestr(info, content)
+
+
+def run_record(label, apk):
+    apk["signing"] = {"certificateSha256": ["a" * 64], "verifiedSchemes": {"v2": True}}
+    return {
+        "run": label,
+        "apk": apk,
+        "r8Dex": [{"name": "classes.dex", "sizeBytes": 8, "sha256": "b" * 64}],
+        "dexSetSha256": "c" * 64,
+        "mapping": {"sizeBytes": 4, "sha256": "d" * 64},
+    }
+
+
+class BillingApkReproducibilityTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary_directory.name)
+
+    def tearDown(self):
+        self.temporary_directory.cleanup()
+
+    def test_timestamps_and_order_are_distinguished_from_entry_content(self):
+        contents = [
+            ("AndroidManifest.xml", b"manifest"),
+            ("res/layout/main.xml", b"<layout/>"),
+            ("classes.dex", b"dex\n0000"),
+        ]
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        write_apk(first_path, contents)
+        write_apk(second_path, list(reversed(contents)), timestamp=(2026, 1, 2, 3, 4, 8))
+
+        report = ANALYZER.build_report([
+            run_record("run-1", ANALYZER.inspect_zip(first_path)),
+            run_record("run-2", ANALYZER.inspect_zip(second_path)),
+        ])
+
+        comparison = report["comparison"]
+        self.assertFalse(comparison["apkHashesIdentical"])
+        self.assertTrue(comparison["entryContentsIdentical"])
+        self.assertTrue(comparison["applicationPayloadContentIdentical"])
+        self.assertEqual([], comparison["manifestResourceContentChangedEntries"])
+        self.assertEqual([], comparison["compressedDataChangedEntries"])
+        self.assertTrue(comparison["zipMetadataChangedEntries"])
+        self.assertEqual(1, len(comparison["entryOrderDifferences"]))
+
+    def test_changed_resource_is_reported_as_content_not_metadata_only(self):
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        write_apk(first_path, [("res/layout/main.xml", b"<layout/>"),
+                               ("AndroidManifest.xml", b"manifest")])
+        write_apk(second_path, [("res/layout/main.xml", b"<layout changed/>"),
+                                ("AndroidManifest.xml", b"manifest")])
+
+        report = ANALYZER.build_report([
+            run_record("run-1", ANALYZER.inspect_zip(first_path)),
+            run_record("run-2", ANALYZER.inspect_zip(second_path)),
+        ])
+
+        comparison = report["comparison"]
+        self.assertEqual(["res/layout/main.xml"],
+                         comparison["applicationPayloadContentChangedEntries"])
+        self.assertEqual(["res/layout/main.xml"],
+                         comparison["manifestResourceContentChangedEntries"])
+        self.assertIn("application payload entry content", comparison["differenceCauses"])
+
+    def test_compressed_stream_changes_are_detected_when_content_is_identical(self):
+        content = b"billing screen resource " * 512
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        write_apk(first_path, [("assets/sample.txt", content)],
+                  compression_type=zipfile.ZIP_STORED)
+        write_apk(second_path, [("assets/sample.txt", content)],
+                  compression_type=zipfile.ZIP_DEFLATED)
+
+        first = ANALYZER.inspect_zip(first_path)
+        second = ANALYZER.inspect_zip(second_path)
+        report = ANALYZER.build_report([
+            run_record("run-1", first), run_record("run-2", second),
+        ])
+
+        self.assertEqual(first["entries"][0]["sha256"], second["entries"][0]["sha256"])
+        self.assertNotEqual(first["entries"][0]["compressedDataSha256"],
+                            second["entries"][0]["compressedDataSha256"])
+        self.assertEqual(["assets/sample.txt"],
+                         report["comparison"]["compressedDataChangedEntries"])
+        self.assertEqual(["assets/sample.txt"],
+                         report["comparison"]["compressionMethodChangedEntries"])
+        self.assertEqual([], report["comparison"]["zipMetadataChangedEntries"])
+        self.assertTrue(report["comparison"]["applicationPayloadContentIdentical"])
+
+    def test_v1_signature_content_is_separate_from_application_payload(self):
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        write_apk(first_path, [("META-INF/CERT.SF", b"signature one"),
+                               ("res/layout/main.xml", b"<layout/>")])
+        write_apk(second_path, [("META-INF/CERT.SF", b"signature two"),
+                                ("res/layout/main.xml", b"<layout/>")])
+
+        report = ANALYZER.build_report([
+            run_record("run-1", ANALYZER.inspect_zip(first_path)),
+            run_record("run-2", ANALYZER.inspect_zip(second_path)),
+        ])
+
+        comparison = report["comparison"]
+        self.assertEqual(["META-INF/CERT.SF"],
+                         comparison["signatureEntryContentChangedEntries"])
+        self.assertTrue(comparison["applicationPayloadContentIdentical"])
+        self.assertFalse(comparison["signingMaterialStable"])
+        self.assertIn("APK v1 signature-entry content", comparison["differenceCauses"])
+
+    def test_build_metadata_content_is_not_misclassified_as_runtime_payload(self):
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        path = "META-INF/com/android/build/gradle/app-metadata.properties"
+        write_apk(first_path, [(path, b"version=1"), ("classes.dex", b"dex\n0000")])
+        write_apk(second_path, [(path, b"version=2"), ("classes.dex", b"dex\n0000")])
+
+        report = ANALYZER.build_report([
+            run_record("run-1", ANALYZER.inspect_zip(first_path)),
+            run_record("run-2", ANALYZER.inspect_zip(second_path)),
+        ])
+
+        comparison = report["comparison"]
+        self.assertEqual([path], comparison["buildMetadataContentChangedEntries"])
+        self.assertEqual([], comparison["applicationPayloadContentChangedEntries"])
+        self.assertTrue(comparison["applicationPayloadContentIdentical"])
+        self.assertFalse(comparison["buildMetadataContentIdentical"])
+        self.assertIn("APK build-metadata entry content", comparison["differenceCauses"])
+
+    def test_apk_signing_block_footer_and_length_are_verified(self):
+        value = b"signature data"
+        pair = struct.pack("<Q", len(value) + 4) + struct.pack("<I", 0x7109871A) + value
+        block_size = len(pair) + 24
+        block = (struct.pack("<Q", block_size) + pair + struct.pack("<Q", block_size)
+                 + ANALYZER.APK_SIGNATURE_MAGIC)
+        path = self.root / "signed-block.bin"
+        path.write_bytes(block)
+
+        result = ANALYZER.inspect_signing_block(path, len(block))
+
+        self.assertEqual({"sizeBytes": len(block), "startOffset": 0,
+                          "endOffset": len(block),
+                          "sha256": hashlib.sha256(block).hexdigest()}, result)
+
+    def test_signing_block_offset_changes_do_not_imply_signature_bytes_changed(self):
+        first_path = self.root / "first.apk"
+        second_path = self.root / "second.apk"
+        write_apk(first_path, [("classes.dex", b"dex\n0000")])
+        write_apk(second_path, [("classes.dex", b"dex\n0001")])
+        first = ANALYZER.inspect_zip(first_path)
+        second = ANALYZER.inspect_zip(second_path)
+        first["eocd"]["signingBlock"] = {
+            "sizeBytes": 64, "startOffset": 100, "endOffset": 164, "sha256": "e" * 64,
+        }
+        second["eocd"]["signingBlock"] = {
+            "sizeBytes": 64, "startOffset": 101, "endOffset": 165, "sha256": "e" * 64,
+        }
+
+        report = ANALYZER.build_report([
+            run_record("run-1", first), run_record("run-2", second),
+        ])
+
+        self.assertTrue(report["comparison"]["signingMaterialStable"])
+        self.assertNotIn("APK Signing Block bytes", report["comparison"]["differenceCauses"])
+
+
+if __name__ == "__main__":
+    unittest.main()

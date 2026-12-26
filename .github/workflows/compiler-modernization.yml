@@ -72,6 +72,9 @@ jobs:
       - name: Test instrumentation memory-evidence gate
         run: bash .github/scripts/test-run-android-instrumentation.sh
 
+      - name: Test Billing APK difference analysis
+        run: python3 tools/compiler-validation/test_analyze_billing_apks.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -575,8 +578,24 @@ jobs:
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh embedded_hotspot "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/hotspot'
 
-      - name: Upload import/build diagnostics only (no snapshot or generated APK)
+      - name: Reject generated binaries in uploaded diagnostics
+        id: diagnostics_binary_guard
         if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path('.ci-artifacts/billing-real-project')
+          forbidden = {'.apk', '.swb', '.jar', '.dex'}
+          found = sorted(path.as_posix() for path in root.rglob('*')
+                         if path.is_file() and path.suffix.lower() in forbidden)
+          if found:
+              raise SystemExit('Refusing to upload generated binaries: ' + ', '.join(found))
+          print('Billing diagnostics contain no APK, SWB, JAR, or DEX binaries.')
+          PY
+
+      - name: Upload sanitized JSON and text diagnostics only
+        if: always() && steps.diagnostics_binary_guard.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: billing-real-project-build-${{ github.sha }}

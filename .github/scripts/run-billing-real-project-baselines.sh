@@ -19,6 +19,14 @@ app_apk=app/build/outputs/apk/debug/app-debug.apk
 test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 target=pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner
 seen_project_ids=()
+apk_temp_directory=
+
+cleanup() {
+  if [[ -n "$apk_temp_directory" ]]; then
+    rm -rf -- "$apk_temp_directory"
+  fi
+}
+trap cleanup EXIT
 
 case "$backend" in
   in_process|embedded_hotspot) ;;
@@ -129,6 +137,52 @@ print(result["projectId"])
 PY
 )
 
+  if [[ "$profile_r8" == true ]]; then
+    if [[ -z "$apk_temp_directory" ]]; then
+      apk_temp_directory=$(mktemp -d "$RUNNER_TEMP/billing-apk-analysis.XXXXXX")
+    fi
+    apk_relative_path=$(python3 - "$record" <<'PY'
+import json
+import pathlib
+import sys
+
+result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+relative = pathlib.PurePosixPath(result["apkPathRelativeToProject"])
+if (not relative.parts or relative.is_absolute() or ".." in relative.parts
+        or relative.parts[0] != "bin"
+        or relative.suffix.lower() != ".apk"):
+    raise SystemExit("ProjectBuilder reported an unsafe generated APK path")
+print(relative.as_posix())
+PY
+)
+    device_apk="/storage/emulated/0/.sketchware/mysc/$project_id/$apk_relative_path"
+    local_apk="$apk_temp_directory/run-$run_index.apk"
+    if ! adb pull "$device_apk" "$local_apk" >/dev/null; then
+      echo "Could not pull the generated Billing APK into runner-temporary storage." >&2
+      exit 1
+    fi
+    bash .github/scripts/smoke-test-generated-billing-apk.sh \
+      "$local_apk" "$run_directory/runtime" "run-$run_index"
+    python3 - "$run_directory/runtime/runtime-smoke.json" "$record" <<'PY'
+import json
+import pathlib
+import sys
+
+smoke = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+build = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+assert smoke["packageExpected"] == "com.torun.hero"
+assert smoke["packageFromManifest"] == smoke["packageExpected"]
+assert smoke["installSucceeded"] and smoke["packageIdentityVerified"]
+assert smoke["launchSucceeded"] and smoke["resumedActivityAfterSmoke"]
+assert smoke["processAliveAfterSmoke"]
+assert smoke["initialProcessId"] == smoke["finalProcessId"]
+assert not smoke["fatalStartupExceptionDetected"]
+assert smoke["apkSha256"] == build["apk"]["sha256"]
+assert smoke["apkSizeBytes"] == build["apk"]["sizeBytes"]
+print("Verified generated APK install, activity launch, process liveness, and build hash.")
+PY
+  fi
+
   for previous_project_id in "${seen_project_ids[@]}"; do
     if [[ "$previous_project_id" == "$project_id" ]]; then
       echo "ProjectBuilder reused project workspace ID $project_id" >&2
@@ -137,5 +191,21 @@ PY
   done
   seen_project_ids+=("$project_id")
 done
+
+if [[ "$profile_r8" == true ]]; then
+  analysis_arguments=(
+    --apksigner "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+    --output-json "$output_root/apk-reproducibility.json"
+    --output-summary "$output_root/apk-reproducibility.txt"
+  )
+  for ((run_index = 1; run_index <= run_count; run_index++)); do
+    analysis_arguments+=(
+      --apk "run-$run_index=$apk_temp_directory/run-$run_index.apk"
+      --result "run-$run_index=$output_root/run-$run_index/real-project-build-result.json"
+    )
+  done
+  python3 .github/scripts/analyze-billing-apk-reproducibility.py \
+    "${analysis_arguments[@]}"
+fi
 
 printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check

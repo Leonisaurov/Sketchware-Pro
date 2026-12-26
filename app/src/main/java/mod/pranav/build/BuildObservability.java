@@ -191,6 +191,10 @@ public final class BuildObservability {
         record.addProperty("backend", safeValue(backend));
     }
 
+    public static boolean shouldRecordD8Fallback(String compiler, boolean shrinkerSkipped) {
+        return "d8-class-compilation".equals(compiler) && shrinkerSkipped;
+    }
+
     public synchronized void setProjectClassification(String classification) {
         record.addProperty("projectClassification", safeValue(classification));
     }

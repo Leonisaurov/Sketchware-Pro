@@ -132,7 +132,6 @@ public class ProjectBuilder {
     private BuildArtifactTransaction buildArtifactTransaction;
     private BuildObservability buildObservability;
     private boolean buildObservabilityFinished;
-    private boolean r8InvocationAttempted;
     private List<DexFileSet.ApkEntry> apkDexEntries = new ArrayList<>();
 
     /**
@@ -322,8 +321,7 @@ public class ProjectBuilder {
                     durationNanos, programInputCount, programClassCount, dependencyCount,
                     observedDexCount, observedDexBytes, null, null, null, null, 0, null, null,
                     com.android.tools.r8.Version.LABEL, null, null, null, failureCategory));
-            if ("d8-class-compilation".equals(compiler) && r8InvocationAttempted
-                    && shrinkerSkipped) {
+            if (BuildObservability.shouldRecordD8Fallback(compiler, shrinkerSkipped)) {
                 observability.setBackend("d8_fallback");
             }
             observability.recordMemoryBoundary(compiler + "_end");
@@ -1628,7 +1626,6 @@ public class ProjectBuilder {
             } finally {
                 finishBuildPhase("inputPreparation", inputStartedNanos);
             }
-            r8InvocationAttempted = true;
             CompilationResult result = backend.compile(request, createCompilerListener());
             BuildDiagnostics diagnostics = result.getDiagnostics();
             lastR8Diagnostics = diagnostics;

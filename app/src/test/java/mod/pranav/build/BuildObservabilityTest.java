@@ -99,6 +99,13 @@ public final class BuildObservabilityTest {
     }
 
     @Test
+    public void d8FallbackClassificationDoesNotRequireAnR8Invocation() {
+        assertTrue(BuildObservability.shouldRecordD8Fallback("d8-class-compilation", true));
+        assertFalse(BuildObservability.shouldRecordD8Fallback("d8-class-compilation", false));
+        assertFalse(BuildObservability.shouldRecordD8Fallback("r8", true));
+    }
+
+    @Test
     public void recordsDexOrderingAndCommittedArtifactHashesWithoutPaths() throws Exception {
         File root = temporaryFolder.newFolder("artifact-record");
         File dexDirectory = new File(root, "dex");

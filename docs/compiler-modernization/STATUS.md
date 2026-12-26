@@ -1395,20 +1395,24 @@ public-domain) notices are present for the PoC.
   HotSpot child-process RSS/PSS/heap and cgroup counters remain unavailable, so ART and HotSpot
   memory use still cannot be compared meaningfully from this instrumentation.
 - **Fallback assertions:** The existing API 35 Billing `ProjectBuilder` instrumentation now has an
-  opt-in constrained mode that checks the real emulator budget before the build, requires ART R8
-  admission rejection and D8-only execution, verifies the saved rejection diagnostic and absence of
-  `classes.jar`, checks sampler completion and transaction DEX contents, then uses the existing
-  APK install/launch/UI smoke path. The workflow adds a separate 1-GiB emulator run and preserves
-  the prior 6-GiB ART and HotSpot baselines. It has not yet been executed for this change.
+  opt-in constrained mode that enables the R8 shrinker in the Billing fixture, checks the real
+  emulator budget before the build, requires ART R8 admission rejection and D8-only execution,
+  verifies the saved rejection diagnostic and absence of `classes.jar`, checks sampler completion
+  and transaction DEX contents, then uses the existing APK install/launch/UI smoke path. Enabling
+  R8 is fixture setup only; the memory budget and compiler decision are not forced. The workflow adds
+  a separate 1-GiB emulator run and preserves the prior 6-GiB ART and HotSpot baselines.
 - **Artifact semantics:** Packaged DEX matched to the active build transaction is now labeled
   compiler-neutrally as `project_build_transaction`; the observed compiler backend and invocation
   counts distinguish R8 from D8 fallback. Legacy R8-specific V1 labels remain accepted for older
   records. This prevents a successful D8 fallback from being misreported as R8 output.
 - **Validation:** Bash syntax, instrumentation-evidence wrapper tests, the nine Billing APK analyzer
-  tests, JSON parsing, workflow YAML parsing, and `git diff --check` passed. No Gradle test/build ran:
-  this VM has no configured Android SDK, about 1.3 GiB available memory, and about 996 MiB disk
-  space. The fork's latest Actions run for the starting SHA was successful (`52012958975`); a new
-  workflow run is pending the branch push.
+  tests, JSON parsing, workflow YAML parsing, and `git diff --check` passed. The remote dispatch
+  `52016800828` passed Android build/unit tests and APK assembly, but its low-memory Billing test
+  failed because the fixture had not enabled shrinking and therefore stayed on `in_process`; the
+  emulator log independently showed about 988 MB available and `mayStartCompilation=false`. The
+  fixture setup and failure-record capture are corrected, but require a new Android run. No local
+  Gradle build ran: this VM has no configured Android SDK, about 1.3 GiB available memory, and about
+  996 MiB disk space. The fork's prior run for the starting SHA was successful (`52012958975`).
 - **Prioritized continuation:** (1) execute and retain evidence from the 1-GiB end-to-end fallback
   run; (2) add parent/child/cgroup peak counters where Android exposes them and measure the sampler's
   overhead; (3) investigate shared reservations/overcommit for concurrent builds and add changing-

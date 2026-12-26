@@ -197,6 +197,16 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject sourceInventory = inventory(snapshot);
         String immutableInventoryDigest = sourceInventory.getString("sha256");
         ProguardHandler projectProguard = new ProguardHandler(projectId);
+        if (expectD8Fallback) {
+            projectProguard.setProguardEnabled(true);
+            projectProguard.setR8Enabled(true);
+            projectProguard.setShrinkEnabled(true);
+            projectProguard.setObfuscateEnabled(true);
+            projectProguard.setOptimizeEnabled(false);
+            assertTrue("Constrained fixture did not enable the R8 shrinker",
+                    projectProguard.isShrinkingEnabled() && projectProguard.isR8Enabled()
+                            && projectProguard.isShrinkEnabled());
+        }
         projectProguard.setR8Backend(requestedBackend);
         assertEquals("Billing project did not retain the selected R8 backend",
                 requestedBackend, projectProguard.getR8Backend());
@@ -247,14 +257,19 @@ public final class BillingProjectBuilderInstrumentationTest {
                 Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
         String buildStatus = observability.getJSONObject("buildResult").getString("status");
         String expectedBackend = expectD8Fallback ? "d8_fallback" : requestedBackend;
-        assertEquals("ProjectBuilder used an unexpected compiler path",
-                expectedBackend, observability.getString("backend"));
         JSONObject result = new JSONObject();
         result.put("schemaVersion", 1);
         result.put("projectClassification", "small");
         result.put("r8InternalTimingsEnabled", r8InternalTimings);
         result.put("expectedD8Fallback", expectD8Fallback);
+        result.put("expectedBackend", expectedBackend);
         result.put("projectId", projectId);
+        result.put("shrinkerConfiguration", new JSONObject()
+                .put("enabled", projectProguard.isShrinkingEnabled())
+                .put("r8Enabled", projectProguard.isR8Enabled())
+                .put("shrink", projectProguard.isShrinkEnabled())
+                .put("obfuscate", projectProguard.isObfuscateEnabled())
+                .put("optimize", projectProguard.isOptimizeEnabled()));
         if (memoryBudgetBeforeBuild != null) {
             result.put("memoryBudgetBeforeBuild", new JSONObject()
                     .put("pressure", memoryBudgetBeforeBuild.pressure.name())
@@ -316,6 +331,8 @@ public final class BillingProjectBuilderInstrumentationTest {
                 sha256(archiveFile));
 
         try {
+            assertEquals("ProjectBuilder used an unexpected compiler path",
+                    expectedBackend, observability.getString("backend"));
             String compileLogDetails = compileLog == null
                     ? "No compile log was saved." : compileLog;
             if (compileLogDetails.length() > 8_000) {

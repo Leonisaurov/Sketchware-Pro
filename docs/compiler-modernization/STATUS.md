@@ -1429,7 +1429,7 @@ public-domain) notices are present for the PoC.
 
 ## M4.15 — admission decision telemetry and guest-memory verification (2026-12-26)
 
-- **Checkpoint:** Continues from pushed `45a116a2f890ac20bf2ac3a68ddd908fb1f8a156` on
+- **Checkpoint:** Continues from pushed `87a69a0915f9d68350b030e875f27a981f29c855` on
   `feat/compiler-modernization`; the earlier sampling/fallback commits are already present on
   `origin`. No user workspace or existing untracked build artifacts were changed.
 - **Decision observability:** The build record now includes the full relevant budget inputs and
@@ -1446,12 +1446,12 @@ public-domain) notices are present for the PoC.
   analyzer tests, JSON parsing, workflow YAML parsing, and `git diff --check` pass. The local Android
   Gradle build remains unrun because this VM has no configured SDK and limited RAM/disk. This latest
   commit's Android build/unit tests, R8 worker instrumentation, and ART/HotSpot integration passed.
-  The constrained step stopped before the build because guest `/proc/meminfo` reported
-  `MemTotal=2532420 KiB`; API 35 raised the requested AVD RAM to `2560MB` even after using the
-  dedicated `ram-size` input. No R8/D8 result is claimed for that run. The constrained-only workflow
-  is now moved to API 29 (within the app's `minSdk 26`), while existing API 35 Billing baselines
-  remain intact; it records and guards the guest API and RAM before building.
-- **Next:** Push the API 29 constrained run and verify guest `MemTotal`, the production pre-JAR gate,
-  and D8/APK smoke outcome. If API 29 still exceeds the 1280-MiB guard, find a supported lower-RAM
+  The API 35 and API 29 constrained steps both stopped before compilation: the former reported
+  `MemTotal=2532420 KiB`, and the latter `2040592 KiB`, despite requesting `ram-size: 1024M`.
+  Neither produced R8/D8 fallback evidence. The constrained-only workflow now uses API 26, the
+  app's minimum supported runtime, with the same strict guest-memory guard; existing API 35 Billing
+  baselines remain intact.
+- **Next:** Push the API 26 constrained run and verify guest `MemTotal`, the production pre-JAR gate,
+  and D8/APK smoke outcome. If API 26 also exceeds the 1280-MiB guard, find a supported lower-RAM
   AVD rather than lowering policy thresholds. Then continue with child/cgroup sampling, sampler
   overhead, and concurrency/reservation lifecycle evidence.

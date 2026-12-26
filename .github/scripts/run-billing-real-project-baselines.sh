@@ -176,7 +176,7 @@ if expected_d8_fallback:
     assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
     assert counts.get("hotspotR8", 0) == 0
     assert metadata["requestedEmulatorMemoryMiB"] == 1024
-    assert metadata["deviceApiLevel"] == 29
+    assert metadata["deviceApiLevel"] == 26
     assert metadata["guestMemTotalBytes"] <= 1280 * 1024 * 1024
     pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]

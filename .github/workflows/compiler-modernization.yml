@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       run_billing_memory_fallback:
-        description: Run Billing on a verified 1-GiB API 29 emulator and require D8 fallback
+        description: Run Billing on a verified 1-GiB API 26 emulator and require D8 fallback
         required: false
         type: boolean
         default: false
@@ -559,14 +559,14 @@ jobs:
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art'
 
-      - name: Run constrained API 29 Billing D8 fallback on ART
+      - name: Run constrained API 26 Billing D8 fallback on ART
         if: >-
           (github.event_name == 'push' &&
            contains(github.event.head_commit.message, '[billing-memory-fallback]')) ||
           (github.event_name == 'workflow_dispatch' && inputs.run_billing_memory_fallback)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 29
+          api-level: 26
           target: google_apis
           arch: x86_64
           ram-size: 1024M

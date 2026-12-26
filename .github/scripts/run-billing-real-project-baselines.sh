@@ -163,23 +163,35 @@ PY
     fi
     bash .github/scripts/smoke-test-generated-billing-apk.sh \
       "$local_apk" "$run_directory/runtime" "run-$run_index"
-    python3 - "$run_directory/runtime/runtime-smoke.json" "$record" <<'PY'
+    python3 - "$run_directory/runtime/runtime-smoke.json" "$record" \
+      "$run_directory/runtime/ui-rendering.json" <<'PY'
 import json
 import pathlib
 import sys
 
 smoke = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 build = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+ui = json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8"))
 assert smoke["packageExpected"] == "com.torun.hero"
 assert smoke["packageFromManifest"] == smoke["packageExpected"]
 assert smoke["installSucceeded"] and smoke["packageIdentityVerified"]
 assert smoke["launchSucceeded"] and smoke["resumedActivityAfterSmoke"]
 assert smoke["processAliveAfterSmoke"]
+assert smoke["uiHierarchyCaptured"] and smoke["visibleUiNodeCount"] > 0
+assert smoke["safeBackNavigationSucceeded"] and smoke["relaunchSucceeded"]
+assert smoke["screenWidth"] == ui["screenWidth"]
+assert smoke["screenHeight"] == ui["screenHeight"]
+assert ui["package"] == smoke["packageExpected"]
+assert ui["visibleUiNodeCount"] == smoke["visibleUiNodeCount"]
+assert "Free" in ui["visibleTextLabels"]
+assert ui["safeBackControl"]["resourceId"] == "com.torun.hero:id/backButton"
+assert ui["screenshotSizeBytes"] > 24
+assert len(ui["screenshotSha256"]) == 64
 assert smoke["initialProcessId"] == smoke["finalProcessId"]
 assert not smoke["fatalStartupExceptionDetected"]
 assert smoke["apkSha256"] == build["apk"]["sha256"]
 assert smoke["apkSizeBytes"] == build["apk"]["sizeBytes"]
-print("Verified generated APK install, activity launch, process liveness, and build hash.")
+print("Verified generated APK install, rendered Billing UI, safe back/relaunch, runtime health, and build hash.")
 PY
   fi
 
@@ -206,6 +218,19 @@ if [[ "$profile_r8" == true ]]; then
   done
   python3 .github/scripts/analyze-billing-apk-reproducibility.py \
     "${analysis_arguments[@]}"
+  python3 - "$output_root/apk-reproducibility.json" <<'PY'
+import json
+import pathlib
+import sys
+
+report = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+comparison = report["comparison"]
+assert comparison["apkHashesIdentical"], "Repeated ART Billing APKs are not byte-identical"
+assert comparison["signingMaterialStable"], "Repeated APK signing material differs"
+assert not comparison["differenceCauses"], comparison["differenceCauses"]
+assert not report["changedEntryDetails"], "Repeated APK ZIP entries differ"
+print("Verified repeated Billing APK bytes, signatures, and ZIP entries are identical.")
+PY
 fi
 
 printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check

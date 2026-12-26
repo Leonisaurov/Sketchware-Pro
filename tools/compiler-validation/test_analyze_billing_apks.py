@@ -15,11 +15,15 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).parents[2] / ".github/scripts/analyze-billing-apk-reproducibility.py"
+UI_SCRIPT = Path(__file__).parents[2] / ".github/scripts/analyze-billing-ui.py"
 SMOKE_SCRIPT = Path(__file__).parents[2] / ".github/scripts/smoke-test-generated-billing-apk.sh"
 BASELINE_SCRIPT = Path(__file__).parents[2] / ".github/scripts/run-billing-real-project-baselines.sh"
 SPEC = importlib.util.spec_from_file_location("billing_apk_reproducibility", SCRIPT)
 ANALYZER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ANALYZER)
+UI_SPEC = importlib.util.spec_from_file_location("billing_ui_analysis", UI_SCRIPT)
+UI_ANALYZER = importlib.util.module_from_spec(UI_SPEC)
+UI_SPEC.loader.exec_module(UI_ANALYZER)
 
 
 def write_apk(path, entries, timestamp=(2026, 1, 2, 3, 4, 6), compression_level=6,
@@ -51,6 +55,34 @@ class BillingApkReproducibilityTest(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
+    def test_billing_ui_requires_rendered_free_state_and_safe_back_control(self):
+        hierarchy = self.root / "hierarchy.xml"
+        screenshot = self.root / "screen.png"
+        screenshot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+                               + struct.pack(">II", 1080, 2400))
+        hierarchy.write_text("""<hierarchy>
+<node resource-id="com.torun.hero:id/backButton" clickable="true" enabled="true" bounds="[0,0][100,100]" />
+<node resource-id="com.torun.hero:id/proStatusText" text="Free" bounds="[20,120][200,180]" />
+<node resource-id="com.torun.hero:id/buy1Month" text="Subscribe" clickable="true" enabled="true" bounds="[20,200][300,260]" />
+</hierarchy>""", encoding="utf-8")
+
+        report = UI_ANALYZER.analyze_ui(hierarchy, screenshot, "com.torun.hero")
+
+        self.assertEqual(3, report["visibleUiNodeCount"])
+        self.assertEqual(["Free", "Subscribe"], report["visibleTextLabels"])
+        self.assertEqual("com.torun.hero:id/backButton",
+                         report["safeBackControl"]["resourceId"])
+        self.assertEqual((50, 50), (report["safeBackControl"]["tapX"],
+                                   report["safeBackControl"]["tapY"]))
+        self.assertEqual(24, report["screenshotSizeBytes"])
+
+        hierarchy.write_text("""<hierarchy>
+<node resource-id="com.torun.hero:id/proStatusText" text="Free" bounds="[20,120][200,180]" />
+<node resource-id="com.torun.hero:id/buy1Month" text="Subscribe" clickable="true" enabled="true" bounds="[20,200][300,260]" />
+</hierarchy>""", encoding="utf-8")
+        with self.assertRaises(UI_ANALYZER.AnalysisError):
+            UI_ANALYZER.analyze_ui(hierarchy, screenshot, "com.torun.hero")
+
     def test_embedded_python_in_billing_scripts_compiles(self):
         for script_path in (SMOKE_SCRIPT, BASELINE_SCRIPT):
             script = script_path.read_text(encoding="utf-8")
@@ -68,10 +100,17 @@ class BillingApkReproducibilityTest(unittest.TestCase):
                     str(apk_path), "com.torun.hero", "com.torun.hero",
                     "com.torun.hero.MainActivity", "com.torun.hero/com.torun.hero.MainActivity",
                     "123", "123", "true", "true", "true", "true", "true", "false", "2", "",
+                    "true", "3", "true", "true", "1080", "2400",
                 ], check=True)
                 result = json.loads(result_path.read_text(encoding="utf-8"))
                 self.assertTrue(result["installSucceeded"])
                 self.assertTrue(result["launchSucceeded"])
+                self.assertTrue(result["uiHierarchyCaptured"])
+                self.assertEqual(3, result["visibleUiNodeCount"])
+                self.assertTrue(result["safeBackNavigationSucceeded"])
+                self.assertTrue(result["relaunchSucceeded"])
+                self.assertEqual(1080, result["screenWidth"])
+                self.assertEqual(2400, result["screenHeight"])
                 self.assertEqual(2, result["startupWarningCount"])
                 self.assertEqual(apk_path.stat().st_size, result["apkSizeBytes"])
 

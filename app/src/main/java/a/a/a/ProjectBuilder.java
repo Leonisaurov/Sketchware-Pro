@@ -83,6 +83,7 @@ import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.BuildArtifactTransaction;
 import mod.pranav.build.BuildObservability;
 import mod.pranav.build.BuildMemoryBudgetManager;
+import mod.pranav.build.ApkZipTimestampNormalizer;
 import mod.pranav.build.CompilationFileStaging;
 import mod.pranav.build.CompilationRequest;
 import mod.pranav.build.CompilationResult;
@@ -965,6 +966,9 @@ public class ProjectBuilder {
 
             apkBuilder.setDebugMode(false);
             apkBuilder.sealApk();
+            int normalizedEntries = ApkZipTimestampNormalizer.normalize(stagedApk);
+            LogUtil.d(TAG, "Normalized DOS timestamps in " + normalizedEntries
+                    + " APK entries");
             validateApkOutput(stagedApk);
             publishBuildArtifact(stagedApk, unsignedApk);
         } catch (ApkCreationException | SealedApkException | IOException e) {

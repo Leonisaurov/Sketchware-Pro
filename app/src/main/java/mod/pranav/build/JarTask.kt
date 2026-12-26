@@ -12,22 +12,20 @@ import java.util.jar.Manifest
 
 object JarBuilder {
     fun generateJar(classes: File) {
-        // Open archive file
-        val stream = FileOutputStream(File(classes.parent, "classes.jar"))
-        val manifest = buildManifest()
+        JarOutputStream(FileOutputStream(File(classes.parent, "classes.jar"))).use { out ->
+            val manifestEntry = JarEntry("META-INF/MANIFEST.MF")
+            manifestEntry.time = 0L
+            out.putNextEntry(manifestEntry)
+            buildManifest().write(out)
+            out.closeEntry()
 
-        // Create the jar file
-        val out = JarOutputStream(stream, manifest)
-
-        // Add the files
-        val files = classes.listFiles()
-        if (files != null) {
-            for (clazz in files) {
-                add(classes.path, clazz, out)
+            val files = classes.listFiles()
+            if (files != null) {
+                for (clazz in files.sortedBy { it.name }) {
+                    add(classes.path, clazz, out)
+                }
             }
         }
-        out.close()
-        stream.close()
     }
 
     private fun buildManifest(): Manifest {
@@ -44,17 +42,17 @@ object JarBuilder {
 
                 // Add the Entry
                 val entry = JarEntry(name)
-                entry.time = source.lastModified()
+                entry.time = 0L
                 target.putNextEntry(entry)
                 target.closeEntry()
             }
-            for (nestedFile in source.listFiles()!!) {
+            for (nestedFile in source.listFiles()!!.sortedBy { it.name }) {
                 add(parentPath, nestedFile, target)
             }
             return
         }
         val entry = JarEntry(name)
-        entry.time = source.lastModified()
+        entry.time = 0L
         target.putNextEntry(entry)
         try {
             BufferedInputStream(FileInputStream(source)).use { `in` ->

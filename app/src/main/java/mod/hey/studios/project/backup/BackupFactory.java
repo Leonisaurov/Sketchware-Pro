@@ -617,6 +617,9 @@ public class BackupFactory {
                 FileUtil.deleteFile(outFolder.getAbsolutePath());
                 return false;
             }
+            if (!subfolder.equals("icons")) {
+                createNomediaFileIn(resDir);
+            }
             resourceRollbacks.add(new Object[]{resDir, preExistingRes});
         }
 

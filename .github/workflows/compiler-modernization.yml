@@ -497,7 +497,11 @@ jobs:
             "$archive" | sha256sum --check
           unzip -tq "$archive"
 
-      - name: Build Sketchware with the controlled HotSpot runtime-enabled variant
+      - name: Build HotSpot-enabled APKs for the six-run baseline
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-real-project]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project)
         run: |
           ./gradlew --no-daemon --max-workers=2 \
             -PhotspotRuntimeEnabled=true \
@@ -505,6 +509,17 @@ jobs:
             -PhotspotAbi=x86_64 \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
+
+      - name: Build standard ART APKs for the ART-only profile
+        if: >-
+          ((github.event_name == 'push' &&
+            contains(github.event.head_commit.message, '[billing-art-r8-profile]')) ||
+           (github.event_name == 'workflow_dispatch' &&
+            inputs.profile_billing_art_r8_internal_timings)) &&
+          !((github.event_name == 'push' &&
+             contains(github.event.head_commit.message, '[billing-real-project]')) ||
+            (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project))
+        run: ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Enable KVM when the runner exposes it
         run: |

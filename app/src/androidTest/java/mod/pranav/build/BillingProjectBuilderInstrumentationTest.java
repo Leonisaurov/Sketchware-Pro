@@ -20,6 +20,7 @@ import a.a.a.lC;
 import a.a.a.yq;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.backup.BackupRestoreManager;
+import mod.hilal.saif.activities.tools.ConfigActivity;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -178,6 +179,8 @@ public final class BillingProjectBuilderInstrumentationTest {
         assertTrue("Normal Sketchware build button was not found", runButtonId != 0);
         View runButton = designActivity.findViewById(runButtonId);
         assertNotNull("Normal Sketchware build button was not initialized", runButton);
+        assertFalse("Billing validation must not auto-install the generated APK",
+                ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_ROOT_AUTO_INSTALL_PROJECTS));
         InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
 
         File observabilityFile = awaitTerminalObservability(observabilityDirectory,

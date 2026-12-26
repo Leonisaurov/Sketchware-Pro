@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.firebase.analytics.FirebaseAnalytics;
+import com.google.firebase.crashlytics.FirebaseCrashlytics;
 
 public class AnalyticsHelper {
 
@@ -92,6 +93,20 @@ public class AnalyticsHelper {
             FirebaseAnalytics.getInstance(context).setUserProperty(USER_PROPERTY_DEVICE_ABI, abi);
         } catch (Exception e) {
             Log.w(TAG, "Failed to log device_abi user property", e);
+        }
+    }
+
+    public static void logCrashlytics(@NonNull String message) {
+        try {
+            FirebaseCrashlytics.getInstance().log(message);
+        } catch (IllegalStateException ignored) {
+        }
+    }
+
+    public static void recordCrashlyticsException(@NonNull Throwable throwable) {
+        try {
+            FirebaseCrashlytics.getInstance().recordException(throwable);
+        } catch (IllegalStateException ignored) {
         }
     }
 }

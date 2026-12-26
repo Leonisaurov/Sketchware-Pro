@@ -71,8 +71,6 @@ import com.bumptech.glide.Glide;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
-import com.google.firebase.crashlytics.FirebaseCrashlytics;
-
 import java.io.File;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -138,6 +136,7 @@ import pro.sketchware.databinding.PropertyPopupSelectorSingleBinding;
 import pro.sketchware.databinding.SearchWithRecyclerViewBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
 import pro.sketchware.menu.ExtraMenuBean;
+import pro.sketchware.utility.AnalyticsHelper;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.SvgUtils;
 
@@ -155,7 +154,6 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
                 }
             });
     private final int[] v = new int[2];
-    private final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
     public ProjectFileBean M;
     public PaletteBlock m;
     public BlockPane o;
@@ -210,7 +208,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     }
 
     private void loadEventBlocks() {
-        crashlytics.log("Loading event blocks");
+        AnalyticsHelper.logCrashlytics("Loading event blocks");
         // Worker thread only decrypts/fetches the block list; ALL BlockPane and Rs view
         // construction and mutation (including the o.g next-id counter) runs as a single
         // UI-thread batch. Previously Rs views were constructed and o.g updated on the
@@ -489,7 +487,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         try {
             new Handler().postDelayed(() -> new ProjectSaver(this).execute(), 500L);
         } catch (Exception e) {
-            crashlytics.recordException(e);
+            AnalyticsHelper.recordCrashlyticsException(e);
         }
     }
 
@@ -1252,7 +1250,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             Mp.h().a(str, arrayList2, true);
             O.a(str, arrayList2).setOnTouchListener(this);
         } catch (Exception e) {
-            crashlytics.recordException(e);
+            AnalyticsHelper.recordCrashlyticsException(e);
         }
     }
 

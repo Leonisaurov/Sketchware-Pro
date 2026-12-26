@@ -66,7 +66,6 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import pro.sketchware.utility.AnalyticsHelper;
 import com.topjohnwu.superuser.Shell;
 
@@ -145,7 +144,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     public static String sc_id;
     public DesignBinding binding;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
     private ImageView xmlLayoutOrientation;
     private boolean B;
     private int currentTabNumber;
@@ -835,8 +833,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             ProjectLoader projectLoader = new ProjectLoader(this, savedInstanceState);
             projectLoader.execute();
         } catch (Exception e) {
-            crashlytics.log("ProjectLoader failed");
-            crashlytics.recordException(e);
+            AnalyticsHelper.logCrashlytics("ProjectLoader failed");
+            AnalyticsHelper.recordCrashlyticsException(e);
         } finally {
             SystemLogPrinter.stop();
         }
@@ -900,7 +898,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 try {
                     saveChangesAndCloseProject();
                 } catch (Exception e) {
-                    crashlytics.recordException(e);
+                    AnalyticsHelper.recordCrashlyticsException(e);
                     h();
                 }
             }
@@ -913,7 +911,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     DiscardChangesProjectCloser discardChangesProjectCloser = new DiscardChangesProjectCloser(this);
                     discardChangesProjectCloser.execute();
                 } catch (Exception e) {
-                    crashlytics.recordException(e);
+                    AnalyticsHelper.recordCrashlyticsException(e);
                     h();
                 }
             }

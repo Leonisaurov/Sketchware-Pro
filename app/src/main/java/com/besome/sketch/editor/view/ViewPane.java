@@ -66,8 +66,6 @@ import com.besome.sketch.editor.view.item.ItemVerticalScrollView;
 import com.besome.sketch.editor.view.item.ItemWebView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.tabs.TabLayout;
-import com.google.firebase.crashlytics.FirebaseCrashlytics;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -108,6 +106,7 @@ import pro.sketchware.R;
 import pro.sketchware.activities.resourceseditor.components.utils.ColorsEditorManager;
 import pro.sketchware.activities.resourceseditor.components.utils.StringsEditorManager;
 import pro.sketchware.managers.inject.InjectRootLayoutManager;
+import pro.sketchware.utility.AnalyticsHelper;
 import pro.sketchware.utility.FilePathUtil;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.InjectAttributeHandler;
@@ -118,7 +117,6 @@ import pro.sketchware.utility.ThemeUtils;
 
 public class ViewPane extends RelativeLayout {
     private final String stringsStart = "@string/";
-    private final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
     private Context context;
     private ViewGroup rootLayout;
     private int b = 99;
@@ -458,7 +456,7 @@ public class ViewPane extends RelativeLayout {
                 view.setLayoutParams(layoutParams);
                 if (viewBean.getClassInfo().b("FloatingActionButton") && (imageBean = viewBean.image) != null && (str = imageBean.resName) != null && !str.isEmpty()) {
                     try {
-                        crashlytics.log("ViewPane: trying to set image to FAB");
+                        AnalyticsHelper.logCrashlytics("ViewPane: trying to set image to FAB");
                         FloatingActionButton fab = (FloatingActionButton) view;
                         if (resourcesManager.h(viewBean.image.resName) == ProjectResourceBean.PROJECT_RES_TYPE_RESOURCE) {
                             int resourceId = getContext().getResources().getIdentifier(viewBean.image.resName, "drawable", getContext().getPackageName());
@@ -475,7 +473,7 @@ public class ViewPane extends RelativeLayout {
                                 int scaleFactor = Math.round(getResources().getDisplayMetrics().density / 2.0f);
 
                                 if (imagePath.endsWith(".xml")) {
-                                    crashlytics.log("ViewPane: loading scaled XML/SVG image");
+                                    AnalyticsHelper.logCrashlytics("ViewPane: loading scaled XML/SVG image");
                                     FilePathUtil fpu = new FilePathUtil();
                                     svgUtils.loadScaledSvgIntoImageView(new AppCompatImageView(getContext()) {
                                         @Override
@@ -490,7 +488,7 @@ public class ViewPane extends RelativeLayout {
                                     }
                                 }
                             } else {
-                                crashlytics.log("ViewPane: converting XML to SVG for FAB");
+                                AnalyticsHelper.logCrashlytics("ViewPane: converting XML to SVG for FAB");
                                 VectorDrawableLoader vectorDrawableLoader = new VectorDrawableLoader();
                                 ImageView tempImageView = new AppCompatImageView(getContext()) {
                                     @Override
@@ -502,7 +500,7 @@ public class ViewPane extends RelativeLayout {
                             }
                         }
                     } catch (Exception exception) {
-                        crashlytics.recordException(exception);
+                        AnalyticsHelper.recordCrashlyticsException(exception);
                     }
                 }
                 view.setRotation(viewBean.image.rotate);
@@ -757,13 +755,13 @@ public class ViewPane extends RelativeLayout {
                     //lmao use simple_list_item_1 for now
                     listItem.setListItem(android.R.layout.simple_list_item_1);
                 }
-                crashlytics.log("ViewPane: setting item count to EditorListItem");
+                AnalyticsHelper.logCrashlytics("ViewPane: setting item count to EditorListItem");
                 if (!TextUtils.isEmpty(itemCount)) {
                     if (TextUtils.isEmpty(listitem)) {
                         try {
                             listItem.setItemCount(Integer.parseInt(itemCount));
                         } catch (Exception exception) {
-                            crashlytics.recordException(exception);
+                            AnalyticsHelper.recordCrashlyticsException(exception);
                         }
                     }
                 }
@@ -776,8 +774,8 @@ public class ViewPane extends RelativeLayout {
                     "Bean Type: " + viewBean.type + "\n" +
                     "Bean Class: " + viewBean.getClassInfo().toString();
             Log.e("ViewPaneDiagnostic", details, e);
-            crashlytics.log(details);
-            crashlytics.recordException(e);
+            AnalyticsHelper.logCrashlytics(details);
+            AnalyticsHelper.recordCrashlyticsException(e);
             throw new RuntimeException(details, e);
         }
     }
@@ -1162,7 +1160,7 @@ public class ViewPane extends RelativeLayout {
     }
 
     private void updateLayout(View view, ViewBean viewBean) {
-        crashlytics.log("ViewPane: Updating layout");
+        AnalyticsHelper.logCrashlytics("ViewPane: Updating layout");
         LayoutBean layoutBean = viewBean.layout;
         int width = layoutBean.width;
         int height = layoutBean.height;

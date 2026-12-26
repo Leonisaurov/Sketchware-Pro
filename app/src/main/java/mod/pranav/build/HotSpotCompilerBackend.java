@@ -104,12 +104,9 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             if (cacheHit) {
                 if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
                         requestedWorkerCount, effectiveWorkerCount);
-                staging.publish();
+                List<File> publishedDexFiles = staging.publishDexOutput();
                 published = true;
-                List<String> dexPaths = dexPaths(staging.getOutputDirectory());
-                if (dexPaths.isEmpty()) {
-                    throw new IOException("HotSpot R8 cache published no DEX files");
-                }
+                List<String> dexPaths = dexPaths(publishedDexFiles);
                 notifyProgress(listener, "HotSpot R8 cache hit: published " + dexPaths.size()
                         + " DEX file(s)");
                 BuildDiagnostics diagnostics = BuildDiagnostics.externalCompiler(
@@ -214,22 +211,14 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                         childPid, null, requestedWorkerCount, effectiveWorkerCount);
             }
 
-            List<String> stagedDexPaths = dexPaths(staging.getStagedOutputDirectory());
-            if (stagedDexPaths.isEmpty()) {
-                throw new IOException("HotSpot R8 exited successfully without producing DEX files");
-            }
             if (!staging.getStagedMappingFile().isFile()) {
                 throw new IOException("HotSpot R8 did not produce the staged mapping file");
             }
             if (cancellationRequested.get()) return cancelled(heapBytes, childPid,
                     requestedWorkerCount, effectiveWorkerCount);
-            List<String> dexPaths = new ArrayList<>(stagedDexPaths.size());
-            for (String stagedDexPath : stagedDexPaths) {
-                dexPaths.add(new File(staging.getOutputDirectory(),
-                        new File(stagedDexPath).getName()).getAbsolutePath());
-            }
-            staging.publish();
+            List<File> publishedDexFiles = staging.publishDexOutput();
             published = true;
+            List<String> dexPaths = dexPaths(publishedDexFiles);
             if (resultCache != null && cacheKey != null && !cancellationRequested.get()) {
                 try {
                     String completedKey = HotSpotResultCache.keyFor(effectiveRequest,
@@ -314,11 +303,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         return runtimeRelease != null && runtimeRelease.startsWith("jdk-25.");
     }
 
-    private static List<String> dexPaths(File directory) {
-        File[] files = directory.listFiles(file -> file.isFile() && file.getName().endsWith(".dex"));
-        if (files == null) return new ArrayList<>();
-        java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName));
-        List<String> paths = new ArrayList<>(files.length);
+    private static List<String> dexPaths(List<File> files) {
+        List<String> paths = new ArrayList<>(files.size());
         for (File file : files) paths.add(file.getAbsolutePath());
         return paths;
     }

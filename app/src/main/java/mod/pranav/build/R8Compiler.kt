@@ -85,20 +85,9 @@ class R8Compiler(context: Context) : CompilerBackend {
                         .withWorkerCounts(requestedThreads, threads),
                     null)
             }
-            val stagedDexNames = staging.stagedOutputDirectory.listFiles { file ->
-                    file.isFile && file.name.endsWith(".dex")
-                }
-                ?.sortedBy { it.name }
-                ?.map { it.name }
-                ?: emptyList()
-            if (stagedDexNames.isEmpty()) {
-                throw IllegalStateException("R8 completed without producing DEX files")
-            }
-            staging.publish()
+            val publishedDexFiles = staging.publishDexOutput()
             succeeded = true
-            val dexPaths = stagedDexNames.map {
-                File(staging.outputDirectory, it).absolutePath
-            }
+            val dexPaths = publishedDexFiles.map { it.absolutePath }
             telemetry("r8_run_success")
             notifyProgress(listener, "R8 produced ${dexPaths.size} DEX file(s)")
             return CompilationResult.success(

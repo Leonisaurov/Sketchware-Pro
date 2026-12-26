@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -193,6 +194,99 @@ public final class CompilationFileStagingTest {
             assertEquals("previous mapping", Files.readString(mappingFile.toPath()));
             assertFalse(new File(staging.getStagedOutputDirectory(), "partial.dex").exists());
             assertFalse(staging.getStagedMappingFile().exists());
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void failedDirectorySwapRestoresPreviouslyPublishedOutputs() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-swap-failure").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        CompilationFileStaging staging = new CompilationFileStaging(request(
+                "staging-swap-failure-test", outputDirectory, mappingFile));
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            Files.writeString(new File(outputDirectory, "classes.dex").toPath(), "old dex");
+            Files.writeString(mappingFile.toPath(), "old mapping");
+            staging.prepare();
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "classes.dex").toPath(),
+                    "new dex");
+            Files.writeString(staging.getStagedMappingFile().toPath(), "new mapping");
+            deleteRecursively(staging.getStagedOutputDirectory());
+
+            assertThrows(IOException.class, staging::publish);
+            assertEquals("old dex", Files.readString(
+                    new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("old mapping", Files.readString(mappingFile.toPath()));
+        } finally {
+            staging.cleanupFailedOutputs();
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void mappingPublicationFailureRollsBackTheAlreadyPublishedDexDirectory() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-map-failure").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        AtomicInteger moveCount = new AtomicInteger();
+        CompilationFileStaging staging = new CompilationFileStaging(request(
+                "staging-map-failure-test", outputDirectory, mappingFile), (source, target) -> {
+            if (moveCount.incrementAndGet() == 5) {
+                throw new IOException("controlled mapping publication failure");
+            }
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        });
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            Files.writeString(new File(outputDirectory, "classes.dex").toPath(), "old dex");
+            Files.writeString(new File(outputDirectory, "classes2.dex").toPath(), "old secondary");
+            Files.writeString(mappingFile.toPath(), "old mapping");
+            staging.prepare();
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "classes.dex").toPath(),
+                    "new dex");
+            Files.writeString(new File(staging.getStagedOutputDirectory(), "classes2.dex").toPath(),
+                    "new secondary");
+            Files.writeString(staging.getStagedMappingFile().toPath(), "new mapping");
+
+            assertThrows(IOException.class, staging::publish);
+            assertEquals(7, moveCount.get());
+            assertEquals("old dex", Files.readString(
+                    new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("old secondary", Files.readString(
+                    new File(outputDirectory, "classes2.dex").toPath()));
+            assertEquals("old mapping", Files.readString(mappingFile.toPath()));
+        } finally {
+            staging.cleanupFailedOutputs();
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void invalidTransactionMarkerDoesNotDiscardPublishedOutputs() throws Exception {
+        File root = Files.createTempDirectory("r8-staging-invalid-marker").toFile();
+        File outputDirectory = new File(root, "dex");
+        File mappingFile = new File(root, "mapping.txt");
+        CompilationFileStaging staging = new CompilationFileStaging(request(
+                "staging-invalid-marker-test", outputDirectory, mappingFile));
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            Files.writeString(new File(outputDirectory, "classes.dex").toPath(), "old dex");
+            Files.writeString(mappingFile.toPath(), "old mapping");
+            staging.prepare();
+
+            String outputKey = outputDirectory.getCanonicalPath() + "\n"
+                    + mappingFile.getCanonicalPath();
+            String pathId = UUID.nameUUIDFromBytes(outputKey.getBytes(StandardCharsets.UTF_8))
+                    .toString();
+            Files.write(new File(root, ".r8-" + pathId + ".publish").toPath(), new byte[0]);
+
+            assertThrows(IOException.class, staging::cleanupFailedOutputs);
+            assertEquals("old dex", Files.readString(
+                    new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("old mapping", Files.readString(mappingFile.toPath()));
         } finally {
             deleteRecursively(root);
         }

@@ -18,6 +18,10 @@ import java.util.List;
 import java.util.UUID;
 
 public final class CompilationFileStaging {
+    interface AtomicFileMover {
+        void move(File source, File target) throws IOException;
+    }
+
     private final File outputDirectory;
     private final File mappingFile;
     private final File stagedOutputDirectory;
@@ -25,12 +29,23 @@ public final class CompilationFileStaging {
     private final File backupOutputDirectory;
     private final File backupMappingFile;
     private final File transactionMarker;
+    private final File temporaryTransactionMarker;
+    private final AtomicFileMover atomicFileMover;
     private final List<File> lockFiles;
     private final List<FileChannel> lockChannels = new ArrayList<>();
     private final List<FileLock> fileLocks = new ArrayList<>();
     private final String requestId;
 
     public CompilationFileStaging(CompilationRequest request) throws IOException {
+        this(request, CompilationFileStaging::moveAtomicallyOnFilesystem);
+    }
+
+    CompilationFileStaging(CompilationRequest request, AtomicFileMover atomicFileMover)
+            throws IOException {
+        if (atomicFileMover == null) {
+            throw new IllegalArgumentException("Atomic output mover is required");
+        }
+        this.atomicFileMover = atomicFileMover;
         requestId = request.getRequestId();
         outputDirectory = new File(request.getOutputDirectory()).getCanonicalFile();
         mappingFile = new File(request.getMappingOutput()).getCanonicalFile();
@@ -44,6 +59,7 @@ public final class CompilationFileStaging {
         backupOutputDirectory = new File(outputParent, prefix + ".dex.backup");
         backupMappingFile = new File(mappingParent, prefix + ".mapping.backup");
         transactionMarker = new File(outputParent, prefix + ".publish");
+        temporaryTransactionMarker = new File(outputParent, prefix + ".publish.tmp");
         lockFiles = new ArrayList<>();
         lockFiles.add(lockFileFor(outputDirectory));
         File mappingLock = lockFileFor(mappingFile);
@@ -114,10 +130,11 @@ public final class CompilationFileStaging {
         }
         int originalOutputs = (outputDirectory.exists() ? 1 : 0)
                 | (mappingFile.exists() ? 2 : 0);
-        try (FileOutputStream marker = new FileOutputStream(transactionMarker)) {
+        try (FileOutputStream marker = new FileOutputStream(temporaryTransactionMarker)) {
             marker.write(originalOutputs);
             marker.getFD().sync();
         }
+        moveAtomically(temporaryTransactionMarker, transactionMarker);
 
         boolean oldOutputBackedUp = false;
         boolean oldMappingBackedUp = false;
@@ -144,15 +161,28 @@ public final class CompilationFileStaging {
                 deleteFile(backupMappingFile);
             } catch (IOException ignored) {
             }
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             try {
                 rollbackPublication(oldOutputBackedUp, oldMappingBackedUp,
                         publishedOutput, publishedMapping);
-            } catch (IOException rollbackError) {
+            } catch (IOException | RuntimeException rollbackError) {
                 error.addSuppressed(rollbackError);
             }
             throw new IOException("Could not atomically publish compiler outputs", error);
         }
+    }
+
+    public List<File> publishDexOutput() throws IOException {
+        List<File> stagedDexFiles = DexFileSet.listValidatedDexFiles(stagedOutputDirectory);
+        if (stagedDexFiles.isEmpty()) {
+            throw new IOException("Compiler completed without producing DEX files");
+        }
+        publish();
+        List<File> publishedDexFiles = new ArrayList<>(stagedDexFiles.size());
+        for (File stagedDexFile : stagedDexFiles) {
+            publishedDexFiles.add(new File(outputDirectory, stagedDexFile.getName()));
+        }
+        return publishedDexFiles;
     }
 
     public void cleanupStaging() throws IOException {
@@ -284,6 +314,10 @@ public final class CompilationFileStaging {
             try (FileInputStream marker = new FileInputStream(transactionMarker)) {
                 originalOutputs = marker.read();
             }
+            if (originalOutputs < 0 || originalOutputs > 3) {
+                throw new IOException("Invalid compiler publication transaction marker: "
+                        + transactionMarker);
+            }
             boolean hadOutput = (originalOutputs & 1) != 0;
             boolean hadMapping = (originalOutputs & 2) != 0;
             boolean outputWasMoved = backupOutputDirectory.exists();
@@ -295,8 +329,10 @@ public final class CompilationFileStaging {
             if (!transactionMarker.delete()) {
                 throw new IOException("Could not clear interrupted compiler publication marker");
             }
+            deleteFile(temporaryTransactionMarker);
             return;
         }
+        deleteFile(temporaryTransactionMarker);
         deleteRecursively(backupOutputDirectory);
         deleteFile(backupMappingFile);
     }
@@ -312,7 +348,11 @@ public final class CompilationFileStaging {
         }
     }
 
-    private static void moveAtomically(File source, File target) throws IOException {
+    private void moveAtomically(File source, File target) throws IOException {
+        atomicFileMover.move(source, target);
+    }
+
+    private static void moveAtomicallyOnFilesystem(File source, File target) throws IOException {
         Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
     }
 

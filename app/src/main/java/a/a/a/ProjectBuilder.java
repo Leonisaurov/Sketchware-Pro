@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Debug;
 import android.os.StrictMode;
@@ -52,7 +51,6 @@ import java.util.ArrayList;
 import java.util.Set;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -86,6 +84,7 @@ import mod.pranav.build.CompilationRequest;
 import mod.pranav.build.CompilationResult;
 import mod.pranav.build.CompilerBackend;
 import mod.pranav.build.CompilerFailureException;
+import mod.pranav.build.DexFileSet;
 import mod.pranav.build.IsolatedProcessCompilerBackend;
 import mod.pranav.build.JarBuilder;
 import mod.pranav.build.R8BackendFactory;
@@ -246,17 +245,6 @@ public class ProjectBuilder {
         return true;
     }
 
-    private static int getDexNumber(String filename) {
-        if (filename.equals("classes.dex")) {
-            return 1;
-        }
-
-        try {
-            return Integer.parseInt(filename.substring("classes".length(), filename.length() - ".dex".length()));
-        } catch (Exception e) {
-            return Integer.MAX_VALUE;
-        }
-    }
     public String getDxRunningText() {
         return Helper.getResString(R.string.build_progress_d8_running);
     }
@@ -282,8 +270,11 @@ public class ProjectBuilder {
             staging = new CompilationFileStaging(stagingRequest);
             staging.prepare();
             DexCompiler.compileDexFiles(this, staging.getStagedOutputDirectory());
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException("D8 compilation cancelled before publication");
+            }
             Files.createFile(staging.getStagedMappingFile().toPath());
-            staging.publish();
+            staging.publishDexOutput();
             published = true;
             if (shrinkerSkipped) FileUtil.deleteFile(yq.proguardMappingPath);
             LogUtil.d(TAG, "D8 took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
@@ -398,15 +389,10 @@ public class ProjectBuilder {
 
 
     /** Returns the R8 DEX outputs first, followed by library DEX inputs without copying them. */
-    private ArrayList<File> getDexesWithoutMerging(List<File> dexes) {
+    private ArrayList<File> getDexesWithoutMerging(List<File> dexes) throws IOException {
         /* R8's output goes first, in numeric order */
-        List<File> r8Dexes = new ArrayList<>();
-        File[] r8Output = new File(yq.binDirectoryPath, "dex")
-                .listFiles((dir, name) -> name.endsWith(".dex"));
-        if (r8Output != null) {
-            r8Dexes.addAll(Arrays.asList(r8Output));
-        }
-        r8Dexes.sort(Comparator.comparingInt(a -> getDexNumber(a.getName())));
+        List<File> r8Dexes = DexFileSet.listValidatedDexFiles(
+                new File(yq.binDirectoryPath, "dex"));
 
         List<File> ordered = new ArrayList<>(r8Dexes);
         Collection<String> r8Paths = new LinkedList<>();
@@ -565,9 +551,13 @@ public class ProjectBuilder {
 
     public void buildApk() throws By {
         boolean hasExplicitDexInputs = !dexesToAddButNotMerge.isEmpty();
-        String firstDexPath = hasExplicitDexInputs
-                ? dexesToAddButNotMerge.remove(0).getAbsolutePath() : yq.classesDexPath;
         try {
+            List<File> dexInputs = hasExplicitDexInputs
+                    ? new ArrayList<>(dexesToAddButNotMerge)
+                    : DexFileSet.listNamedDexFiles(new File(yq.binDirectoryPath));
+            List<DexFileSet.ApkEntry> apkDexEntries = DexFileSet.apkEntries(dexInputs);
+            String firstDexPath = apkDexEntries.isEmpty() ? yq.classesDexPath
+                    : apkDexEntries.get(0).getFile().getAbsolutePath();
             ApkBuilder apkBuilder = new ApkBuilder(new File(yq.unsignedUnalignedApkPath), new File(yq.resourcesApkPath), new File(firstDexPath), null, null, System.out);
 
             for (Jp library : builtInLibraryManager.getLibraries()) {
@@ -591,25 +581,14 @@ public class ProjectBuilder {
                 apkBuilder.addNativeLibraries(new File(nativeLibraryDirectory));
             }
 
-            if (!hasExplicitDexInputs) {
-                List<String> dexFiles = FileUtil.listFiles(yq.binDirectoryPath, "dex");
-                for (String dexFile : dexFiles) {
-                    if (!Uri.fromFile(new File(dexFile)).getLastPathSegment().equals("classes.dex")) {
-                        apkBuilder.addFile(new File(dexFile), Uri.parse(dexFile).getLastPathSegment());
-                    }
-                }
-            } else {
-                int dexNumber = 2;
-
-                for (File dexFile : dexesToAddButNotMerge) {
-                    apkBuilder.addFile(dexFile, "classes" + dexNumber + ".dex");
-                    dexNumber++;
-                }
+            for (int i = 1; i < apkDexEntries.size(); i++) {
+                DexFileSet.ApkEntry dexEntry = apkDexEntries.get(i);
+                apkBuilder.addFile(dexEntry.getFile(), dexEntry.getName());
             }
 
             apkBuilder.setDebugMode(false);
             apkBuilder.sealApk();
-        } catch (ApkCreationException | SealedApkException e) {
+        } catch (ApkCreationException | SealedApkException | IOException e) {
             throw new By(e.getMessage());
         } catch (DuplicateFileException e) {
             String message = "Duplicate files from two libraries detected \r\n";
@@ -674,16 +653,11 @@ public class ProjectBuilder {
                         File localLibraryDirectory = new File((String) localLibraryDexPath).getParentFile();
 
                         if (localLibraryDirectory != null) {
-                            File[] localLibraryFiles = localLibraryDirectory.listFiles();
-
-                            if (localLibraryFiles != null) {
-                                for (File localLibraryFile : localLibraryFiles) {
-                                    String filename = localLibraryFile.getName();
-
-                                    if (!filename.equals("classes.dex")
-                                            && filename.startsWith("classes") && filename.endsWith(".dex")) {
-                                        dexes.add(localLibraryFile);
-                                    }
+                            File primaryDex = new File((String) localLibraryDexPath);
+                            for (File localLibraryDex : DexFileSet.listNamedDexFiles(
+                                    localLibraryDirectory)) {
+                                if (!localLibraryDex.equals(primaryDex)) {
+                                    dexes.add(localLibraryDex);
                                 }
                             }
                         }
@@ -696,9 +670,8 @@ public class ProjectBuilder {
             }
         }
 
-        for (String file : FileUtil.listFiles(yq.binDirectoryPath + File.separator + "dex", "dex")) {
-            dexes.add(new File(file));
-        }
+        dexes.addAll(DexFileSet.listValidatedDexFiles(
+                new File(yq.binDirectoryPath, "dex")));
 
         LogUtil.d(TAG, "Will merge these " + dexes.size() + " DEX files to classes.dex: " + dexes);
 
@@ -1262,7 +1235,8 @@ public class ProjectBuilder {
         }
         logShrinkerTelemetry("r8_success");
         LogUtil.d(TAG, "R8 took " + (System.currentTimeMillis() - savedTimeMillis)
-                + " ms; produced " + FileUtil.listFiles(yq.binDirectoryPath + File.separator + "dex", "dex").size()
+                + " ms; produced " + DexFileSet.listValidatedDexFiles(
+                new File(yq.binDirectoryPath, "dex")).size()
                 + " dex files, mapping: " + yq.proguardMappingPath);
     }
 

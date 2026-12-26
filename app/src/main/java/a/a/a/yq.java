@@ -34,6 +34,7 @@ import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.util.ProjectFile;
 import mod.hilal.saif.blocks.CommandBlock;
+import mod.pranav.build.DexFileSet;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.util.library.BuiltInLibraryManager;
@@ -354,7 +355,7 @@ public class yq {
         for (File child : children) {
             String path = root.toPath().relativize(child.toPath()).toString()
                     .replace(File.separatorChar, '/');
-            if (path.equals("classes.dex") || path.equals("config")) continue;
+            if (DexFileSet.isIndexedDexFileName(path) || path.equals("config")) continue;
             if (child.isDirectory()) {
                 out.putNextEntry(new ZipEntry(path + "/"));
                 out.closeEntry();

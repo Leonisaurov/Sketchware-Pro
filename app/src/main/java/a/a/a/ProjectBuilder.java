@@ -57,6 +57,7 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -78,6 +79,7 @@ import mod.jbk.build.compiler.resource.ResourceCompiler;
 import mod.jbk.util.LogUtil;
 import mod.jbk.util.TestkeySignBridge;
 import mod.pranav.build.BuildDiagnostics;
+import mod.pranav.build.BuildArtifactTransaction;
 import mod.pranav.build.BuildMemoryBudgetManager;
 import mod.pranav.build.CompilationFileStaging;
 import mod.pranav.build.CompilationRequest;
@@ -122,6 +124,8 @@ public class ProjectBuilder {
     private BuildProgressReceiver progressReceiver;
     private boolean buildAppBundle = false;
     private ArrayList<File> dexesToAddButNotMerge = new ArrayList<>();
+    private BuildArtifactTransaction buildArtifactTransaction;
+    private List<DexFileSet.ApkEntry> apkDexEntries = new ArrayList<>();
 
     /**
      * Timestamp keeping track of when compiling the project's resources started, needed for stats of how long compiling took.
@@ -176,6 +180,103 @@ public class ProjectBuilder {
         this(context, yqVar);
         progressReceiver = buildAsyncTask;
     }
+
+    public void beginBuildArtifactTransaction(BooleanSupplier cancellationRequested,
+            File... additionalOutputs) throws IOException {
+        if (buildArtifactTransaction != null) {
+            throw new IllegalStateException("A build artifact transaction is already active");
+        }
+        File binDirectory = new File(yq.binDirectoryPath);
+        List<File> outputs = new ArrayList<>();
+        outputs.add(new File(binDirectory, "dex"));
+        outputs.add(new File(binDirectory, "merged-dex"));
+        outputs.add(new File(yq.proguardMappingPath));
+        outputs.add(new File(yq.proguardClassesPath));
+        outputs.add(new File(yq.proguardSeedsPath));
+        outputs.add(new File(yq.proguardUsagePath));
+        outputs.add(new File(binDirectory, "stringFogMapping.txt"));
+        outputs.add(new File(yq.resourcesApkPath));
+        outputs.add(new File(yq.classesDexPath));
+        outputs.add(new File(yq.unsignedUnalignedApkPath));
+        outputs.add(new File(yq.unsignedAlignedApkPath));
+        outputs.add(new File(yq.finalToInstallApkPath));
+        outputs.add(new File(binDirectory, "module-main.zip"));
+        outputs.add(new File(binDirectory, yq.projectName + ".aab"));
+        if (additionalOutputs != null) {
+            for (File output : additionalOutputs) {
+                if (output != null) outputs.add(output);
+            }
+        }
+        buildArtifactTransaction = BuildArtifactTransaction.begin(
+                new File(yq.projectMyscPath), outputs, cancellationRequested);
+    }
+
+    public File getStagedBuildArtifact(File output) throws IOException {
+        return buildArtifactTransaction == null ? output
+                : buildArtifactTransaction.getStagingFile(output);
+    }
+
+    public void publishBuildArtifact(File staged, File output) throws IOException {
+        if (buildArtifactTransaction != null) {
+            buildArtifactTransaction.publishStagedFile(staged, output);
+        } else if (!staged.getCanonicalFile().equals(output.getCanonicalFile())) {
+            Files.move(staged.toPath(), output.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    public void copyBuildArtifact(File source, File output) throws IOException {
+        if (buildArtifactTransaction == null) {
+            Files.copy(source.toPath(), output.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+        File staged = getStagedBuildArtifact(output);
+        Files.copy(source.toPath(), staged.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        publishBuildArtifact(staged, output);
+    }
+
+    public void validateApkOutput(File apk) throws IOException {
+        if (apkDexEntries.isEmpty()) {
+            throw new IOException("No compiled DEX inputs were recorded for APK validation");
+        }
+        DexFileSet.validateApkDexEntries(apk, apkDexEntries);
+    }
+
+    public void validateAppBundleOutput(File bundle) throws IOException {
+        if (bundle == null || !bundle.isFile() || bundle.length() == 0) {
+            throw new IOException("App bundle output is missing or empty: " + bundle);
+        }
+        try (ZipFile zip = new ZipFile(bundle)) {
+            if (zip.getEntry("BundleConfig.pb") == null
+                    || zip.getEntry("base/manifest/AndroidManifest.xml") == null) {
+                throw new IOException("App bundle is missing required bundle entries: " + bundle);
+            }
+        }
+    }
+
+    public void commitBuildArtifactTransaction(File product) throws IOException {
+        BuildArtifactTransaction transaction = buildArtifactTransaction;
+        if (transaction == null) return;
+        try {
+            if (product.getName().endsWith(".apk")) validateApkOutput(product);
+            else if (product.getName().endsWith(".aab")) validateAppBundleOutput(product);
+            transaction.commit(Arrays.asList(product));
+        } finally {
+            if (transaction.isCommitted() || !transaction.isActive()) {
+                buildArtifactTransaction = null;
+            }
+        }
+    }
+
+    public void abortBuildArtifactTransaction() throws IOException {
+        BuildArtifactTransaction transaction = buildArtifactTransaction;
+        buildArtifactTransaction = null;
+        if (transaction != null) transaction.abort();
+    }
+
 
     /**
      * Checks if a file on local storage differs from a file in assets, and if so,
@@ -556,9 +657,16 @@ public class ProjectBuilder {
                     ? new ArrayList<>(dexesToAddButNotMerge)
                     : DexFileSet.listNamedDexFiles(new File(yq.binDirectoryPath));
             List<DexFileSet.ApkEntry> apkDexEntries = DexFileSet.apkEntries(dexInputs);
-            String firstDexPath = apkDexEntries.isEmpty() ? yq.classesDexPath
-                    : apkDexEntries.get(0).getFile().getAbsolutePath();
-            ApkBuilder apkBuilder = new ApkBuilder(new File(yq.unsignedUnalignedApkPath), new File(yq.resourcesApkPath), new File(firstDexPath), null, null, System.out);
+            if (apkDexEntries.isEmpty()) {
+                apkDexEntries = DexFileSet.apkEntries(
+                        Arrays.asList(new File(yq.classesDexPath)));
+            }
+            this.apkDexEntries = apkDexEntries;
+            String firstDexPath = apkDexEntries.get(0).getFile().getAbsolutePath();
+            File unsignedApk = new File(yq.unsignedUnalignedApkPath);
+            File stagedApk = getStagedBuildArtifact(unsignedApk);
+            ApkBuilder apkBuilder = new ApkBuilder(stagedApk, new File(yq.resourcesApkPath),
+                    new File(firstDexPath), null, null, System.out);
 
             for (Jp library : builtInLibraryManager.getLibraries()) {
                 apkBuilder.addResourcesFromJar(BuiltInLibraries.getLibraryClassesJarPath(library.getName()));
@@ -588,6 +696,8 @@ public class ProjectBuilder {
 
             apkBuilder.setDebugMode(false);
             apkBuilder.sealApk();
+            validateApkOutput(stagedApk);
+            publishBuildArtifact(stagedApk, unsignedApk);
         } catch (ApkCreationException | SealedApkException | IOException e) {
             throw new By(e.getMessage());
         } catch (DuplicateFileException e) {
@@ -772,7 +882,12 @@ public class ProjectBuilder {
      * This method uses apksigner, but kellinwood's zipsigner as fallback.
      */
     public void signDebugApk() throws GeneralSecurityException, IOException, ClassNotFoundException, IllegalAccessException, InstantiationException {
-        TestkeySignBridge.signWithTestkey(yq.unsignedUnalignedApkPath, yq.finalToInstallApkPath);
+        File finalApk = new File(yq.finalToInstallApkPath);
+        File stagedApk = getStagedBuildArtifact(finalApk);
+        TestkeySignBridge.signWithTestkey(yq.unsignedUnalignedApkPath,
+                stagedApk.getAbsolutePath());
+        validateApkOutput(stagedApk);
+        publishBuildArtifact(stagedApk, finalApk);
     }
 
 
@@ -1355,13 +1470,28 @@ public class ProjectBuilder {
         LogUtil.d(TAG, "About to zipalign " + inPath + " to " + outPath);
         long savedTimeMillis = System.currentTimeMillis();
 
+        File output = new File(outPath);
+        File stagedOutput;
+        try {
+            stagedOutput = getStagedBuildArtifact(output);
+        } catch (IOException e) {
+            throw new By("Couldn't prepare zipalign output " + outPath + ": "
+                    + Log.getStackTraceString(e));
+        }
         try (RandomAccessFile in = new RandomAccessFile(inPath, "r");
-             FileOutputStream out = new FileOutputStream(outPath)) {
+             FileOutputStream out = new FileOutputStream(stagedOutput)) {
             ZipAlign.alignZip(in, out);
         } catch (IOException e) {
             throw new By("Couldn't run zipalign on " + inPath + " with output path " + outPath + ": " + Log.getStackTraceString(e));
         } catch (InvalidZipException e) {
             throw new By("Failed to zipalign due to the given zip being invalid: " + Log.getStackTraceString(e));
+        }
+
+        try {
+            validateApkOutput(stagedOutput);
+            publishBuildArtifact(stagedOutput, output);
+        } catch (IOException e) {
+            throw new By("Zipaligned APK failed validation: " + Log.getStackTraceString(e));
         }
 
         LogUtil.d(TAG, "zipalign took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");

@@ -2,6 +2,7 @@ package mod.pranav.build;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -16,6 +17,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.Adler32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /** Utilities for validating and ordering indexed DEX output sets. */
 public final class DexFileSet {
@@ -95,6 +98,52 @@ public final class DexFileSet {
             entries.add(new ApkEntry(dexFile, name));
         }
         return entries;
+    }
+
+    /** Verifies that an APK contains exactly the expected indexed DEX entries and bytes. */
+    public static void validateApkDexEntries(File apk, List<ApkEntry> expectedEntries)
+            throws IOException {
+        if (apk == null || !apk.isFile()) throw new IOException("APK file is missing: " + apk);
+        if (expectedEntries == null) {
+            throw new IllegalArgumentException("Expected APK DEX entries are required");
+        }
+
+        List<String> actualNames = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(apk)) {
+            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.indexOf('/') < 0 && name.endsWith(".dex")) {
+                    if (!isIndexedDexFileName(name)) {
+                        throw new IOException("Unexpected APK DEX entry: " + name);
+                    }
+                    actualNames.add(name);
+                }
+            }
+
+            List<String> expectedNames = new ArrayList<>(expectedEntries.size());
+            for (ApkEntry expected : expectedEntries) expectedNames.add(expected.getName());
+            if (!expectedNames.equals(actualNames)) {
+                throw new IOException("APK DEX entries do not match the compiled generation: "
+                        + "expected " + expectedNames + ", found " + actualNames);
+            }
+
+            for (ApkEntry expected : expectedEntries) {
+                validateDexFile(expected.getFile());
+                ZipEntry actual = zip.getEntry(expected.getName());
+                if (actual == null || actual.isDirectory()
+                        || actual.getSize() != expected.getFile().length()) {
+                    throw new IOException("Missing or invalid APK DEX entry: "
+                            + expected.getName());
+                }
+                if (!digestFile(expected.getFile()).equals(digestStream(
+                        zip.getInputStream(actual)))) {
+                    throw new IOException("APK DEX contents differ from the compiled input: "
+                            + expected.getName());
+                }
+            }
+        }
     }
 
     /** Validates the DEX header, bounds, signature, and checksum. */
@@ -218,6 +267,30 @@ public final class DexFileSet {
             return MessageDigest.getInstance("SHA-1");
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
+        }
+    }
+
+    private static String digestFile(File file) throws IOException {
+        try (InputStream input = Files.newInputStream(file.toPath())) {
+            return digestStream(input);
+        }
+    }
+
+    private static String digestStream(InputStream input) throws IOException {
+        try (InputStream source = input) {
+            MessageDigest digest;
+            try {
+                digest = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException impossible) {
+                throw new AssertionError(impossible);
+            }
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = source.read(buffer)) != -1) digest.update(buffer, 0, read);
+            byte[] hash = digest.digest();
+            StringBuilder result = new StringBuilder(hash.length * 2);
+            for (byte value : hash) result.append(String.format("%02x", value & 0xff));
+            return result.toString();
         }
     }
 

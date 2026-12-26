@@ -2,4 +2,7 @@
     <external-path
         name="external_files"
         path="." />
+    <external-cache-path
+        name="build_apk_snapshots"
+        path="." />
 </paths>

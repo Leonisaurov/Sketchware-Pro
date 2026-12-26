@@ -71,12 +71,15 @@ import pro.sketchware.utility.AnalyticsHelper;
 import com.topjohnwu.superuser.Shell;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 import a.a.a.DB;
 import a.a.a.DeviceUtils;
@@ -109,6 +112,7 @@ import pro.sketchware.activities.settings.CodeShrinkingActivity;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.Helper;
+import mod.pranav.build.BuildArtifactTransaction;
 import mod.hey.studios.util.SystemLogPrinter;
 import mod.hilal.saif.activities.android_manifest.AndroidManifestInjection;
 import mod.hilal.saif.activities.tools.ConfigActivity;
@@ -378,17 +382,45 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
     }
 
     private void installBuiltApk(RemoteDeviceTarget runTarget) {
+        snapshotCommittedApk(apk -> installBuiltApkSnapshot(apk, runTarget));
+    }
+
+    private void snapshotCommittedApk(Consumer<File> onSnapshot) {
+        File externalCache = getExternalCacheDir();
+        if (externalCache == null) {
+            SketchwareUtil.toastError(Helper.getResString(R.string.design_apk_doesnt_exist));
+            return;
+        }
+        String workspacePath = q.projectMyscPath;
+        String committedApkPath = q.finalToInstallApkPath;
+        File destination = new File(externalCache,
+                "build-apk-" + UUID.randomUUID() + ".apk");
+        new Thread(() -> {
+            try {
+                File snapshot = BuildArtifactTransaction.snapshotCommittedFile(
+                        new File(workspacePath), new File(committedApkPath), destination);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) onSnapshot.accept(snapshot);
+                });
+            } catch (IOException error) {
+                LogUtil.e("DesignActivity", "Could not snapshot the committed APK", error);
+                runOnUiThread(() -> SketchwareUtil.toastError(
+                        Helper.getResString(R.string.design_apk_doesnt_exist)));
+            }
+        }, "build-apk-snapshot").start();
+    }
+
+    private void installBuiltApkSnapshot(File apkUri, RemoteDeviceTarget runTarget) {
         if (runTarget != null) {
-            if (!RemoteDebugManager.get(this).deploy(runTarget, new File(q.finalToInstallApkPath), q.packageName)) {
+            if (!RemoteDebugManager.get(this).deploy(runTarget, apkUri, q.packageName)) {
                 SketchwareUtil.toast(getString(R.string.remote_debug_busy));
             }
             toRemoteDebug();
             return;
         }
         if (!ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_ROOT_AUTO_INSTALL_PROJECTS)) {
-            requestPackageInstallerInstall();
+            requestPackageInstallerInstall(apkUri);
         } else {
-            File apkUri = new File(q.finalToInstallApkPath);
             long length = apkUri.length();
             Shell.getShell(shell -> {
                 if (shell.isRoot()) {
@@ -420,15 +452,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     });
                 } else {
                     SketchwareUtil.toastError(Helper.getResString(R.string.design_no_root_access));
-                    requestPackageInstallerInstall();
+                    requestPackageInstallerInstall(apkUri);
                 }
             });
         }
     }
 
-    private void requestPackageInstallerInstall() {
+    private void requestPackageInstallerInstall(File apkFile) {
         Intent intent = new Intent(Intent.ACTION_VIEW);
-        Uri apkUri = FileProvider.getUriForFile(getApplicationContext(), getApplicationContext().getPackageName() + ".provider", new File(q.finalToInstallApkPath));
+        Uri apkUri = FileProvider.getUriForFile(getApplicationContext(), getApplicationContext().getPackageName() + ".provider", apkFile);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -584,8 +616,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             return true;
         });
         bottomMenu.add(Menu.NONE, 6, Menu.NONE, R.string.design_show_apk_signatures).setVisible(false).setOnMenuItemClickListener(item -> {
-            ApkSignatures apkSignatures = new ApkSignatures(this, q.finalToInstallApkPath);
-            apkSignatures.showSignaturesDialog();
+            snapshotCommittedApk(snapshot -> new ApkSignatures(this,
+                    snapshot.getAbsolutePath()).showSignaturesDialog());
             return true;
         });
         bottomMenu.add(Menu.NONE, 7, Menu.NONE, R.string.design_direct_xml_editor).setOnMenuItemClickListener(item -> {
@@ -1217,6 +1249,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             try {
                 var q = activity.q;
                 var sc_id = DesignActivity.sc_id;
+                ProjectBuilder builder = new ProjectBuilder(this,
+                        activity.getApplicationContext(), q);
+                activeProjectBuilder = builder;
+                builder.beginBuildArtifactTransaction(() -> canceled);
                 onProgress(Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
                 FileUtil.deleteFile(q.projectMyscPath);
 
@@ -1245,9 +1281,6 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 kC.c(q.resDirectoryPath + File.separator + "raw");
                 kC = jC.d(sc_id);
                 kC.a(q.assetsPath + File.separator + "fonts");
-
-                ProjectBuilder builder = new ProjectBuilder(this, activity.getApplicationContext(), q);
-                activeProjectBuilder = builder;
 
                 var fileManager = jC.b(sc_id);
                 var dataManager = jC.a(sc_id);
@@ -1328,14 +1361,27 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
+                DB storagePrefs = new DB(activity.getApplicationContext(), StorageConstants.NAME);
+                boolean autoDeleteAfterBuild = storagePrefs.c(StorageConstants.AUTO_DELETE_ENABLED)
+                        && storagePrefs.d(StorageConstants.AUTO_DELETE_AFTER_DAYS)
+                        == StorageConstants.BUILD_SUCCESS;
+                if (autoDeleteAfterBuild) {
+                    FileUtil.cleanMyScKeepApk(sc_id, activity.q.finalToInstallApkPath);
+                }
+                try {
+                    builder.commitBuildArtifactTransaction(
+                            new File(activity.q.finalToInstallApkPath));
+                } catch (IOException error) {
+                    if (canceled) return;
+                    throw error;
+                }
+                if (canceled) return;
+
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, true));
                 activity.runOnUiThread(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) activity.installBuiltApk(runTarget);
                 });
-                DB storagePrefs = new DB(activity.getApplicationContext(), StorageConstants.NAME);
-                if (storagePrefs.c(StorageConstants.AUTO_DELETE_ENABLED)
-                        && storagePrefs.d(StorageConstants.AUTO_DELETE_AFTER_DAYS) == StorageConstants.BUILD_SUCCESS) {
-                    FileUtil.cleanMyScKeepApk(sc_id, activity.q.finalToInstallApkPath);
+                if (autoDeleteAfterBuild) {
                     FileUtil.deleteAllCacheFiles(activity.getCacheDir());
                 }
                 isBuildFinished = true;
@@ -1374,6 +1420,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 activity.saveCompileLog(Log.getStackTraceString(tr));
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } finally {
+                ProjectBuilder builder = activeProjectBuilder;
+                if (builder != null) {
+                    try {
+                        builder.abortBuildArtifactTransaction();
+                    } catch (IOException cleanupError) {
+                        LogUtil.e("DesignActivity$BuildTask",
+                                "Failed to roll back build artifact transaction", cleanupError);
+                    }
+                }
                 activeProjectBuilder = null;
                 activity.runOnUiThread(this::onPostExecute);
             }

@@ -108,6 +108,7 @@ public final class StagedDexCompilationTest {
         File mappingFile = new File(root, ".merged-dex-mapping");
         File resourceApk = new File(root, "resources.apk");
         File apk = new File(root, "fixture.apk");
+        File workspace = new File(root, "project-workspace");
         List<Class<?>> fixtures = Arrays.asList(StagedDexFixture.class, StagedDexFixture2.class,
                 StagedDexFixture3.class, StagedDexFixture4.class, StagedDexFixture5.class,
                 StagedDexFixture6.class, StagedDexFixture7.class, StagedDexFixture8.class,
@@ -117,82 +118,203 @@ public final class StagedDexCompilationTest {
             write(outputDirectory, "classes.dex", "stale-primary");
             write(outputDirectory, "classes2.dex", "stale-secondary");
             write(outputDirectory, "classes12.dex", "stale-extra");
-            List<File> fixtureDexes = fixtures.stream().map(fixture -> {
-                try {
-                    return compileFixtureDex(root, fixture);
-                } catch (Exception error) {
-                    throw new RuntimeException(error);
-                }
-            }).collect(Collectors.toList());
-
-            List<File> outputs = StagedDexCompilation.compile(outputDirectory, mappingFile,
-                    stagedDirectory -> {
-                        for (int i = 0; i < fixtureDexes.size(); i++) {
-                            String name = i == 0 ? "classes.dex" : "classes" + (i + 1) + ".dex";
-                            Files.copy(fixtureDexes.get(i).toPath(),
-                                    new File(stagedDirectory, name).toPath());
-                        }
-                    });
-            assertEquals(fixtures.size(), outputs.size());
-            assertFalse(new File(outputDirectory, "classes12.dex").exists());
-
-            List<DexFileSet.ApkEntry> apkEntries = DexFileSet.apkEntries(outputs);
-            assertEquals(fixtures.size(), apkEntries.size());
-            assertEquals("classes.dex", apkEntries.get(0).getName());
-            assertEquals("classes2.dex", apkEntries.get(1).getName());
-            assertEquals("classes10.dex", apkEntries.get(9).getName());
-            assertEquals("classes11.dex", apkEntries.get(10).getName());
-
-            try (ZipOutputStream resources = new ZipOutputStream(
-                    Files.newOutputStream(resourceApk.toPath()))) {
-                resources.finish();
-            }
-            ApkBuilder apkBuilder = new ApkBuilder(apk, resourceApk,
-                    apkEntries.get(0).getFile(), null, null, System.out);
-            for (int i = 1; i < apkEntries.size(); i++) {
-                DexFileSet.ApkEntry entry = apkEntries.get(i);
-                apkBuilder.addFile(entry.getFile(), entry.getName());
-            }
-            apkBuilder.setDebugMode(false);
-            apkBuilder.sealApk();
-
-            File extracted = new File(root, "apk-dex");
-            assertTrue(extracted.mkdirs());
-            List<Path> extractedDexes = new java.util.ArrayList<>();
-            try (ZipFile zip = new ZipFile(apk)) {
-                List<String> apkDexNames = zip.stream().map(ZipEntry::getName)
-                        .filter(name -> name.endsWith(".dex"))
-                        .sorted()
-                        .collect(Collectors.toList());
-                List<String> expectedDexNames = apkEntries.stream()
-                        .map(DexFileSet.ApkEntry::getName)
-                        .sorted()
-                        .collect(Collectors.toList());
-                assertEquals(expectedDexNames, apkDexNames);
-                for (int i = 0; i < apkEntries.size(); i++) {
-                    DexFileSet.ApkEntry expected = apkEntries.get(i);
-                    ZipEntry zipEntry = zip.getEntry(expected.getName());
-                    assertTrue("Missing APK DEX entry " + expected.getName(), zipEntry != null);
-                    File extractedDex = new File(extracted, expected.getName());
-                    try (java.io.InputStream input = zip.getInputStream(zipEntry)) {
-                        Files.copy(input, extractedDex.toPath());
+            try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                    workspace, Arrays.asList(outputDirectory, mappingFile, apk))) {
+                List<File> fixtureDexes = fixtures.stream().map(fixture -> {
+                    try {
+                        return compileFixtureDex(root, fixture);
+                    } catch (Exception error) {
+                        throw new RuntimeException(error);
                     }
-                    DexFileSet.validateDexFile(extractedDex);
-                    assertArrayEquals(Files.readAllBytes(expected.getFile().toPath()),
-                            Files.readAllBytes(extractedDex.toPath()));
-                    extractedDexes.add(extractedDex.toPath());
-                }
-            }
+                }).collect(Collectors.toList());
 
-            File reparsedOutput = new File(root, "reparsed-dex");
-            assertTrue(reparsedOutput.mkdirs());
-            D8.run(D8Command.builder()
-                    .setMode(CompilationMode.RELEASE)
-                    .setMinApiLevel(26)
-                    .addProgramFiles(extractedDexes)
-                    .setOutput(reparsedOutput.toPath(), OutputMode.DexIndexed)
-                    .build());
-            assertEquals(1, DexFileSet.listValidatedDexFiles(reparsedOutput).size());
+                List<File> outputs = StagedDexCompilation.compile(outputDirectory, mappingFile,
+                        stagedDirectory -> {
+                            for (int i = 0; i < fixtureDexes.size(); i++) {
+                                String name = i == 0 ? "classes.dex" : "classes" + (i + 1) + ".dex";
+                                Files.copy(fixtureDexes.get(i).toPath(),
+                                        new File(stagedDirectory, name).toPath());
+                            }
+                        });
+                assertEquals(fixtures.size(), outputs.size());
+                assertFalse(new File(outputDirectory, "classes12.dex").exists());
+
+                List<DexFileSet.ApkEntry> apkEntries = DexFileSet.apkEntries(outputs);
+                assertEquals(fixtures.size(), apkEntries.size());
+                assertEquals("classes.dex", apkEntries.get(0).getName());
+                assertEquals("classes2.dex", apkEntries.get(1).getName());
+                assertEquals("classes10.dex", apkEntries.get(9).getName());
+                assertEquals("classes11.dex", apkEntries.get(10).getName());
+
+                try (ZipOutputStream resources = new ZipOutputStream(
+                        Files.newOutputStream(resourceApk.toPath()))) {
+                    resources.finish();
+                }
+                File stagedApk = transaction.getStagingFile(apk);
+                ApkBuilder apkBuilder = new ApkBuilder(stagedApk, resourceApk,
+                        apkEntries.get(0).getFile(), null, null, System.out);
+                for (int i = 1; i < apkEntries.size(); i++) {
+                    DexFileSet.ApkEntry entry = apkEntries.get(i);
+                    apkBuilder.addFile(entry.getFile(), entry.getName());
+                }
+                apkBuilder.setDebugMode(false);
+                apkBuilder.sealApk();
+                DexFileSet.validateApkDexEntries(stagedApk, apkEntries);
+                transaction.publishStagedFile(stagedApk, apk);
+                transaction.commit(Arrays.asList(outputDirectory, apk));
+
+                File extracted = new File(root, "apk-dex");
+                assertTrue(extracted.mkdirs());
+                List<Path> extractedDexes = new java.util.ArrayList<>();
+                try (ZipFile zip = new ZipFile(apk)) {
+                    List<String> apkDexNames = zip.stream().map(ZipEntry::getName)
+                            .filter(name -> name.endsWith(".dex"))
+                            .sorted()
+                            .collect(Collectors.toList());
+                    List<String> expectedDexNames = apkEntries.stream()
+                            .map(DexFileSet.ApkEntry::getName)
+                            .sorted()
+                            .collect(Collectors.toList());
+                    assertEquals(expectedDexNames, apkDexNames);
+                    for (int i = 0; i < apkEntries.size(); i++) {
+                        DexFileSet.ApkEntry expected = apkEntries.get(i);
+                        ZipEntry zipEntry = zip.getEntry(expected.getName());
+                        assertTrue("Missing APK DEX entry " + expected.getName(), zipEntry != null);
+                        File extractedDex = new File(extracted, expected.getName());
+                        try (java.io.InputStream input = zip.getInputStream(zipEntry)) {
+                            Files.copy(input, extractedDex.toPath());
+                        }
+                        DexFileSet.validateDexFile(extractedDex);
+                        assertArrayEquals(Files.readAllBytes(expected.getFile().toPath()),
+                                Files.readAllBytes(extractedDex.toPath()));
+                        extractedDexes.add(extractedDex.toPath());
+                    }
+                }
+
+                File reparsedOutput = new File(root, "reparsed-dex");
+                assertTrue(reparsedOutput.mkdirs());
+                D8.run(D8Command.builder()
+                        .setMode(CompilationMode.RELEASE)
+                        .setMinApiLevel(26)
+                        .addProgramFiles(extractedDexes)
+                        .setOutput(reparsedOutput.toPath(), OutputMode.DexIndexed)
+                        .build());
+                assertEquals(1, DexFileSet.listValidatedDexFiles(reparsedOutput).size());
+            }
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void apkPackagingFailureAfterD8PublicationRestoresPreviousGeneration()
+            throws Exception {
+        File root = Files.createTempDirectory("staged-dex-apk-failure").toFile();
+        File workspace = new File(root, "project-workspace");
+        File outputDirectory = new File(root, "merged-dex");
+        File mappingFile = new File(root, "mapping.txt");
+        File apk = new File(root, "release.apk");
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            File oldPrimary = compileFixtureDex(root, StagedDexFixture.class);
+            Files.copy(oldPrimary.toPath(), new File(outputDirectory, "classes.dex").toPath());
+            writeText(mappingFile, "previous mapping");
+            writeText(apk, "previous APK");
+            byte[] previousDex = Files.readAllBytes(new File(outputDirectory, "classes.dex").toPath());
+
+            assertThrows(IOException.class, () -> {
+                try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                        workspace, Arrays.asList(outputDirectory, mappingFile, apk))) {
+                    File newPrimary = compileFixtureDex(root, StagedDexFixture2.class);
+                    StagedDexCompilation.compile(outputDirectory, mappingFile, stagedDirectory ->
+                            Files.copy(newPrimary.toPath(), new File(stagedDirectory,
+                                    "classes.dex").toPath()));
+                    assertFalse(java.util.Arrays.equals(previousDex,
+                            Files.readAllBytes(new File(outputDirectory, "classes.dex").toPath())));
+                    throw new IOException("injected APK packaging failure after D8 publication");
+                }
+            });
+
+            assertArrayEquals(previousDex,
+                    Files.readAllBytes(new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("previous mapping", Files.readString(mappingFile.toPath(),
+                    StandardCharsets.UTF_8));
+            assertEquals("previous APK", Files.readString(apk.toPath(), StandardCharsets.UTF_8));
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void cancellationDuringDexPreparationPreservesPreviousGeneration() throws Exception {
+        File root = Files.createTempDirectory("staged-dex-cancel-preparation").toFile();
+        File workspace = new File(root, "project-workspace");
+        File outputDirectory = new File(root, "merged-dex");
+        File mappingFile = new File(root, "mapping.txt");
+        File apk = new File(root, "release.apk");
+        AtomicBoolean cancelled = new AtomicBoolean();
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            write(outputDirectory, "classes.dex", "previous-primary");
+            writeText(mappingFile, "previous mapping");
+            writeText(apk, "previous APK");
+
+            assertThrows(IOException.class, () -> {
+                try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                        workspace, Arrays.asList(outputDirectory, mappingFile, apk),
+                        cancelled::get)) {
+                    StagedDexCompilation.compile(outputDirectory, mappingFile, stagedDirectory -> {
+                        write(stagedDirectory, "classes.dex", "partial-new-primary");
+                        cancelled.set(true);
+                        throw new IOException("cancelled while preparing DEX output");
+                    });
+                }
+            });
+
+            assertEquals("previous-primary", read(outputDirectory, "classes.dex"));
+            assertEquals("previous mapping", Files.readString(mappingFile.toPath(),
+                    StandardCharsets.UTF_8));
+            assertEquals("previous APK", Files.readString(apk.toPath(), StandardCharsets.UTF_8));
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void cancellationAfterDexValidationBeforeApkPublicationRollsBack() throws Exception {
+        File root = Files.createTempDirectory("staged-dex-cancel-after-validation").toFile();
+        File workspace = new File(root, "project-workspace");
+        File outputDirectory = new File(root, "merged-dex");
+        File mappingFile = new File(root, "mapping.txt");
+        File apk = new File(root, "release.apk");
+        AtomicBoolean cancelled = new AtomicBoolean();
+        try {
+            assertTrue(outputDirectory.mkdirs());
+            File previousDex = compileFixtureDex(root, StagedDexFixture.class);
+            Files.copy(previousDex.toPath(), new File(outputDirectory, "classes.dex").toPath());
+            writeText(mappingFile, "previous mapping");
+            writeText(apk, "previous APK");
+            byte[] previousBytes = Files.readAllBytes(
+                    new File(outputDirectory, "classes.dex").toPath());
+            File nextDex = compileFixtureDex(root, StagedDexFixture2.class);
+
+            assertThrows(IOException.class, () -> {
+                try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                        workspace, Arrays.asList(outputDirectory, mappingFile, apk),
+                        cancelled::get)) {
+                    StagedDexCompilation.compile(outputDirectory, mappingFile, stagedDirectory ->
+                            Files.copy(nextDex.toPath(), new File(stagedDirectory,
+                                    "classes.dex").toPath()));
+                    cancelled.set(true);
+                    transaction.getStagingFile(apk);
+                }
+            });
+
+            assertArrayEquals(previousBytes,
+                    Files.readAllBytes(new File(outputDirectory, "classes.dex").toPath()));
+            assertEquals("previous mapping", Files.readString(mappingFile.toPath(),
+                    StandardCharsets.UTF_8));
+            assertEquals("previous APK", Files.readString(apk.toPath(), StandardCharsets.UTF_8));
         } finally {
             deleteRecursively(root);
         }
@@ -358,6 +480,10 @@ public final class StagedDexCompilationTest {
 
     private static void write(File directory, String name, String content) throws IOException {
         Files.write(new File(directory, name).toPath(), content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeText(File file, String content) throws IOException {
+        Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
     }
 
     private static String read(File directory, String name) throws IOException {

@@ -65,8 +65,14 @@ public class AppBundleCompiler {
 
         LogUtil.d(TAG, "About to run BuildBundleCommand");
 
+        File stagedAppBundle;
+        try {
+            stagedAppBundle = builder.getStagedBuildArtifact(appBundle);
+        } catch (IOException error) {
+            throw new zy("Failed to prepare app bundle output: " + error.getMessage());
+        }
         Path mainModule = mainModuleArchive.toPath();
-        Path appBundlePath = appBundle.toPath();
+        Path appBundlePath = stagedAppBundle.toPath();
         LogUtil.d(TAG, "Converting main module " + mainModule + " to " + appBundlePath);
 
         var bundleBuilder = BuildBundleCommand.builder()
@@ -89,6 +95,7 @@ public class AppBundleCompiler {
             var command = bundleBuilder.build();
             LogUtil.d(TAG, "Now running " + command);
             command.execute();
+            builder.publishBuildArtifact(stagedAppBundle, appBundle);
         } catch (Exception e) {
             throw new zy("Failed to build bundle: " + e.getMessage());
         }

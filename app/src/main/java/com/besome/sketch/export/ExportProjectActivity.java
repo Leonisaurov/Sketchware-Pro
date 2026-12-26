@@ -599,8 +599,13 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             }
 
             String sc_id = activity.get().sc_id;
+            File buildResultFile = getBuildResultFile();
 
             try {
+                builder = new ProjectBuilder(this, a, project_metadata);
+                builder.setBuildAppBundle(buildingAppBundle);
+                builder.beginBuildArtifactTransaction(() -> canceled, buildResultFile);
+
                 publishProgress(Helper.getResString(R.string.design_progress_deleting_temp_files));
                 FileUtil.deleteFile(project_metadata.projectMyscPath);
 
@@ -623,12 +628,6 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 if (canceled) {
                     cancel(true);
                     return;
-                }
-                File outputFile = new File(getCorrectResultFilename(project_metadata.releaseApkPath));
-                if (outputFile.exists()) {
-                    if (!outputFile.delete()) {
-                        throw new IllegalStateException("Couldn't delete file " + outputFile.getAbsolutePath());
-                    }
                 }
                 project_metadata.c(a);
                 if (canceled) {
@@ -658,9 +657,6 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 kCVar.b(project_metadata.resDirectoryPath + File.separator + "drawable-xhdpi");
                 kCVar.c(project_metadata.resDirectoryPath + File.separator + "raw");
                 kCVar.a(project_metadata.assetsPath + File.separator + "fonts");
-
-                builder = new ProjectBuilder(this, a, project_metadata);
-                builder.setBuildAppBundle(buildingAppBundle);
 
                 project_metadata.a(iCVar, hCVar, eCVar, exportType);
                 builder.buildBuiltInLibraryInformation();
@@ -755,15 +751,18 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                             + File.separator + "sketchware"
                             + File.separator + "signed_aab";
                     FileUtil.makeDir(signedAppBundleDirectoryPath);
-                    String outputPath = signedAppBundleDirectoryPath + File.separator +
-                            Uri.fromFile(new File(createdBundlePath)).getLastPathSegment();
+                    File output = buildResultFile;
 
                     if (signWithTestkey) {
                         ZipSigner signer = new ZipSigner();
                         signer.setKeymode(ZipSigner.KEY_TESTKEY);
-                        signer.signZip(createdBundlePath, outputPath);
+                        File stagedOutput = builder.getStagedBuildArtifact(output);
+                        signer.signZip(createdBundlePath, stagedOutput.getAbsolutePath());
+                        builder.validateAppBundleOutput(stagedOutput);
+                        builder.publishBuildArtifact(stagedOutput, output);
                     } else if (isResultJarSigningEnabled()) {
                         Security.addProvider(new BouncyCastleProvider());
+                        File stagedOutput = builder.getStagedBuildArtifact(output);
                         CustomKeySigner.signZip(
                                 new ZipSigner(),
                                 signingKeystorePath,
@@ -772,10 +771,13 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                                 signingAliasPassword,
                                 signingAlgorithm,
                                 createdBundlePath,
-                                outputPath
+                                stagedOutput.getAbsolutePath()
                         );
+                        builder.validateAppBundleOutput(stagedOutput);
+                        builder.publishBuildArtifact(stagedOutput, output);
                     } else {
-                        FileUtil.copyFile(createdBundlePath, getCorrectResultFilename(outputPath));
+                        builder.copyBuildArtifact(new File(createdBundlePath), output);
+                        builder.validateAppBundleOutput(output);
                     }
                 } else {
                     publishProgress(Helper.getResString(R.string.design_progress_building_apk));
@@ -793,11 +795,16 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                     }
 
                     publishProgress(Helper.getResString(R.string.design_progress_signing_apk));
-                    String outputLocation = getCorrectResultFilename(builder.yq.releaseApkPath);
+                    File outputLocation = buildResultFile;
                     if (signWithTestkey) {
-                        TestkeySignBridge.signWithTestkey(builder.yq.unsignedAlignedApkPath, outputLocation);
+                        File stagedOutput = builder.getStagedBuildArtifact(outputLocation);
+                        TestkeySignBridge.signWithTestkey(builder.yq.unsignedAlignedApkPath,
+                                stagedOutput.getAbsolutePath());
+                        builder.validateApkOutput(stagedOutput);
+                        builder.publishBuildArtifact(stagedOutput, outputLocation);
                     } else if (isResultJarSigningEnabled()) {
                         Security.addProvider(new BouncyCastleProvider());
+                        File stagedOutput = builder.getStagedBuildArtifact(outputLocation);
                         CustomKeySigner.signZip(
                                 new ZipSigner(),
                                 wq.j(),
@@ -806,12 +813,20 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                                 signingAliasPassword,
                                 signingAlgorithm,
                                 builder.yq.unsignedAlignedApkPath,
-                                outputLocation
+                                stagedOutput.getAbsolutePath()
                         );
+                        builder.validateApkOutput(stagedOutput);
+                        builder.publishBuildArtifact(stagedOutput, outputLocation);
                     } else {
-                        FileUtil.copyFile(builder.yq.unsignedAlignedApkPath, outputLocation);
+                        builder.copyBuildArtifact(
+                                new File(builder.yq.unsignedAlignedApkPath), outputLocation);
                     }
                 }
+                if (canceled) {
+                    cancel(true);
+                    return;
+                }
+                builder.commitBuildArtifactTransaction(buildResultFile);
             } catch (Throwable throwable) {
                 if (throwable instanceof LoadKeystoreException &&
                         "Incorrect password, or integrity check failed.".equals(throwable.getMessage())) {
@@ -824,6 +839,16 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 }
 
                 cancel(true);
+            } finally {
+                if (builder != null) {
+                    try {
+                        builder.abortBuildArtifactTransaction();
+                    } catch (java.io.IOException cleanupError) {
+                        Log.e("AppExporter", "Failed to roll back build artifact transaction",
+                                cleanupError);
+                    }
+                }
+                builder = null;
             }
         }
 
@@ -840,7 +865,6 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
         @Override
         public void onCancelled() {
             super.onCancelled();
-            builder = null;
             activity.get().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             // Dismiss the ProgressDialog
             activity.get().i();
@@ -879,7 +903,8 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             // Dismiss the ProgressDialog
             activity.get().i();
 
-            if (new File(getCorrectResultFilename(project_metadata.releaseApkPath)).exists()) {
+            if (!buildingAppBundle
+                    && new File(getCorrectResultFilename(project_metadata.releaseApkPath)).exists()) {
                 activity.get().f(getCorrectResultFilename(project_metadata.projectName + "_release.apk"));
             }
 
@@ -961,6 +986,18 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
         public boolean isResultJarSigningEnabled() {
             return signingKeystorePath != null && signingKeystorePassword != null &&
                     signingAliasName != null && signingAliasPassword != null && signingAlgorithm != null;
+        }
+
+        private File getBuildResultFile() {
+            String outputPath;
+            if (buildingAppBundle) {
+                outputPath = FileUtil.getExternalStorageDir() + File.separator + "sketchware"
+                        + File.separator + "signed_aab" + File.separator
+                        + project_metadata.projectName + ".aab";
+            } else {
+                outputPath = project_metadata.releaseApkPath;
+            }
+            return new File(getCorrectResultFilename(outputPath));
         }
 
         private String getCorrectResultFilename(String oldFormatFilename) {

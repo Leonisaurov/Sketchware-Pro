@@ -194,6 +194,10 @@ public final class BillingProjectBuilderInstrumentationTest {
         assertNotNull("Normal Sketchware build button was not initialized", runButton);
         assertFalse("Billing validation must not auto-install the generated APK",
                 ConfigActivity.isSettingEnabled(ConfigActivity.SETTING_ROOT_AUTO_INSTALL_PROJECTS));
+        CompileErrorSaver compileErrorSaver = new CompileErrorSaver(projectId);
+        compileErrorSaver.deleteSavedLogs();
+        assertFalse("Stale compile log was not cleared before the real build",
+                compileErrorSaver.logFileExists());
         InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
 
         File observabilityFile = awaitTerminalObservability(observabilityDirectory,

@@ -1450,6 +1450,9 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 isBuildFinished = true;
             } catch (MissingFileException e) {
                 buildFailure = e;
+                Log.e("DesignActivity$BuildTask", "ProjectBuilder missing "
+                        + (e.isMissingDirectory() ? "directory" : "file") + " at step "
+                        + e.getOccurredAtStep() + ": " + e.getMissingFile().getAbsolutePath(), e);
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
                 activity.runOnUiThread(() -> {

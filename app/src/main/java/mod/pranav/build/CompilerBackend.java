@@ -11,6 +11,9 @@ public interface CompilerBackend {
         default void onCompilerStarted(String compiler) {
         }
 
+        default void onCompilerPhase(String phase, long durationNanos) {
+        }
+
         default void onCompilerInvocation(CompilerInvocationMetrics metrics) {
         }
 

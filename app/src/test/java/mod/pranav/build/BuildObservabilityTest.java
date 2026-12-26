@@ -36,6 +36,9 @@ public final class BuildObservabilityTest {
         observability.setProjectClassification("small_synthetic");
         observability.setToolchainVersion("r8", "test-version");
         observability.recordPhase("resourceCompilation", 73);
+        observability.recordPhase("r8RequestPreparation", 23);
+        observability.recordPhase("r8ClasspathPreparation", 11);
+        observability.recordPhase("r8CommandConstruction", 7);
         observability.recordCompilerInvocation(new CompilerInvocationMetrics("r8", 19,
                 2, null, 3, null, null, 4, null, null, null, 0, null, null,
                 "test-version", null, null, null, null, 4));
@@ -59,6 +62,12 @@ public final class BuildObservabilityTest {
                 .get("failureCategory").getAsString());
         assertEquals(73, record.getAsJsonObject("phaseTimings")
                 .get("resourceCompilationNanos").getAsLong());
+        assertEquals(23, record.getAsJsonObject("phaseTimings")
+                .get("r8RequestPreparationNanos").getAsLong());
+        assertEquals(11, record.getAsJsonObject("phaseTimings")
+                .get("r8ClasspathPreparationNanos").getAsLong());
+        assertEquals(7, record.getAsJsonObject("phaseTimings")
+                .get("r8CommandConstructionNanos").getAsLong());
         assertTrue(record.getAsJsonObject("phaseTimings")
                 .get("totalBuildDurationNanos").getAsLong() > 0);
         assertTrue(record.getAsJsonObject("dependencyStatistics")

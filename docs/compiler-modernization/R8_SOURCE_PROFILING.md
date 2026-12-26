@@ -71,6 +71,26 @@ that workflow as-is for a new candidate evaluation.
 
 ## Phase-level profiling and retained heap
 
+### Warm API 35 Billing profile
+
+The production R8 9.4.26 ART path can expose its own `Timing` report without
+changing compiler options: the API 35 Billing instrumentation sets the pinned
+R8 `com.android.tools.r8.printtimes` system property only when
+`profile_billing_art_r8_internal_timings` is selected at workflow dispatch.
+The profile mode uses the frozen Billing archive and normal ProjectBuilder
+workflow, performs one initial run followed by three warm runs, and leaves the
+ordinary six-run ART/HotSpot baseline path unchanged. Captured instrumentation
+logs contain R8's internal report; each V1 observability record separately
+contains Sketchware request/classpath, input-JAR, staging, command-construction,
+`R8.run`, and DEX-publication intervals. Internal timers and caller timers have
+different boundaries; do not subtract or sum them unless the report identifies
+non-overlapping scopes. No cache or R8 semantic/worker setting is changed.
+
+The profile writes JSON/log-only CI artifacts and does not upload the `.swb`,
+APK, JAR, or DEX outputs. It is deliberately separate from the desktop source
+profiler and synthetic corpus studies below; Billing-device results must be
+reported from the captured API 35 runs rather than inferred from those studies.
+
 Phase profiling was executed on the pinned source-classpath build. The isolated helpers are
 `tools/r8-memory-lab/R8PhaseProfiler.java`, `instrument-r8-source.py`,
 `build-phase-profile-overlay.sh`, and `r8-phase-profile.jfc`. The source transformer requires the

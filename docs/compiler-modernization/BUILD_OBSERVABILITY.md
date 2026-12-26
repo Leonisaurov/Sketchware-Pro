@@ -43,6 +43,20 @@ if it were the whole build.
 | `transactionTimings` | Transaction code's monotonic intervals: lock acquisition (includes wait), wait time, recovery, previous-output snapshot, journal operations, manifest preparation, commit, and staged artifact move; reader wait is recorded only for reader operations. | Nanoseconds; repeated events sum. | `lockWaitNanos` is measured zero when the lock is acquired without waiting. Lock wait is nested within lock acquisition; snapshot/journal/manifest/publication are nested within larger transaction/build intervals. A reader metric that was never attempted remains null. |
 | `instrumentationOutputWriteFailures` | Failed best-effort JSON writes. | Count. | A failed final write may leave no usable record; the harness rejects missing/invalid telemetry rather than treating it as success. |
 
+R8 has additional Sketchware-side preparation intervals: `r8RequestPreparationNanos`
+covers ProGuard rule/library setup through `CompilationRequest` creation, while the
+nested `r8ClasspathPreparationNanos` measures `getProguardClasspath()` and splitting
+the resulting paths. `inputPreparationNanos` measures project-JAR generation;
+`r8MemoryBudgetPreparationNanos`, `r8StagingPreparationNanos`, and
+`r8CommandConstructionNanos` are recorded by `R8Compiler`; `r8DexPublicationNanos`
+measures staged DEX publication after `R8.run`. The V1 compiler invocation duration
+continues to measure only `R8.run` (including R8's own input reading and DEX writing);
+the later ProjectBuilder artifact-publication phase is distinct. The R8 9.4.26
+`com.android.tools.r8.printtimes` report is emitted to captured instrumentation logs
+only when the dedicated Billing diagnostic argument is enabled; it is not inferred
+from total elapsed time or folded into V1 phase records. The request/classpath scopes
+overlap by design and must not be summed.
+
 ### Missing measurements retained as null
 
 | Measurement | Investigation result |

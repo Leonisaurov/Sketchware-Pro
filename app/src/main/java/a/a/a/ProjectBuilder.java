@@ -273,6 +273,11 @@ public class ProjectBuilder {
         });
     }
 
+    private void recordBuildPhaseDuration(String phase, long startedNanos) {
+        withBuildObservability(observability ->
+                observability.recordPhase(phase, System.nanoTime() - startedNanos));
+    }
+
     public void recordCompilerStarted(String compiler) {
         withBuildObservability(observability -> {
             observability.recordMemoryBoundary(compiler + "_start");
@@ -334,6 +339,12 @@ public class ProjectBuilder {
             @Override
             public void onCompilerStarted(String compiler) {
                 recordCompilerStarted(compiler);
+            }
+
+            @Override
+            public void onCompilerPhase(String phase, long durationNanos) {
+                withBuildObservability(observability ->
+                        observability.recordPhase(phase, durationNanos));
             }
 
             @Override
@@ -1513,46 +1524,59 @@ public class ProjectBuilder {
     public void runR8() throws IOException {
         long savedTimeMillis = System.currentTimeMillis();
 
-        ArrayList<String> config = new ArrayList<>();
-        config.add(ProguardHandler.ANDROID_PROGUARD_RULES_PATH);
-        config.add(yq.proguardAaptRules);
-        config.add(proguard.getCustomProguardRules());
-        config.add(writeInjectedRules());
-        var rules = new ArrayList<>(Arrays.asList(getRJavaRules().split("\n")));
-        for (Jp library : builtInLibraryManager.getLibraries()) {
-            File f = BuiltInLibraries.getLibraryProguardConfiguration(library.getName());
-            if (f.exists()) {
-                config.add(f.getAbsolutePath());
-            }
-        }
-        config.addAll(mll.getPgRules());
-        ArrayList<String> jars = new ArrayList<>();
-        jars.add(yq.compiledClassesPath + ".jar");
-        ArrayList<String> fullModeLibs = new ArrayList<>();
-
-        for (HashMap<String, Object> hashMap : mll.list) {
-            String obj = hashMap.get("name").toString();
-            if (hashMap.containsKey("jarPath") && proguard.libIsProguardFMEnabled(obj)) {
-                jars.add(hashMap.get("jarPath").toString());
-                fullModeLibs.add(obj);
-            }
-        }
-        logShrinkerTelemetry("r8_start");
+        long requestPreparationStartedNanos = System.nanoTime();
+        CompilationRequest request;
         try {
-            LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
-        } catch (Throwable ignored) {
+            ArrayList<String> config = new ArrayList<>();
+            config.add(ProguardHandler.ANDROID_PROGUARD_RULES_PATH);
+            config.add(yq.proguardAaptRules);
+            config.add(proguard.getCustomProguardRules());
+            config.add(writeInjectedRules());
+            var rules = new ArrayList<>(Arrays.asList(getRJavaRules().split("\n")));
+            for (Jp library : builtInLibraryManager.getLibraries()) {
+                File f = BuiltInLibraries.getLibraryProguardConfiguration(library.getName());
+                if (f.exists()) {
+                    config.add(f.getAbsolutePath());
+                }
+            }
+            config.addAll(mll.getPgRules());
+            ArrayList<String> jars = new ArrayList<>();
+            jars.add(yq.compiledClassesPath + ".jar");
+            ArrayList<String> fullModeLibs = new ArrayList<>();
+
+            for (HashMap<String, Object> hashMap : mll.list) {
+                String obj = hashMap.get("name").toString();
+                if (hashMap.containsKey("jarPath") && proguard.libIsProguardFMEnabled(obj)) {
+                    jars.add(hashMap.get("jarPath").toString());
+                    fullModeLibs.add(obj);
+                }
+            }
+            logShrinkerTelemetry("r8_start");
+            try {
+                LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
+            } catch (Throwable ignored) {
+            }
+            LogUtil.d(TAG, "Running R8: " + jars.size() + " program jars, " + config.size()
+                    + " config files, requestedThreads=" + proguard.getR8Threads()
+                    + ", shrink=" + proguard.isShrinkEnabled()
+                    + ", obfuscate=" + proguard.isObfuscateEnabled()
+                    + ", optimize=" + proguard.isOptimizeEnabled()
+                    + ", fullModeLibs=" + fullModeLibs);
+            long classpathPreparationStartedNanos = System.nanoTime();
+            String[] libraryFiles;
+            try {
+                libraryFiles = getProguardClasspath().split(":");
+            } finally {
+                recordBuildPhaseDuration("r8ClasspathPreparation", classpathPreparationStartedNanos);
+            }
+            request = new CompilationRequest(yq.sc_id,
+                    rules.toArray(new String[0]), config.toArray(new String[0]),
+                    libraryFiles, jars.toArray(new String[0]),
+                    settings.getMinSdkVersion(), proguard.getR8Threads(),
+                    new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
+        } finally {
+            recordBuildPhaseDuration("r8RequestPreparation", requestPreparationStartedNanos);
         }
-        LogUtil.d(TAG, "Running R8: " + jars.size() + " program jars, " + config.size()
-                + " config files, requestedThreads=" + proguard.getR8Threads()
-                + ", shrink=" + proguard.isShrinkEnabled()
-                + ", obfuscate=" + proguard.isObfuscateEnabled()
-                + ", optimize=" + proguard.isOptimizeEnabled()
-                + ", fullModeLibs=" + fullModeLibs);
-        CompilationRequest request = new CompilationRequest(yq.sc_id,
-                rules.toArray(new String[0]), config.toArray(new String[0]),
-                getProguardClasspath().split(":"), jars.toArray(new String[0]),
-                settings.getMinSdkVersion(), proguard.getR8Threads(),
-                new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
         withBuildObservability(observability -> observability.recordDependencyPathStatistics(
                 request.getLibraryFiles()));
         String r8Backend = proguard.getR8Backend();

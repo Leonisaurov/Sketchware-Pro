@@ -199,14 +199,22 @@ jobs:
           python3 tools/r8-memory-lab/verify-corpus-output.py \
             "$output" "$ANDROID_HOME/build-tools/35.0.0/dexdump" "$CORPUS_WORKLOAD"
 
-      - name: Preserve corpus and partial measurements
+      - name: Preserve text measurements without compiler binaries
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: r8-corpus-${{ inputs.workload || 'representative' }}-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/r8-corpus
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}
+            ${{ runner.temp }}/r8-corpus/corpus.sha256
+            ${{ runner.temp }}/r8-corpus/limits.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/heap-sweep.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/metadata.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/status.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/failures.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/progress.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/**/*.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/**/*.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'representative' }}/**/*.log
             ${{ runner.temp }}/hotspot-defaults.txt
           if-no-files-found: warn
           retention-days: 7

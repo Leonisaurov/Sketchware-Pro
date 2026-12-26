@@ -74,6 +74,13 @@ public final class BillingProjectBuilderInstrumentationTest {
 
     @Test
     public void restoresBillingSnapshotAndBuildsThroughDesignActivity() throws Exception {
+        boolean r8InternalTimings = Boolean.parseBoolean(
+                InstrumentationRegistry.getArguments().getString("r8_internal_timings", "false"));
+        if (r8InternalTimings) {
+            System.setProperty("com.android.tools.r8.printtimes", "true");
+            Log.i(TAG, "BILLING_R8_INTERNAL_TIMINGS=ENABLED version=" +
+                    com.android.tools.r8.Version.LABEL);
+        }
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File externalFiles = context.getExternalFilesDir(null);
         assertNotNull("App-specific external files directory is unavailable", externalFiles);
@@ -231,6 +238,7 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject result = new JSONObject();
         result.put("schemaVersion", 1);
         result.put("projectClassification", "small");
+        result.put("r8InternalTimingsEnabled", r8InternalTimings);
         result.put("projectId", projectId);
         result.put("inputArchive", new JSONObject()
                 .put("name", ARCHIVE_NAME)

@@ -36,6 +36,21 @@ on:
         required: false
         type: boolean
         default: false
+      profile_billing_art_r8_internal_timings:
+        description: Profile one cold and three warm API 35 Billing builds on ART
+        required: false
+        type: boolean
+        default: false
+      run_r8_corpus_profiles:
+        description: Run the optional R8 memory-corpus profiles
+        required: false
+        type: boolean
+        default: false
+      run_optional_emulator_diagnostics:
+        description: Run the optional worker and HotSpot emulator diagnostics
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -88,22 +103,12 @@ jobs:
         run: |
           python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/debug/app-debug.apk"; required={"assets/THIRD_PARTY_NOTICES.txt", "assets/LICENSE-APACHE-2.0.txt"}; present=set(zipfile.ZipFile(apk).namelist()); missing=required-present; print("Missing third-party license assets:", sorted(missing)); sys.exit(0 if not missing else 1)'
 
-      - name: Stage diagnostic APKs
-        if: always()
-        run: |
-          mkdir -p build/compiler-modernization-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk \
-            build/compiler-modernization-artifacts/sketchware-debug.apk 2>/dev/null || true
-          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            build/compiler-modernization-artifacts/sketchware-debug-androidTest.apk 2>/dev/null || true
-
-      - name: Upload APKs and unit-test reports
+      - name: Upload unit-test reports only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: compiler-modernization-sketchware-apks-${{ github.sha }}
+          name: compiler-modernization-unit-test-reports-${{ github.sha }}
           path: |
-            build/compiler-modernization-artifacts/*
             app/build/reports/tests/testDebugUnitTest/**
             app/build/test-results/testDebugUnitTest/**
           if-no-files-found: warn
@@ -215,18 +220,34 @@ jobs:
 
   android-instrumentation:
     name: R8 worker instrumentation (API 35)
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/feat/compiler-modernization'
-    needs: build-and-unit-tests
+    if: github.event_name != 'workflow_dispatch' || inputs.run_optional_emulator_diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download diagnostic APKs
-        uses: actions/download-artifact@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          name: compiler-modernization-sketchware-apks-${{ github.sha }}
-          path: diagnostic-apks
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install compile SDK and build tools
+        run: |
+          sdkmanager --install \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'platform-tools'
+
+      - name: Build app and instrumentation APKs locally
+        run: ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Enable KVM when the runner exposes it
         run: |
@@ -249,7 +270,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            bash .github/scripts/run-android-instrumentation.sh diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug.apk diagnostic-apks/build/compiler-modernization-artifacts/sketchware-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/emulator/instrumentation.txt pro.sketchware
+            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/emulator/instrumentation.txt pro.sketchware
 
       - name: Upload emulator logs and memory diagnostics
         if: always()
@@ -262,7 +283,7 @@ jobs:
 
   hotspot-project-builder-instrumentation:
     name: Sketchware ProjectBuilder HotSpot integration (API 35)
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/feat/compiler-modernization'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_optional_emulator_diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -331,7 +352,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: compiler-modernization-hotspot-project-builder-logs-${{ github.sha }}
-          path: .ci-artifacts/hotspot-project-builder/**
+          path: |
+            .ci-artifacts/hotspot-project-builder/**/*.txt
+            .ci-artifacts/hotspot-project-builder/**/*.log
+            .ci-artifacts/hotspot-project-builder/**/*.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -375,19 +399,9 @@ jobs:
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
 
-      - name: Upload short-lived ARM64 device-test APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: compiler-modernization-hotspot-arm64-apks-${{ github.sha }}
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          if-no-files-found: error
-          retention-days: 1
-
   r8-corpus-representative:
     name: R8 corpus representative (branch dispatcher)
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization' && inputs.run_r8_corpus_profiles
     uses: ./.github/workflows/r8-corpus-memory.yml
     with:
       workload: representative
@@ -396,7 +410,7 @@ jobs:
   r8-corpus-scaled:
     name: R8 corpus scaled (branch dispatcher)
     needs: r8-corpus-representative
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization' && inputs.run_r8_corpus_profiles
     uses: ./.github/workflows/r8-corpus-memory.yml
     with:
       workload: scaled
@@ -405,7 +419,7 @@ jobs:
   r8-corpus-multidex:
     name: R8 corpus multidex (branch dispatcher)
     needs: r8-corpus-scaled
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/compiler-modernization' && inputs.run_r8_corpus_profiles
     uses: ./.github/workflows/r8-corpus-memory.yml
     with:
       workload: multidex
@@ -416,7 +430,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/feat/compiler-modernization' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[billing-real-project]')) ||
-       (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project))
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.run_billing_real_project || inputs.profile_billing_art_r8_internal_timings)))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -456,6 +471,13 @@ jobs:
             'build-tools;37.0.0' \
             'platform-tools'
 
+      - name: Install pinned V1 schema validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema-venv"
+          "$RUNNER_TEMP/schema-venv/bin/python" -m pip install --quiet \
+            --disable-pip-version-check 'jsonschema==4.26.0'
+          echo "$RUNNER_TEMP/schema-venv/bin" >> "$GITHUB_PATH"
+
       - name: Download and verify pinned external snapshot
         run: |
           archive="$RUNNER_TEMP/GooglePlayBilling-v1.0.swb"
@@ -489,6 +511,7 @@ jobs:
           fi
 
       - name: Run three isolated API 35 Billing builds on ART
+        if: github.event_name != 'workflow_dispatch' || inputs.run_billing_real_project
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -498,7 +521,19 @@ jobs:
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art'
 
+      - name: Profile one cold and three warm API 35 Billing builds on ART
+        if: github.event_name == 'workflow_dispatch' && inputs.profile_billing_art_r8_internal_timings
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
+          disable-animations: true
+          script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art-r8-profile --profile-r8'
+
       - name: Run three isolated API 35 Billing builds on experimental HotSpot
+        if: github.event_name != 'workflow_dispatch' || inputs.run_billing_real_project
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

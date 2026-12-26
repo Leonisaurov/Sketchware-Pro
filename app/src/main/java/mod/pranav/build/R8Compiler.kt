@@ -29,7 +29,9 @@ class R8Compiler(context: Context) : CompilerBackend {
         var executor: ExecutorService? = null
         var succeeded = false
         val requestedThreads = request.workerCount.coerceAtLeast(1)
+        val memoryBudgetStartedNanos = System.nanoTime()
         val budget = BuildMemoryBudgetManager.estimate(context)
+        recordCompilerPhase(listener, "r8MemoryBudgetPreparation", memoryBudgetStartedNanos)
         val threads = BuildMemoryBudgetPolicy.limitWorkers(requestedThreads,
                 budget.recommendedWorkers)
         val activeTasks = AtomicInteger()
@@ -68,22 +70,32 @@ class R8Compiler(context: Context) : CompilerBackend {
         }
 
         try {
-            staging.prepare()
+            val stagingStartedNanos = System.nanoTime()
+            try {
+                staging.prepare()
+            } finally {
+                recordCompilerPhase(listener, "r8StagingPreparation", stagingStartedNanos)
+            }
             if (cancelled.get()) {
                 return CompilationResult.failure(BuildDiagnostics.fromThrowable(
                         InterruptedException("Compilation cancelled"), true)
                         .withWorkerConfiguration(requestedThreads, threads), null)
             }
-            val command = R8Command.builder()
-                .addProgramFiles(request.inputFiles.map { Paths.get(it) })
-                .addProguardConfiguration(request.rules.toList(), Origin.unknown())
-                .addProguardConfigurationFiles(request.configFiles.map { Paths.get(it) })
-                .setProguardMapOutputPath(staging.stagedMappingFile.toPath())
-                .setMinApiLevel(request.minApi)
-                .addLibraryFiles(request.libraryFiles.map { Paths.get(it) })
-                .setOutput(staging.stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
-                .setMode(CompilationMode.RELEASE)
-                .build()
+            val commandStartedNanos = System.nanoTime()
+            val command = try {
+                R8Command.builder()
+                    .addProgramFiles(request.inputFiles.map { Paths.get(it) })
+                    .addProguardConfiguration(request.rules.toList(), Origin.unknown())
+                    .addProguardConfigurationFiles(request.configFiles.map { Paths.get(it) })
+                    .setProguardMapOutputPath(staging.stagedMappingFile.toPath())
+                    .setMinApiLevel(request.minApi)
+                    .addLibraryFiles(request.libraryFiles.map { Paths.get(it) })
+                    .setOutput(staging.stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
+                    .setMode(CompilationMode.RELEASE)
+                    .build()
+            } finally {
+                recordCompilerPhase(listener, "r8CommandConstruction", commandStartedNanos)
+            }
 
             System.gc()
             telemetry("r8_run_start")
@@ -154,7 +166,12 @@ class R8Compiler(context: Context) : CompilerBackend {
                         .withWorkerConfiguration(requestedThreads, threads),
                     null)
             }
-            val publishedDexFiles = staging.publishDexOutput()
+            val dexPublicationStartedNanos = System.nanoTime()
+            val publishedDexFiles = try {
+                staging.publishDexOutput()
+            } finally {
+                recordCompilerPhase(listener, "r8DexPublication", dexPublicationStartedNanos)
+            }
             succeeded = true
             val dexPaths = publishedDexFiles.map { it.absolutePath }
             telemetry("r8_run_success")
@@ -200,6 +217,14 @@ class R8Compiler(context: Context) : CompilerBackend {
     private fun notifyProgress(listener: CompilerBackend.ProgressListener?, message: String) {
         try {
             listener?.onProgress(message)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun recordCompilerPhase(listener: CompilerBackend.ProgressListener?, phase: String,
+            startedNanos: Long) {
+        try {
+            listener?.onCompilerPhase(phase, System.nanoTime() - startedNanos)
         } catch (_: Throwable) {
         }
     }

@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import a.a.a.jC;
 import a.a.a.lC;
 import a.a.a.yq;
+import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import mod.hilal.saif.activities.tools.ConfigActivity;
@@ -172,6 +173,11 @@ public final class BillingProjectBuilderInstrumentationTest {
         await("DesignActivity did not load the restored project managers", RESTORE_TIMEOUT_MS,
                 () -> !designActivity.isFinishing() && jC.a != null && jC.b != null
                         && jC.c != null && jC.d != null);
+        JSONArray projectActivities = new JSONArray();
+        for (ProjectFileBean activity : jC.b.b()) {
+            projectActivities.put(activity.getJavaName());
+        }
+        Log.i(TAG, "BILLING_PROJECT_ACTIVITIES=" + projectActivities);
 
         File observabilityDirectory = new File(context.getFilesDir(), "compiler-observability");
         Set<String> previousObservabilityFiles = listNames(observabilityDirectory);
@@ -213,6 +219,16 @@ public final class BillingProjectBuilderInstrumentationTest {
         File resultFile = new File(context.getFilesDir(), "billing-project-build-result.json");
         yq project = new yq(context, projectId);
         File apk = new File(project.finalToInstallApkPath);
+        JSONArray generatedJavaSources = new JSONArray();
+        File generatedJavaDirectory = new File(project.javaFilesPath);
+        collectJavaSourceNames(generatedJavaDirectory, generatedJavaDirectory,
+                generatedJavaSources);
+        String customJavaSha256AfterBuild = sha256(sourceJava);
+        Log.i(TAG, "BILLING_GENERATED_JAVA_SOURCES=" + generatedJavaSources);
+        Log.i(TAG, "BILLING_CUSTOM_JAVA_SHA256_AFTER_BUILD=" + customJavaSha256AfterBuild);
+        result.put("projectActivityJavaNames", projectActivities);
+        result.put("generatedJavaSources", generatedJavaSources);
+        result.put("customJavaSha256AfterBuild", customJavaSha256AfterBuild);
         result.put("projectWorkspace", new JSONObject()
                 .put("path", ".sketchware/mysc/" + projectId)
                 .put("created", new File(project.projectMyscPath).isDirectory())
@@ -253,12 +269,26 @@ public final class BillingProjectBuilderInstrumentationTest {
         } catch (Exception | AssertionError failure) {
             result.put("verificationFailure", failure.getMessage());
             Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));
+            logBillingResult(result);
             Log.e(TAG, "BILLING_PROJECT_BUILDER_BUILD=" + buildStatus, failure);
             throw failure;
         }
 
         Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));
-        Log.i(TAG, "BILLING_PROJECT_RESULT_JSON=" + resultFile.getAbsolutePath());
+        logBillingResult(result);
+        Log.i(TAG, "BILLING_PROJECT_RESULT_FILE=" + resultFile.getAbsolutePath());
+    }
+
+    private static void logBillingResult(JSONObject result) {
+        String json = result.toString();
+        int chunkSize = 1_500;
+        int chunkCount = (json.length() + chunkSize - 1) / chunkSize;
+        for (int index = 0; index < chunkCount; index++) {
+            int start = index * chunkSize;
+            int end = Math.min(start + chunkSize, json.length());
+            Log.i(TAG, "BILLING_PROJECT_RESULT_JSON=" + (index + 1) + "/" + chunkCount
+                    + ":" + json.substring(start, end));
+        }
     }
 
     private static JSONObject inspectApk(File apk, String committedSha256) throws Exception {
@@ -392,6 +422,19 @@ public final class BillingProjectBuilderInstrumentationTest {
             for (File file : files) names.add(file.getName());
         }
         return names;
+    }
+
+    private static void collectJavaSourceNames(File root, File directory, JSONArray names) {
+        File[] children = directory.listFiles();
+        if (children == null) return;
+        Arrays.sort(children, Comparator.comparing(File::getName));
+        for (File child : children) {
+            if (child.isDirectory()) {
+                collectJavaSourceNames(root, child, names);
+            } else if (child.isFile() && child.getName().endsWith(".java")) {
+                names.put(root.toPath().relativize(child.toPath()).toString());
+            }
+        }
     }
 
     private static int countFiles(File root, String relativeDirectory, String suffix) {

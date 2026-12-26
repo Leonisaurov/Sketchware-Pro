@@ -479,12 +479,8 @@ jobs:
             set +e
             bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/billing-real-project/instrumentation.txt pro.sketchware BILLING_IMPORT_RESTORED=SUCCESS BILLING_PROJECT_BUILDER_BUILD=SUCCESS
             instrumentation_status=$?
-            result_temp="$RUNNER_TEMP/billing-project-build-result.json"
-            adb exec-out run-as pro.sketchware cat /data/user/0/pro.sketchware/files/billing-project-build-result.json > "$result_temp"
-            result_status=$?
-            if [[ "$result_status" -eq 0 ]] && [[ -s "$result_temp" ]]; then
-              cp "$result_temp" .ci-artifacts/billing-real-project/real-project-build-result.json
-            else
+            result_status=0
+            if [[ ! -s .ci-artifacts/billing-real-project/real-project-build-result.json ]]; then
               result_status=1
             fi
             if [[ "$result_status" -ne 0 ]]; then

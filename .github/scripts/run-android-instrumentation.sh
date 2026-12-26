@@ -52,6 +52,26 @@ records = [line.split(marker, 1)[1].strip() for line in source.splitlines() if m
 if records:
     result = json.loads(records[-1])
     pathlib.Path(sys.argv[2]).write_text(json.dumps(result, separators=(",", ":")) + "\n")
+
+billing_marker = "BILLING_PROJECT_RESULT_JSON="
+billing_chunks = {}
+billing_total = None
+for line in source.splitlines():
+    if billing_marker not in line:
+        continue
+    header, chunk = line.split(billing_marker, 1)[1].strip().split(":", 1)
+    index, total = (int(value) for value in header.split("/", 1))
+    if billing_total is not None and billing_total != total:
+        raise ValueError("Billing result chunks disagree on their total count")
+    billing_total = total
+    billing_chunks[index] = chunk
+
+if billing_total is not None and set(billing_chunks) == set(range(1, billing_total + 1)):
+    billing_result = json.loads("".join(billing_chunks[index]
+                                         for index in range(1, billing_total + 1)))
+    pathlib.Path(pathlib.Path(sys.argv[1]).parent,
+                 "real-project-build-result.json").write_text(
+        json.dumps(billing_result, separators=(",", ":")) + "\n")
 PY
 then
   echo "Could not parse the machine-readable compiler result from logcat."

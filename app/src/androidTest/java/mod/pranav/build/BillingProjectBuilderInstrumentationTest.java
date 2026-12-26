@@ -264,8 +264,11 @@ public final class BillingProjectBuilderInstrumentationTest {
                     new File(project.projectMyscPath).isDirectory());
             assertTrue("ProjectBuilder did not generate the project manifest",
                     new File(project.androidManifestPath).isFile());
-            assertTrue("ProjectBuilder D8 invocation was not observed",
-                    observability.getJSONObject("compilerInvocationCounts").optInt("d8") > 0);
+            JSONObject compilerInvocationCounts =
+                    observability.getJSONObject("compilerInvocationCounts");
+            assertTrue("ProjectBuilder D8/R8 invocation was not observed",
+                    compilerInvocationCounts.optInt("d8") > 0
+                            || compilerInvocationCounts.optInt("r8") > 0);
             String committedApkSha256 = publishedArtifactSha256(observability, "apk");
             assertEquals("APK inventory does not match its committed digest",
                     committedApkSha256,

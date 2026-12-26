@@ -569,7 +569,8 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 1024 -cores 2
+          ram-size: 1024M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/constrained-memory --expect-d8-fallback'
 

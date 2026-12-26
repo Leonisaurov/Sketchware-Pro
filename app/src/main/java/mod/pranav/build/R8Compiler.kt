@@ -75,9 +75,9 @@ class R8Compiler(context: Context) : CompilerBackend {
                     .withWorkerConfiguration(requestedThreads, threads), null)
         }
         if (!BuildMemoryBudgetPolicy.allowsCompilationToStart(budget)) {
-            val message = "ART R8 was not started: system memory pressure=${budget.pressure}, "
-                    + "available=${budget.availableMemoryBytes} bytes, recommended heap ceiling="
-                    + "${budget.recommendedHeapCeilingBytes} bytes"
+            val message = "ART R8 was not started: system memory pressure=${budget.pressure}, " +
+                    "available=${budget.availableMemoryBytes} bytes, recommended heap ceiling=" +
+                    "${budget.recommendedHeapCeilingBytes} bytes"
             telemetry("r8_memory_budget_rejected")
             notifyProgress(listener, message)
             return CompilationResult.failure(BuildDiagnostics.memoryBudgetExceeded(message)

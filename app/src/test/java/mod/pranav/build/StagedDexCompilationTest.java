@@ -207,6 +207,31 @@ public final class StagedDexCompilationTest {
     }
 
     @Test
+    public void apkDexValidationRejectsChangedSourceAndPackagedDexBytes() throws Exception {
+        File root = Files.createTempDirectory("staged-dex-apk-integrity").toFile();
+        File apk = new File(root, "fixture.apk");
+        File changedApk = new File(root, "changed-fixture.apk");
+        try {
+            File dex = compileFixtureDex(root, StagedDexFixture.class);
+            List<DexFileSet.ApkEntry> entries = DexFileSet.apkEntries(Arrays.asList(dex));
+            byte[] dexBytes = Files.readAllBytes(dex.toPath());
+            writeDexArchive(apk, dexBytes);
+            DexFileSet.validateApkDexEntries(apk, entries);
+
+            byte[] changedDexBytes = dexBytes.clone();
+            changedDexBytes[changedDexBytes.length - 1] ^= 0x1;
+            writeDexArchive(changedApk, changedDexBytes);
+            assertThrows(IOException.class,
+                    () -> DexFileSet.validateApkDexEntries(changedApk, entries));
+
+            Files.write(dex.toPath(), changedDexBytes);
+            assertThrows(IOException.class, () -> DexFileSet.validateApkDexEntries(apk, entries));
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
     public void apkPackagingFailureAfterD8PublicationRestoresPreviousGeneration()
             throws Exception {
         File root = Files.createTempDirectory("staged-dex-apk-failure").toFile();
@@ -461,6 +486,14 @@ public final class StagedDexCompilationTest {
                 .addProgramFiles(programInput)
                 .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
                 .build());
+    }
+
+    private static void writeDexArchive(File archive, byte[] dexBytes) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive.toPath()))) {
+            zip.putNextEntry(new ZipEntry("classes.dex"));
+            zip.write(dexBytes);
+            zip.closeEntry();
+        }
     }
 
     private static File compileFixtureDex(File root, Class<?> fixtureClass) throws Exception {

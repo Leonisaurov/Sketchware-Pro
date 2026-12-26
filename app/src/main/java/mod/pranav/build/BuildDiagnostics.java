@@ -12,6 +12,7 @@ public final class BuildDiagnostics {
     public static final String STACK_OVERFLOW = "STACK_OVERFLOW";
     public static final String CANCELLED = "CANCELLED";
     public static final String WORKER_REJECTED = "WORKER_REJECTED";
+    public static final String RESOURCE_BUDGET_EXCEEDED = "RESOURCE_BUDGET_EXCEEDED";
     public static final String SERVICE_DIED = "SERVICE_DIED";
     public static final String SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE";
     public static final String INVALID_REQUEST = "INVALID_REQUEST";
@@ -94,6 +95,11 @@ public final class BuildDiagnostics {
         return snapshot(BUSY, "worker", message, "");
     }
 
+    public static BuildDiagnostics memoryBudgetExceeded(String message) {
+        return new BuildDiagnostics(RESOURCE_BUDGET_EXCEEDED, "r8", message, "",
+                -1, -1, -1, -1, -1, -1);
+    }
+
     private static BuildDiagnostics snapshot(String category, String phase, String message,
             String exceptionClass) {
         Runtime runtime = Runtime.getRuntime();
@@ -168,7 +174,8 @@ public final class BuildDiagnostics {
 
     public boolean isDeviceResourceFailure() {
         return OUT_OF_MEMORY.equals(category) || STACK_OVERFLOW.equals(category)
-                || WORKER_REJECTED.equals(category);
+                || WORKER_REJECTED.equals(category)
+                || RESOURCE_BUDGET_EXCEEDED.equals(category);
     }
 
     public Bundle toBundle() {

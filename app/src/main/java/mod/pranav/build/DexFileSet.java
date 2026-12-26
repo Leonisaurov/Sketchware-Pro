@@ -23,6 +23,7 @@ import java.util.zip.ZipFile;
 /** Utilities for validating and ordering indexed DEX output sets. */
 public final class DexFileSet {
     private static final int DEX_HEADER_SIZE = 0x70;
+    private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
     private static final Set<String> DEX_VERSIONS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("035", "037", "038", "039", "040", "041")));
 
@@ -136,15 +137,14 @@ public final class DexFileSet {
             }
 
             for (ApkEntry expected : expectedEntries) {
-                validateDexFile(expected.getFile());
+                String expectedDigest = validateDexFileAndGetSha256(expected.getFile());
                 ZipEntry actual = zip.getEntry(expected.getName());
                 if (actual == null || actual.isDirectory()
                         || actual.getSize() != expected.getFile().length()) {
                     throw new IOException("Missing or invalid APK DEX entry: "
                             + expected.getName());
                 }
-                if (!digestFile(expected.getFile()).equals(digestStream(
-                        zip.getInputStream(actual)))) {
+                if (!expectedDigest.equals(digestStream(zip.getInputStream(actual)))) {
                     throw new IOException("APK DEX contents differ from the compiled input: "
                             + expected.getName());
                 }
@@ -154,6 +154,10 @@ public final class DexFileSet {
 
     /** Validates the DEX header, bounds, signature, and checksum. */
     public static void validateDexFile(File dexFile) throws IOException {
+        validateDexFileAndGetSha256(dexFile);
+    }
+
+    private static String validateDexFileAndGetSha256(File dexFile) throws IOException {
         long length = dexFile.length();
         if (!dexFile.isFile() || length < DEX_HEADER_SIZE || length > 0xffffffffL) {
             throw new IOException("Invalid DEX file length: " + dexFile);
@@ -210,6 +214,8 @@ public final class DexFileSet {
         byte[] expectedSignature = Arrays.copyOfRange(header, 12, 32);
         long expectedChecksum = unsignedInt(fields, 8);
         MessageDigest signature = sha1();
+        MessageDigest contentDigest = sha256();
+        contentDigest.update(header, 0, 12);
         Adler32 checksum = new Adler32();
         byte[] buffer = new byte[64 * 1024];
         long offset = 12;
@@ -223,6 +229,7 @@ public final class DexFileSet {
             int read;
             while ((read = input.read(buffer)) != -1) {
                 checksum.update(buffer, 0, read);
+                contentDigest.update(buffer, 0, read);
                 int signatureStart = (int) Math.max(0, 32 - offset);
                 if (signatureStart < read) {
                     signature.update(buffer, signatureStart, read - signatureStart);
@@ -234,6 +241,7 @@ public final class DexFileSet {
                 || !Arrays.equals(signature.digest(), expectedSignature)) {
             throw new IOException("DEX signature or checksum mismatch: " + dexFile);
         }
+        return toHex(contentDigest.digest());
     }
 
     private static int dexNumber(String name) {
@@ -276,28 +284,32 @@ public final class DexFileSet {
         }
     }
 
-    private static String digestFile(File file) throws IOException {
-        try (InputStream input = Files.newInputStream(file.toPath())) {
-            return digestStream(input);
-        }
-    }
-
     private static String digestStream(InputStream input) throws IOException {
         try (InputStream source = input) {
-            MessageDigest digest;
-            try {
-                digest = MessageDigest.getInstance("SHA-256");
-            } catch (NoSuchAlgorithmException impossible) {
-                throw new AssertionError(impossible);
-            }
+            MessageDigest digest = sha256();
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = source.read(buffer)) != -1) digest.update(buffer, 0, read);
-            byte[] hash = digest.digest();
-            StringBuilder result = new StringBuilder(hash.length * 2);
-            for (byte value : hash) result.append(String.format("%02x", value & 0xff));
-            return result.toString();
+            return toHex(digest.digest());
         }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static String toHex(byte[] hash) {
+        char[] result = new char[hash.length * 2];
+        for (int i = 0; i < hash.length; i++) {
+            int value = hash[i] & 0xff;
+            result[i * 2] = HEX_DIGITS[value >>> 4];
+            result[i * 2 + 1] = HEX_DIGITS[value & 0x0f];
+        }
+        return new String(result);
     }
 
     private static final class IndexedDex {

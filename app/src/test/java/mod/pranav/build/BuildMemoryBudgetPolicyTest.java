@@ -36,6 +36,12 @@ public class BuildMemoryBudgetPolicyTest {
         assertEquals(BuildMemoryBudgetPolicy.Pressure.HIGH, budget.pressure);
         assertEquals(1, budget.recommendedWorkers);
         assertFalse(budget.mayStartCompilation);
+        assertFalse(BuildMemoryBudgetPolicy.allowsCompilationToStart(budget));
+
+        BuildDiagnostics rejection = BuildDiagnostics.memoryBudgetExceeded(
+                "R8 was not started because the available memory budget is insufficient");
+        assertEquals(BuildDiagnostics.RESOURCE_BUDGET_EXCEEDED, rejection.getCategory());
+        assertTrue(rejection.isDeviceResourceFailure());
     }
 
     @Test
@@ -105,5 +111,15 @@ public class BuildMemoryBudgetPolicyTest {
         assertEquals(2, BuildMemoryBudgetPolicy.limitWorkers(4, 2));
         assertEquals(1, BuildMemoryBudgetPolicy.limitWorkers(1, 4));
         assertEquals(1, BuildMemoryBudgetPolicy.limitWorkers(0, 0));
+    }
+
+    @Test
+    public void normalBudgetAllowsCompilationToStart() {
+        BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
+                new BuildMemoryBudgetPolicy.Input(8 * GIB, 4 * GIB, false,
+                        512 * MIB, 2 * GIB, 256 * MIB, true, 8));
+
+        assertTrue(BuildMemoryBudgetPolicy.allowsCompilationToStart(budget));
+        assertFalse(BuildMemoryBudgetPolicy.allowsCompilationToStart(null));
     }
 }

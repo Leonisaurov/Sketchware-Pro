@@ -180,4 +180,8 @@ public final class BuildMemoryBudgetPolicy {
         return Math.max(1, Math.min(Math.max(1, configuredWorkers),
                 Math.max(1, recommendedWorkers)));
     }
+
+    public static boolean allowsCompilationToStart(Budget budget) {
+        return budget != null && budget.mayStartCompilation;
+    }
 }

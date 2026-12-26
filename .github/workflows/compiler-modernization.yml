@@ -412,6 +412,20 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify hydrated built-in library resources
+        run: |
+          python3 - <<'PY'
+          import zipfile
+
+          with zipfile.ZipFile("app/src/main/assets/libs/libs.zip") as archive:
+              if not any(name.startswith("appcompat-1.7.1/res/")
+                         for name in archive.namelist()):
+                  raise SystemExit("The hydrated libs.zip lacks appcompat-1.7.1/res")
+          print("Verified appcompat-1.7.1 resources in the hydrated libs.zip")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

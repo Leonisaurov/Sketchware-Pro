@@ -14,6 +14,10 @@ public interface CompilerBackend {
         default void onCompilerPhase(String phase, long durationNanos) {
         }
 
+        default void onMemoryBudgetDecision(String stage,
+                BuildMemoryBudgetPolicy.Budget budget) {
+        }
+
         default void onCompilerInvocation(CompilerInvocationMetrics metrics) {
         }
 

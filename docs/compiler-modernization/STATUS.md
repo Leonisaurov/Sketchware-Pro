@@ -1395,26 +1395,59 @@ public-domain) notices are present for the PoC.
   HotSpot child-process RSS/PSS/heap and cgroup counters remain unavailable, so ART and HotSpot
   memory use still cannot be compared meaningfully from this instrumentation.
 - **Fallback assertions:** The existing API 35 Billing `ProjectBuilder` instrumentation now has an
-  opt-in constrained mode that enables the R8 shrinker in the Billing fixture, checks the real
-  emulator budget before the build, requires ART R8 admission rejection and D8-only execution,
-  verifies the saved rejection diagnostic and absence of `classes.jar`, checks sampler completion
-  and transaction DEX contents, then uses the existing APK install/launch/UI smoke path. Enabling
-  R8 is fixture setup only; the memory budget and compiler decision are not forced. The workflow adds
-  a separate 1-GiB emulator run and preserves the prior 6-GiB ART and HotSpot baselines.
+  opt-in constrained mode that enables the R8 shrinker in the Billing fixture, records the actual
+  ProjectBuilder pre-JAR and R8Compiler budget decisions, requires the app-process pre-JAR gate to
+  reject R8 and D8-only execution, verifies the saved rejection diagnostic and absence of
+  `classes.jar`, checks sampler completion and transaction DEX contents, then uses the existing
+  APK install/launch/UI smoke path. The instrumentation process's own budget is retained only as
+  context, not admission evidence. Enabling R8 is fixture setup only; the memory budget and compiler
+  decision are not forced. The workflow captures guest `/proc/meminfo` and preserves the prior 6-GiB
+  ART and HotSpot baselines.
 - **Artifact semantics:** Packaged DEX matched to the active build transaction is now labeled
   compiler-neutrally as `project_build_transaction`; the observed compiler backend and invocation
   counts distinguish R8 from D8 fallback. Legacy R8-specific V1 labels remain accepted for older
   records. This prevents a successful D8 fallback from being misreported as R8 output.
 - **Validation:** Bash syntax, instrumentation-evidence wrapper tests, the nine Billing APK analyzer
   tests, JSON parsing, workflow YAML parsing, and `git diff --check` passed. The remote dispatch
-  `52016800828` passed Android build/unit tests and APK assembly, but its low-memory Billing test
-  failed because the fixture had not enabled shrinking and therefore stayed on `in_process`; the
-  emulator log independently showed about 988 MB available and `mayStartCompilation=false`. The
-  fixture setup and failure-record capture are corrected, but require a new Android run. No local
-  Gradle build ran: this VM has no configured Android SDK, about 1.3 GiB available memory, and about
-  996 MiB disk space. The fork's prior run for the starting SHA was successful (`52012958975`).
+  `52016800828` passed Android build/unit tests and APK assembly, but its Billing test used a fixture
+  with shrinking disabled; the compiler ran R8 (`r8=1`, `d8=0`) and therefore did not exercise the
+  fallback. It sampled 86 parent-process intervals over an 88-second build: sampled PSS peaked at
+  about 992 MB and sampled heap at about 604 MB; R8 ran for about 51.6 seconds. These are sampled
+  maxima, not continuous peaks. The instrumentation-process budget snapshot showed about 988 MB
+  available and `mayStartCompilation=false`, but is not the app-process decision. `dumpsys meminfo`
+  ran after the app exited and returned “No process found”; actual guest `MemTotal` was not retained,
+  so that run is not accepted as proof of a 1-GiB emulator. R8 fixture setup, process-specific
+  decision telemetry, guest memory capture, and failure-record capture are corrected; another
+  Android run is required. No local Gradle build ran: this VM has no configured Android SDK, about
+  1.3 GiB available memory, and about 996 MiB disk space. The fork's prior run for the starting SHA
+  was successful (`52012958975`).
 - **Prioritized continuation:** (1) execute and retain evidence from the 1-GiB end-to-end fallback
   run; (2) add parent/child/cgroup peak counters where Android exposes them and measure the sampler's
   overhead; (3) investigate shared reservations/overcommit for concurrent builds and add changing-
   memory, cancellation, stale-staging, and reservation-release coverage; (4) tune worker or admission
   policy only after matched device measurements. No worker count or admission threshold was relaxed.
+
+## M4.15 — admission decision telemetry and guest-memory verification (2026-12-26)
+
+- **Checkpoint:** Continues from pushed `45a116a2f890ac20bf2ac3a68ddd908fb1f8a156` on
+  `feat/compiler-modernization`; the earlier sampling/fallback commits are already present on
+  `origin`. No user workspace or existing untracked build artifacts were changed.
+- **Decision observability:** The build record now includes the full relevant budget inputs and
+  result (`lowMemory`, threshold, available/total memory, process outside-heap estimate, reserves,
+  ART/HotSpot heap limits, address-space cap, architecture, processors, worker recommendation, and
+  admission outcome) for both the ProjectBuilder pre-JAR gate and the R8 compiler-backend gate.
+  The gates remain separate, time-specific estimates and are not reservations.
+- **Constrained test reliability:** The Billing experiment no longer treats a budget snapshot from
+  the instrumentation runner as the app's decision. It requires the recorded app-process pre-JAR
+  gate to reject R8, D8-only invocation, no generated `classes.jar`, rejection diagnostics, and a
+  valid transaction/APK/install/launch path. The wrapper captures guest `/proc/meminfo` and refuses
+  the “1-GiB” label if guest `MemTotal` exceeds 1280 MiB.
+- **Validation:** Shell syntax, the instrumentation-evidence wrapper tests, all 9 Billing APK
+  analyzer tests, JSON parsing, workflow YAML parsing, and `git diff --check` pass. The local Android
+  Gradle build remains unrun because this VM has no configured SDK and limited RAM/disk. This latest
+  decision-telemetry change still needs remote Android build/unit validation and a constrained
+  emulator run; the earlier R8-only run is explicitly not counted as fallback evidence.
+- **Next:** Push this incremental change to trigger the preserved compiler-modernization workflow.
+  Confirm guest RAM is actually 1 GiB before interpreting the result; if it is not, adjust the AVD
+  configuration rather than lowering policy thresholds. Then continue with child/cgroup sampling,
+  sampler overhead, and concurrency/reservation lifecycle evidence.

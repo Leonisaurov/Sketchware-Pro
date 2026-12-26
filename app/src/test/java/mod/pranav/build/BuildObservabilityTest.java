@@ -438,6 +438,32 @@ public final class BuildObservabilityTest {
     }
 
     @Test
+    public void recordsTheBudgetInputsAndDecisionForEachAdmissionStage() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("memory-budget-decisions"));
+        BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
+                new BuildMemoryBudgetPolicy.Input(2L * 1024 * 1024 * 1024,
+                        700L * 1024 * 1024, false, 0, 1024L * 1024 * 1024,
+                        500L * 1024 * 1024, true, 4));
+        observability.recordMemoryBudgetDecision("project_builder_r8_pre_jar", budget);
+        observability.finish("failed", "resource_exhaustion");
+
+        JsonArray decisions = readRecord(observability.getOutputFile())
+                .getAsJsonObject("memory").getAsJsonArray("budgetDecisions");
+        assertEquals(1, decisions.size());
+        JsonObject decision = decisions.get(0).getAsJsonObject();
+        assertEquals("project_builder_r8_pre_jar", decision.get("stage").getAsString());
+        assertEquals("ART", decision.get("compilerRuntime").getAsString());
+        assertEquals(700L * 1024 * 1024, decision.get("availableMemoryBytes").getAsLong());
+        assertFalse(decision.get("lowMemory").getAsBoolean());
+        assertEquals(0, decision.get("lowMemoryThresholdBytes").getAsLong());
+        assertTrue(decision.get("is64Bit").getAsBoolean());
+        assertEquals(4, decision.get("availableProcessors").getAsInt());
+        assertFalse(decision.get("mayStartCompilation").getAsBoolean());
+        assertTrue(decision.get("recommendedWorkers").getAsInt() > 0);
+    }
+
+    @Test
     public void reportedParentRssMatchesIndependentLinuxProcSelfSample() throws Exception {
         File procStatus = new File("/proc/self/status");
         if (!procStatus.isFile()) return;

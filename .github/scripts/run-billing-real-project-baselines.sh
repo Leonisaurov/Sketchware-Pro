@@ -62,6 +62,20 @@ fi
 for ((run_index = 1; run_index <= run_count; run_index++)); do
   run_directory="$output_root/run-$run_index"
   mkdir -p "$run_directory"
+  adb shell cat /proc/meminfo > "$run_directory/guest-proc-meminfo.txt"
+  guest_mem_total_kib=$(awk '$1 == "MemTotal:" { print $2; exit }' \
+    "$run_directory/guest-proc-meminfo.txt")
+  [[ "$guest_mem_total_kib" =~ ^[0-9]+$ ]] || {
+    echo "Could not read the Android guest's /proc/meminfo MemTotal." >&2
+    exit 1
+  }
+  guest_mem_total_bytes=$((guest_mem_total_kib * 1024))
+  if [[ "$expect_d8_fallback" == true ]] \
+      && ((guest_mem_total_bytes > 1280 * 1024 * 1024)); then
+    echo "Constrained fallback run requested a 1-GiB emulator, but guest MemTotal is " \
+      "$guest_mem_total_kib KiB; refusing to label this a low-memory experiment." >&2
+    exit 1
+  fi
   if [[ "$run_index" -eq 1 ]]; then
     if [[ "$expect_d8_fallback" == true ]]; then
       run_temperature=constrained_memory_fresh_emulator_and_project_workspace
@@ -84,6 +98,8 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "cacheConfiguration": "$cache_configuration",
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
+  "requestedEmulatorMemoryMiB": $([[ "$expect_d8_fallback" == true ]] && printf 1024 || printf null),
+  "guestMemTotalBytes": $guest_mem_total_bytes,
   "workspacePolicy": "new project ID and project workspace for every execution",
   "snapshotSha256": "$expected_snapshot_sha256"
 }
@@ -128,6 +144,7 @@ expected_profile = sys.argv[4] == "true"
 expected_d8_fallback = sys.argv[5] == "true"
 expected_backend = "d8_fallback" if expected_d8_fallback else requested_backend
 result = json.loads(record_path.read_text(encoding="utf-8"))
+metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 assert result["inputArchive"]["sha256"] == (
     "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e")
 assert result["buildStatus"] == "success"
@@ -148,8 +165,12 @@ if expected_d8_fallback:
     counts = observability["compilerInvocationCounts"]
     assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
     assert counts.get("hotspotR8", 0) == 0
-    budget = result["memoryBudgetBeforeBuild"]
-    assert budget["mayStartCompilation"] is False
+    assert metadata["requestedEmulatorMemoryMiB"] == 1024
+    assert metadata["guestMemTotalBytes"] <= 1280 * 1024 * 1024
+    pre_jar_budget = next(
+        decision for decision in observability["memory"]["budgetDecisions"]
+        if decision["stage"] == "project_builder_r8_pre_jar")
+    assert pre_jar_budget["mayStartCompilation"] is False
     assert result["memoryFallbackDiagnostics"]["admissionRejectionRecorded"] is True
     assert result["memoryFallbackDiagnostics"]["inputJarGenerated"] is False
     sampling = observability["memory"]["periodicSampling"]
@@ -162,7 +183,6 @@ assert result["dexProvenance"]["currentProjectBuildTransactionDexCount"] == (
     observability["dexInventory"]["count"])
 assert result["apk"]["sha256"]
 assert result["projectWorkspace"]["created"]
-metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 metadata["projectId"] = result["projectId"]
 metadata["observedBackend"] = observability["backend"]
 metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

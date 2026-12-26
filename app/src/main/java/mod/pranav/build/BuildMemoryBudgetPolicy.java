@@ -80,8 +80,12 @@ public final class BuildMemoryBudgetPolicy {
         public final LimitingFactor limitingFactor;
         public final long totalMemoryBytes;
         public final long availableMemoryBytes;
+        public final boolean lowMemory;
+        public final long lowMemoryThresholdBytes;
         public final long systemReserveBytes;
         public final long outsideHeapEstimateBytes;
+        public final boolean is64Bit;
+        public final int availableProcessors;
         public final long physicalHeapBudgetBytes;
         public final long runtimeHeapLimitBytes;
         public final long configuredHotspotHeapBytes;
@@ -102,8 +106,12 @@ public final class BuildMemoryBudgetPolicy {
             this.limitingFactor = limitingFactor;
             this.totalMemoryBytes = input.totalMemoryBytes;
             this.availableMemoryBytes = input.availableMemoryBytes;
+            this.lowMemory = input.lowMemory;
+            this.lowMemoryThresholdBytes = input.lowMemoryThresholdBytes;
             this.systemReserveBytes = systemReserveBytes;
             this.outsideHeapEstimateBytes = outsideHeapEstimateBytes;
+            this.is64Bit = input.is64Bit;
+            this.availableProcessors = input.availableProcessors;
             this.physicalHeapBudgetBytes = physicalHeapBudgetBytes;
             this.runtimeHeapLimitBytes = input.runtimeHeapLimitBytes;
             this.configuredHotspotHeapBytes = input.configuredHotspotHeapBytes;

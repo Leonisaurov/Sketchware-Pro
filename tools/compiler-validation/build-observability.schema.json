@@ -32,6 +32,45 @@
         "parentProcess": {"type": "object"},
         "childCompilerProcess": {"type": "object"},
         "gc": {"type": "object"},
+        "budgetDecisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "stage", "elapsedNanos", "compilerRuntime", "pressure", "limitingFactor",
+              "totalMemoryBytes", "availableMemoryBytes", "systemReserveBytes",
+              "lowMemory", "lowMemoryThresholdBytes", "is64Bit", "availableProcessors",
+              "outsideHeapEstimateBytes", "physicalHeapBudgetBytes", "runtimeHeapLimitBytes",
+              "configuredHotspotHeapBytes", "addressSpaceLimitBytes", "effectiveHeapLimitBytes",
+              "recommendedHeapCeilingBytes", "recommendedWorkers", "mayStartCompilation"
+            ],
+            "properties": {
+              "stage": {"type": "string"},
+              "elapsedNanos": {"type": "integer", "minimum": 0},
+              "compilerRuntime": {"enum": ["ART", "HOTSPOT"]},
+              "pressure": {"enum": ["NORMAL", "MODERATE", "HIGH"]},
+              "limitingFactor": {
+                "enum": ["PHYSICAL_MEMORY", "RUNTIME_HEAP", "CONFIGURED_HOTSPOT_HEAP", "ADDRESS_SPACE", "BOTH"]
+              },
+              "totalMemoryBytes": {"type": "integer", "minimum": 0},
+              "availableMemoryBytes": {"type": "integer", "minimum": 0},
+              "lowMemory": {"type": "boolean"},
+              "lowMemoryThresholdBytes": {"type": "integer", "minimum": 0},
+              "systemReserveBytes": {"type": "integer", "minimum": 0},
+              "outsideHeapEstimateBytes": {"type": "integer", "minimum": 0},
+              "is64Bit": {"type": "boolean"},
+              "availableProcessors": {"type": "integer", "minimum": 1},
+              "physicalHeapBudgetBytes": {"type": "integer", "minimum": 0},
+              "runtimeHeapLimitBytes": {"type": "integer", "minimum": 0},
+              "configuredHotspotHeapBytes": {"type": "integer", "minimum": 0},
+              "addressSpaceLimitBytes": {"type": "integer", "minimum": 0},
+              "effectiveHeapLimitBytes": {"type": "integer", "minimum": 0},
+              "recommendedHeapCeilingBytes": {"type": "integer", "minimum": 0},
+              "recommendedWorkers": {"type": "integer", "minimum": 1},
+              "mayStartCompilation": {"type": "boolean"}
+            }
+          }
+        },
         "periodicSampling": {
           "type": "object",
           "required": [

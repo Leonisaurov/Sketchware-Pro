@@ -32,6 +32,7 @@ class R8Compiler(context: Context) : CompilerBackend {
         val memoryBudgetStartedNanos = System.nanoTime()
         val budget = BuildMemoryBudgetManager.estimate(context)
         recordCompilerPhase(listener, "r8MemoryBudgetPreparation", memoryBudgetStartedNanos)
+        listener?.onMemoryBudgetDecision("r8_compiler_backend", budget)
         val threads = BuildMemoryBudgetPolicy.limitWorkers(requestedThreads,
                 budget.recommendedWorkers)
         val activeTasks = AtomicInteger()

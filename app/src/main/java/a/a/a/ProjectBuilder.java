@@ -349,6 +349,15 @@ public class ProjectBuilder {
             }
 
             @Override
+            public void onMemoryBudgetDecision(String stage,
+                    BuildMemoryBudgetPolicy.Budget budget) {
+                withBuildObservability(observability -> {
+                    observability.recordMemoryBudgetDecision(stage, budget);
+                    observability.flush();
+                });
+            }
+
+            @Override
             public void onCompilerInvocation(CompilerInvocationMetrics metrics) {
                 withBuildObservability(observability -> {
                     observability.recordCompilerInvocation(metrics);
@@ -1598,7 +1607,14 @@ public class ProjectBuilder {
             } else {
                 long memoryBudgetStartedNanos = System.nanoTime();
                 try {
-                    inputPreparationBudget = BuildMemoryBudgetManager.estimate(context);
+                    BuildMemoryBudgetPolicy.Budget estimatedBudget =
+                            BuildMemoryBudgetManager.estimate(context);
+                    inputPreparationBudget = estimatedBudget;
+                    withBuildObservability(observability -> {
+                        observability.recordMemoryBudgetDecision(
+                                "project_builder_r8_pre_jar", estimatedBudget);
+                        observability.flush();
+                    });
                     LogUtil.d(TAG, BuildMemoryBudgetManager.describe(inputPreparationBudget));
                 } finally {
                     recordBuildPhaseDuration("r8InputBudgetPreflight", memoryBudgetStartedNanos);

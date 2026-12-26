@@ -74,6 +74,7 @@ public final class BuildObservability {
     private final JsonObject apkInventory = new JsonObject();
     private final JsonArray compilerInvocations = new JsonArray();
     private final JsonArray memorySamples = new JsonArray();
+    private final JsonArray memoryBudgetDecisions = new JsonArray();
     private final JsonArray dexFiles = new JsonArray();
     private final JsonArray packagedDexFiles = new JsonArray();
     private final Map<String, Long> gcStart = new HashMap<>();
@@ -156,6 +157,7 @@ public final class BuildObservability {
         periodicSampling.add("lastSampleElapsedNanos", JsonNull.INSTANCE);
         periodicSampling.add("lastObservedBoundary", JsonNull.INSTANCE);
         memory.add("periodicSampling", periodicSampling);
+        memory.add("budgetDecisions", memoryBudgetDecisions);
         record.add("memory", memory);
 
         workerMetrics.add("requested", JsonNull.INSTANCE);
@@ -433,6 +435,34 @@ public final class BuildObservability {
             transaction.addProperty(metric, 0L);
         }
         addDuration(transaction, metric, durationNanos);
+    }
+
+    public synchronized void recordMemoryBudgetDecision(String stage,
+            BuildMemoryBudgetPolicy.Budget budget) {
+        if (budget == null) return;
+        JsonObject decision = new JsonObject();
+        decision.addProperty("stage", safeValue(stage));
+        decision.addProperty("elapsedNanos", Math.max(0, System.nanoTime() - startedNanos));
+        decision.addProperty("compilerRuntime", budget.compilerRuntime.name());
+        decision.addProperty("pressure", budget.pressure.name());
+        decision.addProperty("limitingFactor", budget.limitingFactor.name());
+        decision.addProperty("totalMemoryBytes", budget.totalMemoryBytes);
+        decision.addProperty("availableMemoryBytes", budget.availableMemoryBytes);
+        decision.addProperty("lowMemory", budget.lowMemory);
+        decision.addProperty("lowMemoryThresholdBytes", budget.lowMemoryThresholdBytes);
+        decision.addProperty("systemReserveBytes", budget.systemReserveBytes);
+        decision.addProperty("outsideHeapEstimateBytes", budget.outsideHeapEstimateBytes);
+        decision.addProperty("is64Bit", budget.is64Bit);
+        decision.addProperty("availableProcessors", budget.availableProcessors);
+        decision.addProperty("physicalHeapBudgetBytes", budget.physicalHeapBudgetBytes);
+        decision.addProperty("runtimeHeapLimitBytes", budget.runtimeHeapLimitBytes);
+        decision.addProperty("configuredHotspotHeapBytes", budget.configuredHotspotHeapBytes);
+        decision.addProperty("addressSpaceLimitBytes", budget.addressSpaceLimitBytes);
+        decision.addProperty("effectiveHeapLimitBytes", budget.effectiveHeapLimitBytes);
+        decision.addProperty("recommendedHeapCeilingBytes", budget.recommendedHeapCeilingBytes);
+        decision.addProperty("recommendedWorkers", budget.recommendedWorkers);
+        decision.addProperty("mayStartCompilation", budget.mayStartCompilation);
+        memoryBudgetDecisions.add(decision);
     }
 
     public synchronized void startMemorySampling() {

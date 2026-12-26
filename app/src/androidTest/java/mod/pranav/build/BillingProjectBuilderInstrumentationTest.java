@@ -96,11 +96,8 @@ public final class BillingProjectBuilderInstrumentationTest {
         BuildMemoryBudgetPolicy.Budget memoryBudgetBeforeBuild = null;
         if (expectD8Fallback) {
             memoryBudgetBeforeBuild = BuildMemoryBudgetManager.estimate(context);
-            Log.i(TAG, "BILLING_MEMORY_BUDGET_BEFORE_BUILD="
+            Log.i(TAG, "BILLING_INSTRUMENTATION_PROCESS_BUDGET_SNAPSHOT="
                     + BuildMemoryBudgetManager.describe(memoryBudgetBeforeBuild));
-            assertFalse("The emulator is not under the configured ART admission limit: "
-                    + BuildMemoryBudgetManager.describe(memoryBudgetBeforeBuild),
-                    memoryBudgetBeforeBuild.mayStartCompilation);
         }
         Assume.assumeTrue("HotSpot integration requires the runtime-enabled CI variant",
                 !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
@@ -271,7 +268,7 @@ public final class BillingProjectBuilderInstrumentationTest {
                 .put("obfuscate", projectProguard.isObfuscateEnabled())
                 .put("optimize", projectProguard.isOptimizeEnabled()));
         if (memoryBudgetBeforeBuild != null) {
-            result.put("memoryBudgetBeforeBuild", new JSONObject()
+            result.put("instrumentationProcessBudgetSnapshot", new JSONObject()
                     .put("pressure", memoryBudgetBeforeBuild.pressure.name())
                     .put("limitingFactor", memoryBudgetBeforeBuild.limitingFactor.name())
                     .put("totalMemoryBytes", memoryBudgetBeforeBuild.totalMemoryBytes)
@@ -356,6 +353,21 @@ public final class BillingProjectBuilderInstrumentationTest {
                         compilerInvocationCounts.optInt("r8"));
                 assertEquals("HotSpot R8 must not run in this ART fallback scenario", 0,
                         compilerInvocationCounts.optInt("hotspotR8"));
+                JSONArray budgetDecisions = observability.getJSONObject("memory")
+                        .getJSONArray("budgetDecisions");
+                JSONObject projectBuilderDecision = null;
+                for (int i = 0; i < budgetDecisions.length(); i++) {
+                    JSONObject decision = budgetDecisions.getJSONObject(i);
+                    if ("project_builder_r8_pre_jar".equals(decision.getString("stage"))) {
+                        projectBuilderDecision = decision;
+                        break;
+                    }
+                }
+                assertNotNull("ProjectBuilder's production pre-JAR admission decision was not recorded",
+                        projectBuilderDecision);
+                assertEquals("ART", projectBuilderDecision.getString("compilerRuntime"));
+                assertFalse("ProjectBuilder admitted R8 despite the constrained fallback expectation",
+                        projectBuilderDecision.getBoolean("mayStartCompilation"));
                 JSONObject sampling = observability.getJSONObject("memory")
                         .getJSONObject("periodicSampling");
                 assertTrue("ProjectBuilder did not periodically sample process memory",

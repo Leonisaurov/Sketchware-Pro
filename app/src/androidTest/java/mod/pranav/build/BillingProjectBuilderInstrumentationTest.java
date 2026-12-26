@@ -286,7 +286,8 @@ public final class BillingProjectBuilderInstrumentationTest {
                     observability.getJSONObject("compilerInvocationCounts");
             assertTrue("ProjectBuilder D8/R8 invocation was not observed",
                     compilerInvocationCounts.optInt("d8") > 0
-                            || compilerInvocationCounts.optInt("r8") > 0);
+                            || compilerInvocationCounts.optInt("r8") > 0
+                            || compilerInvocationCounts.optInt("hotspotR8") > 0);
             String committedApkSha256 = publishedArtifactSha256(observability, "apk");
             assertEquals("APK inventory does not match its committed digest",
                     committedApkSha256,

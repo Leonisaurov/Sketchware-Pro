@@ -224,7 +224,13 @@ public final class BillingProjectBuilderInstrumentationTest {
                 sha256(archiveFile));
 
         try {
-            assertEquals("The normal Sketchware ProjectBuilder build did not succeed",
+            String compileLogDetails = compileLog == null
+                    ? "No compile log was saved." : compileLog;
+            if (compileLogDetails.length() > 8_000) {
+                compileLogDetails = compileLogDetails.substring(compileLogDetails.length() - 8_000);
+            }
+            assertEquals("The normal Sketchware ProjectBuilder build did not succeed: "
+                            + compileLogDetails,
                     "success", buildStatus);
             assertNotNull("ProjectBuilder succeeded without an APK path", apk);
             assertTrue("ProjectBuilder APK was not published", apk.isFile());

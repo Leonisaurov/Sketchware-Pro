@@ -487,8 +487,7 @@ jobs:
             adb install -r -g app/build/outputs/apk/debug/app-debug.apk
             adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
             adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
-            adb push "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
-              /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
+            adb push "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
             set +e
             bash .github/scripts/run-android-instrumentation.sh \
               app/build/outputs/apk/debug/app-debug.apk \

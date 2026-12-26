@@ -159,6 +159,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
 
             HotSpotRuntimeInstaller.RuntimeFiles compilationRuntime = runtime;
             File compilationRunDirectory = runDirectory;
+            Boolean compilationCacheHitMetric = cacheHitMetric;
             int[] attemptsStarted = {0};
             HotSpotRetryExecutor.Outcome retryOutcome = HotSpotRetryExecutor.execute(
                     effectiveRequest, staging, cancellationRequested::get, currentRequest -> {
@@ -191,7 +192,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                             } catch (IOException | InterruptedException error) {
                                 notifyCompilerInvocation(listener,
                                         createHotSpotMetrics(currentRequest, compilationRuntime,
-                                                staging, requestedWorkerCount, cacheHitMetric,
+                                                staging, requestedWorkerCount,
+                                                compilationCacheHitMetric,
                                                 attemptsStarted[0],
                                                 System.nanoTime() - childStartedNanos, null,
                                                 (long) heapMiB * MIB,
@@ -209,7 +211,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                                     ? BuildDiagnostics.OUT_OF_MEMORY : "child_exit_nonzero";
                             notifyCompilerInvocation(listener, createHotSpotMetrics(currentRequest,
                                     compilationRuntime, staging, requestedWorkerCount,
-                                    cacheHitMetric,
+                                    compilationCacheHitMetric,
                                     attemptsStarted[0], childElapsedNanos, processResult.exitCode,
                                     (long) heapMiB * MIB, invocationFailureCategory));
                             attemptsStarted[0]++;

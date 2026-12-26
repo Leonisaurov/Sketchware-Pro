@@ -38,7 +38,9 @@ if ! run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=PASSED
 I/HotSpotProjectBuilderTest: HOTSPOT_D8_FALLBACK=PASSED
 I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED' \
     HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_D8_FALLBACK=PASSED \
-    HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
+    HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED \
+    --arg=class=mod.pranav.build.BillingProjectBuilderInstrumentationTest \
+    --arg=r8_backend=in_process; then
   printf 'Instrumentation evidence gate rejected the explicit pass marker.\n' >&2
   exit 1
 fi
@@ -69,6 +71,11 @@ if run_helper 'I/HotSpotDiagnosticTest: HOTSPOT_MEMORY_COMPARISON=SKIPPED
 I/HotSpotProjectBuilderTest: HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED' \
     HOTSPOT_MEMORY_COMPARISON=PASSED HOTSPOT_RESULT_CACHE_INTEGRATION=PASSED; then
   printf 'Instrumentation evidence gate accepted a skipped memory comparison.\n' >&2
+  exit 1
+fi
+
+if run_helper '' --arg=class=; then
+  printf 'Instrumentation helper accepted an empty argument value.\n' >&2
   exit 1
 fi
 

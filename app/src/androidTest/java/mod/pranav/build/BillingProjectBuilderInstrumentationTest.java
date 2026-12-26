@@ -22,6 +22,7 @@ import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import mod.hey.studios.project.ProjectTracker;
+import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hilal.saif.activities.tools.ConfigActivity;
 import mod.jbk.diagnostic.CompileErrorSaver;
 import org.json.JSONArray;
@@ -44,8 +45,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -74,6 +77,14 @@ public final class BillingProjectBuilderInstrumentationTest {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File externalFiles = context.getExternalFilesDir(null);
         assertNotNull("App-specific external files directory is unavailable", externalFiles);
+        String requestedBackend = InstrumentationRegistry.getArguments().getString("r8_backend",
+                R8BackendFactory.ORIGINAL_ART);
+        assertTrue("Unsupported Billing backend: " + requestedBackend,
+                R8BackendFactory.ORIGINAL_ART.equals(requestedBackend)
+                        || R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend));
+        Assume.assumeTrue("HotSpot integration requires the runtime-enabled CI variant",
+                !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
+                        || pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
         File archiveFile = new File(externalFiles, ARCHIVE_NAME);
 
         // Other instrumentation workflows do not stage the external-only snapshot.
@@ -162,8 +173,13 @@ public final class BillingProjectBuilderInstrumentationTest {
         copyTree(localLibrary, new File(snapshot, "local_libs/billing-v9.1.0"));
         JSONObject sourceInventory = inventory(snapshot);
         String immutableInventoryDigest = sourceInventory.getString("sha256");
+        ProguardHandler projectProguard = new ProguardHandler(projectId);
+        projectProguard.setR8Backend(requestedBackend);
+        assertEquals("Billing project did not retain the selected R8 backend",
+                requestedBackend, projectProguard.getR8Backend());
         Log.i(TAG, "BILLING_IMPORT_RESTORED=SUCCESS projectId=" + projectId
                 + " sourceFiles=" + sourceInventory.getInt("fileCount"));
+        Log.i(TAG, "BILLING_R8_BACKEND=" + requestedBackend);
 
         jC.a();
         ProjectTracker.setScId(projectId);
@@ -205,6 +221,8 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject observability = new JSONObject(new String(
                 Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
         String buildStatus = observability.getJSONObject("buildResult").getString("status");
+        assertEquals("ProjectBuilder used a different R8 backend than requested",
+                requestedBackend, observability.getString("backend"));
         JSONObject result = new JSONObject();
         result.put("schemaVersion", 1);
         result.put("projectClassification", "small");
@@ -274,7 +292,35 @@ public final class BillingProjectBuilderInstrumentationTest {
                     committedApkSha256,
                     observability.getJSONObject("apkAabInventory").getString("sha256"));
             String committedDexSetSha256 = publishedArtifactSha256(observability, "dex_set");
-            result.put("apk", inspectApk(apk, committedApkSha256));
+            JSONObject apkInventory = inspectApk(apk, committedApkSha256, observability);
+            JSONArray packagedDexFiles = apkInventory.getJSONArray("dexFiles");
+            int committedDexCount = observability.getJSONObject("dexInventory")
+                    .getInt("count");
+            assertTrue("Project R8 DEX count exceeds the APK DEX count",
+                    committedDexCount <= packagedDexFiles.length());
+            int transactionDexCount = 0;
+            int libraryDexCount = 0;
+            for (int index = 0; index < packagedDexFiles.length(); index++) {
+                JSONObject dex = packagedDexFiles.getJSONObject(index);
+                boolean transactionDex = "current_project_r8_transaction"
+                        .equals(dex.getString("origin"));
+                boolean expectedTransactionDex = index
+                        >= packagedDexFiles.length() - committedDexCount;
+                assertEquals("Project R8 DEXes are not the trailing APK DEX entries",
+                        expectedTransactionDex, transactionDex);
+                if (transactionDex) {
+                    transactionDexCount++;
+                } else {
+                    libraryDexCount++;
+                }
+            }
+            assertEquals("Not every committed R8 DEX was packaged byte-for-byte",
+                    committedDexCount, transactionDexCount);
+            result.put("apk", apkInventory);
+            result.put("dexProvenance", new JSONObject()
+                    .put("matching", "SHA-256 of uncompressed DEX contents")
+                    .put("currentProjectR8TransactionDexCount", transactionDexCount)
+                    .put("dependencyLibraryPackagingDexCount", libraryDexCount));
             result.put("transactionDexSetSha256", committedDexSetSha256);
             result.put("apkPathRelativeToProject", "bin/" + apk.getName());
             Log.i(TAG, "BILLING_PROJECT_BUILDER_BUILD=SUCCESS projectId=" + projectId
@@ -304,12 +350,23 @@ public final class BillingProjectBuilderInstrumentationTest {
         }
     }
 
-    private static JSONObject inspectApk(File apk, String committedSha256) throws Exception {
+    private static JSONObject inspectApk(File apk, String committedSha256,
+            JSONObject observability) throws Exception {
         JSONObject result = new JSONObject();
         result.put("sizeBytes", apk.length());
         result.put("sha256", committedSha256);
         JSONArray contents = new JSONArray();
         JSONArray dexFiles = new JSONArray();
+        Map<String, List<String>> transactionDexes = new HashMap<>();
+        JSONArray transactionFiles = observability.getJSONObject("dexInventory")
+                .getJSONArray("files");
+        for (int index = 0; index < transactionFiles.length(); index++) {
+            JSONObject transactionDex = transactionFiles.getJSONObject(index);
+            String digest = transactionDex.getString("sha256");
+            List<String> names = transactionDexes.computeIfAbsent(digest,
+                    ignored -> new ArrayList<>());
+            names.add(transactionDex.getString("name"));
+        }
         List<ZipEntry> dexEntries = new ArrayList<>();
         try (ZipFile zip = new ZipFile(apk)) {
             List<String> names = new ArrayList<>();
@@ -340,12 +397,26 @@ public final class BillingProjectBuilderInstrumentationTest {
                     assertEquals("Invalid DEX magic", '\n', header[3]);
                     assertEquals("Invalid DEX terminator", 0, header[7]);
                 }
-                dexFiles.put(new JSONObject()
+                String digest = sha256(zip, entry);
+                List<String> matches = transactionDexes.get(digest);
+                String transactionDexName = matches == null || matches.isEmpty()
+                        ? null : matches.remove(0);
+                if (matches != null && matches.isEmpty()) transactionDexes.remove(digest);
+                JSONObject dex = new JSONObject()
                         .put("name", entry.getName())
                         .put("sizeBytes", entry.getSize())
-                        .put("sha256", sha256(zip, entry)));
+                        .put("sha256", digest);
+                if (transactionDexName == null) {
+                    dex.put("origin", "dependency_library_packaging");
+                } else {
+                    dex.put("origin", "current_project_r8_transaction")
+                            .put("transactionDexName", transactionDexName);
+                }
+                dexFiles.put(dex);
             }
         }
+        assertTrue("APK omitted one or more R8 transaction DEX files",
+                transactionDexes.isEmpty());
         result.put("contents", contents);
         result.put("dexFiles", dexFiles);
         return result;

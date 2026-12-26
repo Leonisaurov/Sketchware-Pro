@@ -30,6 +30,12 @@ on:
       - 'hotspot-runtime/**'
       - 'tools/hotspot-diagnostic/**'
   workflow_dispatch:
+    inputs:
+      run_billing_real_project:
+        description: Run six API 35 Billing ProjectBuilder baselines (ART and HotSpot)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -407,7 +413,10 @@ jobs:
 
   billing-real-project-build:
     name: Import and build pinned Billing Sketchware project (API 35)
-    if: github.ref == 'refs/heads/feat/compiler-modernization'
+    if: >-
+      github.ref == 'refs/heads/feat/compiler-modernization' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[billing-real-project]')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -458,9 +467,12 @@ jobs:
             "$archive" | sha256sum --check
           unzip -tq "$archive"
 
-      - name: Build Sketchware application and instrumentation APKs
+      - name: Build Sketchware with the controlled HotSpot runtime-enabled variant
         run: |
           ./gradlew --no-daemon --max-workers=2 \
+            -PhotspotRuntimeEnabled=true \
+            -PhotspotResultCacheEnabled=true \
+            -PhotspotAbi=x86_64 \
             :app:assembleDebug \
             :app:assembleDebugAndroidTest
 
@@ -476,7 +488,7 @@ jobs:
             echo 'Runner has no /dev/kvm; emulator startup may fail.'
           fi
 
-      - name: Restore project and run the normal Sketchware build path
+      - name: Run three isolated API 35 Billing builds on ART
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -485,12 +497,24 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: |
-            mkdir -p .ci-artifacts/billing-real-project
-            adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-            adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
-            adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
-            adb push "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
-            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/billing-real-project/instrumentation.txt pro.sketchware BILLING_IMPORT_RESTORED=SUCCESS BILLING_PROJECT_BUILDER_BUILD=SUCCESS && test -s .ci-artifacts/billing-real-project/real-project-build-result.json
+            bash .github/scripts/run-billing-real-project-baselines.sh \
+              in_process \
+              "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
+              .ci-artifacts/billing-real-project/art
+
+      - name: Run three isolated API 35 Billing builds on experimental HotSpot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
+          disable-animations: true
+          script: |
+            bash .github/scripts/run-billing-real-project-baselines.sh \
+              embedded_hotspot \
+              "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
+              .ci-artifacts/billing-real-project/hotspot
 
       - name: Upload import/build diagnostics only (no snapshot or generated APK)
         if: always()

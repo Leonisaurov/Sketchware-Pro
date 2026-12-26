@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -134,7 +135,7 @@ public final class BuildObservabilityTest {
     }
 
     @Test
-    public void recordsPackagedDexEntriesFromApkZipDirectoryWithoutReadingContents()
+    public void recordsPackagedDexEntriesAndMarksUnmatchedTransactionOutputs()
             throws Exception {
         File root = temporaryFolder.newFolder("packaged-dex");
         File apk = new File(root, "package.apk");
@@ -160,6 +161,58 @@ public final class BuildObservabilityTest {
                 .get("name").getAsString());
         assertEquals("classes10.dex", entries.get(2).getAsJsonObject()
                 .get("name").getAsString());
+        assertEquals("not_in_r8_transaction", entries.get(0).getAsJsonObject()
+                .get("provenance").getAsString());
+        assertEquals(sha256("classes.dex"), entries.get(0).getAsJsonObject()
+                .get("sha256").getAsString());
+    }
+
+    @Test
+    public void recordsDexHashesAndMatchesPackagedOutputsToR8Transaction() throws Exception {
+        File root = temporaryFolder.newFolder("dex-provenance");
+        File dexDirectory = new File(root, "dex");
+        assertTrue(dexDirectory.mkdirs());
+        String r8Dex = "r8-transaction-output";
+        write(new File(dexDirectory, "classes.dex"), r8Dex);
+
+        File apk = new File(root, "package.apk");
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
+            zip.putNextEntry(new ZipEntry("classes.dex"));
+            zip.write(r8Dex.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("classes2.dex"));
+            zip.write("dependency-library-input".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        BuildObservability observability = new BuildObservability(new File(root, "result"));
+        observability.recordDexInventory(dexDirectory, "dex-set-sha256");
+        observability.recordDependencyPathStatistics(new String[]{
+                root.getAbsolutePath() + "/a/../library.jar",
+                root.getAbsolutePath() + "/library.jar",
+                root.getAbsolutePath() + "/other.jar"});
+        observability.recordFinalArtifact(apk, "apk", "apk-sha256");
+        observability.finish("success", null);
+
+        JsonObject record = readRecord(observability.getOutputFile());
+        JsonArray transactionDexes = record.getAsJsonObject("dexInventory")
+                .getAsJsonArray("files");
+        assertEquals(sha256(r8Dex), transactionDexes.get(0).getAsJsonObject()
+                .get("sha256").getAsString());
+        JsonArray packagedDexes = record.getAsJsonObject("apkAabInventory")
+                .getAsJsonArray("dexEntries");
+        assertEquals("r8_transaction", packagedDexes.get(0).getAsJsonObject()
+                .get("provenance").getAsString());
+        assertEquals("classes.dex", packagedDexes.get(0).getAsJsonObject()
+                .get("transactionDexName").getAsString());
+        assertEquals("not_in_r8_transaction", packagedDexes.get(1).getAsJsonObject()
+                .get("provenance").getAsString());
+        assertEquals(2, record.getAsJsonObject("dependencyStatistics")
+                .get("uniqueDependencyPathCount").getAsInt());
+        assertEquals(1, record.getAsJsonObject("dependencyStatistics")
+                .get("duplicateDependencyPathCount").getAsInt());
+        assertTrue(record.getAsJsonObject("dependencyStatistics")
+                .get("dependencyPathInspectionNanos").getAsLong() >= 0);
     }
 
     @Test
@@ -356,6 +409,14 @@ public final class BuildObservabilityTest {
     private static JsonObject readRecord(File file) throws Exception {
         return JsonParser.parseString(Files.readString(file.toPath(), StandardCharsets.UTF_8))
                 .getAsJsonObject();
+    }
+
+    private static String sha256(String value) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder result = new StringBuilder(digest.length * 2);
+        for (byte item : digest) result.append(String.format("%02x", item & 0xff));
+        return result.toString();
     }
 
     private static long readLinuxRssBytes(File status) throws Exception {

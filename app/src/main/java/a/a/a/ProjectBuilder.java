@@ -1553,6 +1553,8 @@ public class ProjectBuilder {
                 getProguardClasspath().split(":"), jars.toArray(new String[0]),
                 settings.getMinSdkVersion(), proguard.getR8Threads(),
                 new File(yq.binDirectoryPath, "dex").getAbsolutePath(), yq.proguardMappingPath);
+        withBuildObservability(observability -> observability.recordDependencyPathStatistics(
+                request.getLibraryFiles()));
         String r8Backend = proguard.getR8Backend();
         if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
                 && !pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {

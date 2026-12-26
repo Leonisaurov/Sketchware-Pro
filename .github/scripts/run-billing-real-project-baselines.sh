@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$#" -ne 3 ]]; then
+  echo "Usage: $0 <in_process|embedded_hotspot> <frozen-swb> <output-directory>" >&2
+  exit 2
+fi
+
+backend="$1"
+snapshot="$2"
+output_root="$3"
+expected_snapshot_sha256=8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e
+app_apk=app/build/outputs/apk/debug/app-debug.apk
+test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+target=pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner
+seen_project_ids=()
+
+case "$backend" in
+  in_process|embedded_hotspot) ;;
+  *) echo "Unsupported R8 backend: $backend" >&2; exit 2 ;;
+esac
+
+[[ -s "$snapshot" ]] || { echo "Frozen Billing snapshot is missing: $snapshot" >&2; exit 1; }
+printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check
+
+adb install -r -g "$app_apk"
+adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
+adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
+adb push "$snapshot" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
+
+for run_index in 1 2 3; do
+  run_directory="$output_root/run-$run_index"
+  mkdir -p "$run_directory"
+  if [[ "$run_index" -eq 1 ]]; then
+    run_temperature=cold_fresh_emulator_and_project_workspace
+  else
+    run_temperature=warm_same_emulator_new_project_workspace
+  fi
+  if [[ "$backend" == embedded_hotspot ]]; then
+    cache_configuration=hotspot_result_cache_enabled_recorded_per_run
+  else
+    cache_configuration=no_hotspot_result_cache_art_backend
+  fi
+  cat > "$run_directory/run-metadata.json" <<EOF
+{
+  "backend": "$backend",
+  "runIndex": $run_index,
+  "runTemperature": "$run_temperature",
+  "cacheConfiguration": "$cache_configuration",
+  "workspacePolicy": "new project ID and project workspace for every execution",
+  "snapshotSha256": "$expected_snapshot_sha256"
+}
+EOF
+
+  adb logcat -c
+  bash .github/scripts/run-android-instrumentation.sh \
+    "$app_apk" "$test_apk" "$target" \
+    "$run_directory/instrumentation.txt" pro.sketchware \
+    BILLING_IMPORT_RESTORED=SUCCESS \
+    BILLING_PROJECT_BUILDER_BUILD=SUCCESS \
+    "BILLING_R8_BACKEND=$backend" \
+    --arg=class=mod.pranav.build.BillingProjectBuilderInstrumentationTest \
+    "--arg=r8_backend=$backend"
+
+  record="$run_directory/real-project-build-result.json"
+  project_id=$(python3 - "$record" "$backend" "$run_directory/run-metadata.json" <<'PY'
+import json
+import pathlib
+import sys
+
+record_path = pathlib.Path(sys.argv[1])
+expected_backend = sys.argv[2]
+metadata_path = pathlib.Path(sys.argv[3])
+result = json.loads(record_path.read_text(encoding="utf-8"))
+assert result["inputArchive"]["sha256"] == (
+    "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e")
+assert result["buildStatus"] == "success"
+observability = result["observabilityRecord"]
+assert observability["buildResult"]["status"] == "success"
+assert observability["backend"] == expected_backend
+assert observability["dexInventory"]["count"] == len(
+    observability["dexInventory"]["files"])
+assert all(len(item["sha256"]) == 64
+           for item in observability["dexInventory"]["files"])
+assert result["dexProvenance"]["currentProjectR8TransactionDexCount"] == (
+    observability["dexInventory"]["count"])
+assert result["apk"]["sha256"]
+assert result["projectWorkspace"]["created"]
+metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+metadata["projectId"] = result["projectId"]
+metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+print(result["projectId"])
+PY
+)
+
+  for previous_project_id in "${seen_project_ids[@]}"; do
+    if [[ "$previous_project_id" == "$project_id" ]]; then
+      echo "ProjectBuilder reused project workspace ID $project_id" >&2
+      exit 1
+    fi
+  done
+  seen_project_ids+=("$project_id")
+done
+
+printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check

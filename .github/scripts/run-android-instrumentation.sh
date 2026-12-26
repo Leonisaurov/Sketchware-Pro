@@ -7,8 +7,20 @@ target="$3"
 output="$4"
 package="$5"
 required_markers=()
+instrumentation_args=()
 if [[ "$#" -ge 6 ]]; then
-  required_markers=("${@:6}")
+  for argument in "${@:6}"; do
+    if [[ "$argument" == --arg=* ]]; then
+      IFS='=' read -r argument_name argument_value <<< "${argument#--arg=}"
+      if [[ -z "$argument_name" || -z "$argument_value" ]]; then
+        echo "Instrumentation arguments must use --arg=key=value."
+        exit 2
+      fi
+      instrumentation_args+=(-e "$argument_name" "$argument_value")
+    else
+      required_markers+=("$argument")
+    fi
+  done
 fi
 log_directory=$(dirname "$output")
 mkdir -p "$log_directory"
@@ -22,7 +34,7 @@ if [[ "$test_status" -eq 0 ]]; then
 fi
 
 if [[ "$test_status" -eq 0 ]]; then
-  adb shell am instrument -w -r "$target" 2>&1 | tee "$output"
+  adb shell am instrument -w -r "${instrumentation_args[@]}" "$target" 2>&1 | tee "$output"
   adb_status=${PIPESTATUS[0]}
   if [[ "$adb_status" -ne 0 ]]; then
     echo "ADB instrumentation command failed with status $adb_status."

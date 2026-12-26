@@ -41,7 +41,18 @@ class R8Compiler(context: Context) : CompilerBackend {
                 val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val maxMb = runtime.maxMemory() / (1024L * 1024L)
                 val active = Thread.activeCount()
-                println("R8Compiler $stage: threadGroupActiveThreadEstimate=$active requestedWorkerThreads=$requestedThreads configuredWorkerThreads=$threads pressure=${budget.pressure} heapUsed=${usedMb}MB/${maxMb}MB")
+                println("R8Compiler $stage: threadGroupActiveThreadEstimate=$active "
+                        + "requestedWorkerThreads=$requestedThreads configuredWorkerThreads=$threads "
+                        + "pressure=${budget.pressure} limit=${budget.limitingFactor} "
+                        + "availableMemoryBytes=${budget.availableMemoryBytes} "
+                        + "physicalHeapBudgetBytes=${budget.physicalHeapBudgetBytes} "
+                        + "runtimeHeapLimitBytes=${budget.runtimeHeapLimitBytes} "
+                        + "outsideHeapEstimateBytes=${budget.outsideHeapEstimateBytes} "
+                        + "systemReserveBytes=${budget.systemReserveBytes} "
+                        + "recommendedHeapCeilingBytes=${budget.recommendedHeapCeilingBytes} "
+                        + "recommendedWorkers=${budget.recommendedWorkers} "
+                        + "availableProcessors=${runtime.availableProcessors()} "
+                        + "heapUsed=${usedMb}MB/${maxMb}MB")
                 FirebaseCrashlytics.getInstance().apply {
                     setCustomKey("telemetry_stage", stage)
                     setCustomKey("thread_group_active_thread_estimate", active)

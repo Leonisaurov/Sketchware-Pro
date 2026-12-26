@@ -13,16 +13,21 @@ import com.google.gson.JsonPrimitive;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -125,6 +130,9 @@ public final class BuildObservability {
         dependencies.add("programInputCount", JsonNull.INSTANCE);
         dependencies.add("programClassCount", JsonNull.INSTANCE);
         dependencies.add("dependencyCount", JsonNull.INSTANCE);
+        dependencies.add("uniqueDependencyPathCount", JsonNull.INSTANCE);
+        dependencies.add("duplicateDependencyPathCount", JsonNull.INSTANCE);
+        dependencies.add("dependencyPathInspectionNanos", JsonNull.INSTANCE);
         dependencies.add("measuredForCompiler", JsonNull.INSTANCE);
         dependencies.add("unreusedInputProcessingNanos", JsonNull.INSTANCE);
         record.add("dependencyStatistics", dependencies);
@@ -203,6 +211,24 @@ public final class BuildObservability {
         putNullable(dependencies, "programInputCount", programInputCount);
         putNullable(dependencies, "programClassCount", programClassCount);
         putNullable(dependencies, "dependencyCount", dependencyCount);
+    }
+
+    public synchronized void recordDependencyPathStatistics(String[] paths) {
+        long inspectionStartedNanos = System.nanoTime();
+        Set<String> uniquePaths = new HashSet<>();
+        int pathCount = 0;
+        if (paths != null) {
+            for (String path : paths) {
+                if (path == null) continue;
+                pathCount++;
+                uniquePaths.add(new File(path).getAbsoluteFile().toPath().normalize().toString());
+            }
+        }
+        dependencies.addProperty("uniqueDependencyPathCount", uniquePaths.size());
+        dependencies.addProperty("duplicateDependencyPathCount",
+                Math.max(0, pathCount - uniquePaths.size()));
+        dependencies.addProperty("dependencyPathInspectionNanos",
+                Math.max(0, System.nanoTime() - inspectionStartedNanos));
     }
 
     public synchronized void recordWorkerConfiguration(String compiler, Integer requested,
@@ -423,6 +449,7 @@ public final class BuildObservability {
                 JsonObject item = new JsonObject();
                 item.addProperty("name", file.getName());
                 item.addProperty("sizeBytes", file.length());
+                item.addProperty("sha256", sha256(file));
                 dexFiles.add(item);
             }
             dexInventory.addProperty("count", files.size());
@@ -542,6 +569,16 @@ public final class BuildObservability {
     private void recordPackagedDexInventory(File artifact) {
         try (ZipFile zip = new ZipFile(artifact)) {
             List<ZipEntry> dexEntries = new ArrayList<>();
+            Map<String, List<String>> remainingTransactionDexes = new HashMap<>();
+            for (JsonElement dex : dexFiles) {
+                JsonObject item = dex.getAsJsonObject();
+                JsonElement digest = item.get("sha256");
+                if (digest != null && !digest.isJsonNull()) {
+                    List<String> names = remainingTransactionDexes.computeIfAbsent(
+                            digest.getAsString(), ignored -> new ArrayList<>());
+                    names.add(item.get("name").getAsString());
+                }
+            }
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -568,6 +605,20 @@ public final class BuildObservability {
                 JsonObject item = new JsonObject();
                 item.addProperty("name", entry.getName());
                 item.addProperty("sizeBytes", size);
+                String digest = sha256(zip, entry);
+                item.addProperty("sha256", digest);
+                List<String> matchingTransactionDexes = remainingTransactionDexes.get(digest);
+                String transactionDexName = matchingTransactionDexes == null
+                        || matchingTransactionDexes.isEmpty()
+                        ? null : matchingTransactionDexes.remove(0);
+                if (matchingTransactionDexes != null && matchingTransactionDexes.isEmpty()) {
+                    remainingTransactionDexes.remove(digest);
+                }
+                item.addProperty("provenance", transactionDexName == null
+                        ? "not_in_r8_transaction" : "r8_transaction");
+                if (transactionDexName != null) {
+                    item.addProperty("transactionDexName", transactionDexName);
+                }
                 packagedDexFiles.add(item);
             }
             apkInventory.addProperty("dexCount", dexEntries.size());
@@ -584,6 +635,42 @@ public final class BuildObservability {
         if ("classes.dex".equals(baseName)) return 1;
         return Integer.parseInt(baseName.substring("classes".length(),
                 baseName.length() - ".dex".length()));
+    }
+
+    private static String sha256(File file) throws java.io.IOException {
+        try (InputStream input = new FileInputStream(file)) {
+            return sha256(input);
+        }
+    }
+
+    private static String sha256(ZipFile zip, ZipEntry entry) throws java.io.IOException {
+        try (InputStream input = zip.getInputStream(entry)) {
+            return sha256(input);
+        }
+    }
+
+    private static String sha256(InputStream input) throws java.io.IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        byte[] buffer = new byte[64 * 1024];
+        int read;
+        while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        return hex(digest.digest());
+    }
+
+    private static String hex(byte[] bytes) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        char[] result = new char[bytes.length * 2];
+        for (int index = 0; index < bytes.length; index++) {
+            int value = bytes[index] & 0xff;
+            result[index * 2] = digits[value >>> 4];
+            result[index * 2 + 1] = digits[value & 0x0f];
+        }
+        return new String(result);
     }
 
     private void recordGcDelta(JsonObject object, String field, String counter,

@@ -35,10 +35,51 @@
       }
     },
     "workers": {"type": "object"},
-    "dependencyStatistics": {"type": "object"},
+    "dependencyStatistics": {
+      "type": "object",
+      "properties": {
+        "uniqueDependencyPathCount": {"type": ["integer", "null"], "minimum": 0},
+        "duplicateDependencyPathCount": {"type": ["integer", "null"], "minimum": 0},
+        "dependencyPathInspectionNanos": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
     "cacheStatistics": {"type": "object"},
-    "dexInventory": {"type": "object"},
-    "apkAabInventory": {"type": "object"},
+    "dexInventory": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "sizeBytes"],
+            "properties": {
+              "name": {"type": "string"},
+              "sizeBytes": {"type": "integer", "minimum": 0},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        }
+      }
+    },
+    "apkAabInventory": {
+      "type": "object",
+      "properties": {
+        "dexEntries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "sizeBytes"],
+            "properties": {
+              "name": {"type": "string"},
+              "sizeBytes": {"type": "integer", "minimum": 0},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "provenance": {"enum": ["r8_transaction", "not_in_r8_transaction"]},
+              "transactionDexName": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
     "compilerInvocationCounts": {"type": "object"},
     "publishedArtifactHashes": {"type": "array"},
     "transactionTimings": {"type": "object"},

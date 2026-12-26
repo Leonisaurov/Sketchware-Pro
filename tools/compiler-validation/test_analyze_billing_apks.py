@@ -3,7 +3,11 @@
 
 import hashlib
 import importlib.util
+import json
+import re
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -11,6 +15,8 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).parents[2] / ".github/scripts/analyze-billing-apk-reproducibility.py"
+SMOKE_SCRIPT = Path(__file__).parents[2] / ".github/scripts/smoke-test-generated-billing-apk.sh"
+BASELINE_SCRIPT = Path(__file__).parents[2] / ".github/scripts/run-billing-real-project-baselines.sh"
 SPEC = importlib.util.spec_from_file_location("billing_apk_reproducibility", SCRIPT)
 ANALYZER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ANALYZER)
@@ -44,6 +50,30 @@ class BillingApkReproducibilityTest(unittest.TestCase):
 
     def tearDown(self):
         self.temporary_directory.cleanup()
+
+    def test_embedded_python_in_billing_scripts_compiles(self):
+        for script_path in (SMOKE_SCRIPT, BASELINE_SCRIPT):
+            script = script_path.read_text(encoding="utf-8")
+            blocks = re.findall(r"<<'PY'\r?\n(.*?)\r?\nPY(?:\r?\n|$)", script, re.DOTALL)
+            self.assertTrue(blocks, f"No embedded Python blocks found in {script_path.name}")
+            for block_number, source in enumerate(blocks, start=1):
+                with self.subTest(script=script_path.name, block=block_number):
+                    compile(source, f"{script_path.name}:python-block-{block_number}", "exec")
+            if script_path == SMOKE_SCRIPT:
+                apk_path = self.root / "generated.apk"
+                result_path = self.root / "runtime-smoke.json"
+                apk_path.write_bytes(b"bounded smoke fixture")
+                subprocess.run([
+                    sys.executable, "-c", blocks[0], str(result_path), "run-1",
+                    str(apk_path), "com.torun.hero", "com.torun.hero",
+                    "com.torun.hero.MainActivity", "com.torun.hero/com.torun.hero.MainActivity",
+                    "123", "123", "true", "true", "true", "true", "true", "false", "2", "",
+                ], check=True)
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+                self.assertTrue(result["installSucceeded"])
+                self.assertTrue(result["launchSucceeded"])
+                self.assertEqual(2, result["startupWarningCount"])
+                self.assertEqual(apk_path.stat().st_size, result["apkSizeBytes"])
 
     def test_timestamps_and_order_are_distinguished_from_entry_content(self):
         contents = [

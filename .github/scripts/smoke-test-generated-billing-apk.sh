@@ -73,7 +73,7 @@ result = {
     "apkSha256": digest,
     "failureReason": failure_reason or None,
 }
-  pathlib.Path(result_path).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+pathlib.Path(result_path).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 PY
   then
     return 1
@@ -118,7 +118,8 @@ include_stack = False
 for line in lines:
     if any(pattern.search(line) for pattern in fatal_patterns):
         include_stack = True
-    if (package in line or "AndroidRuntime" in line
+    if (package in line or "AndroidRuntime" in line or "BillingClient" in line
+            or any(pattern.search(line) for pattern in fatal_patterns)
             or ("ActivityTaskManager" in line and package in line)
             or (include_stack and (line.startswith(" ") or line.startswith("\t")))):
         relevant.append(line)
@@ -128,7 +129,7 @@ focused_path.write_text(
     "\n".join(relevant) + ("\n" if relevant else "No package-specific startup diagnostics.\n"),
     encoding="utf-8")
 warning_lines = [line for line in relevant
-                 if re.search(r"\b[Ww]/|\bWARN\b|\bWarning\b", line)]
+                 if re.search(r"\b[Ww]/|\s[Ww]\s|\bWARN\b|\bWarning\b", line)]
 print(("fatal" if fatal_lines else "clear") + "\t" + str(len(warning_lines)))
 PY
   ); then

@@ -490,20 +490,7 @@ jobs:
             adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
             adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
             adb push "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
-            set +e
-            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/billing-real-project/instrumentation.txt pro.sketchware BILLING_IMPORT_RESTORED=SUCCESS BILLING_PROJECT_BUILDER_BUILD=SUCCESS
-            instrumentation_status=$?
-            result_status=0
-            if [ ! -s .ci-artifacts/billing-real-project/real-project-build-result.json ]; then
-              result_status=1
-            fi
-            if [ "$result_status" -ne 0 ]; then
-              echo 'No machine-readable Billing build result was exported.'
-            fi
-            if [ "$instrumentation_status" -ne 0 ]; then
-              exit "$instrumentation_status"
-            fi
-            exit "$result_status"
+            bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/billing-real-project/instrumentation.txt pro.sketchware BILLING_IMPORT_RESTORED=SUCCESS BILLING_PROJECT_BUILDER_BUILD=SUCCESS && test -s .ci-artifacts/billing-real-project/real-project-build-result.json
 
       - name: Upload import/build diagnostics only (no snapshot or generated APK)
         if: always()

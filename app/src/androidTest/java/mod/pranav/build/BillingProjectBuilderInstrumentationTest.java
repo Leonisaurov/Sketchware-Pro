@@ -1,0 +1,491 @@
+package mod.pranav.build;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Environment;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.View;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import a.a.a.jC;
+import a.a.a.lC;
+import a.a.a.yq;
+import com.besome.sketch.design.DesignActivity;
+import mod.hey.studios.project.backup.BackupRestoreManager;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Assume;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import pro.sketchware.activities.main.activities.MainActivity;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+@RunWith(AndroidJUnit4.class)
+public final class BillingProjectBuilderInstrumentationTest {
+    private static final String TAG = "BillingProjectBuilderTest";
+    private static final String ARCHIVE_NAME = "GooglePlayBilling-v1.0.swb";
+    private static final String ARCHIVE_SHA256 =
+            "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e";
+    private static final String BILLING_JAR_SHA256 =
+            "3be24f22afdafe9abb2b0eb864b02b64c16e51619d756d3727a14c557c75c10d";
+    private static final String BILLING_DEX_SHA256 =
+            "641390819eb78f77e4ccbb0d1b771b9657519f3126c15dd21910e7a6c7e779e8";
+    private static final String MAIN_SOURCE_SHA256 =
+            "002a90d5bdb5aae9c8e9d2619b73f1dbb5a318103895338eb4c28af2f1fc6ca6";
+    private static final String VIEW_PAYLOAD_SHA256 =
+            "072b708443f989f005f33872ce3f582d211de9ddf50b54e0d372bed4c7202f64";
+    private static final String LOGIC_PAYLOAD_SHA256 =
+            "e34417adc19bdc6038f648b89fef41dfd83bef08a7d7696436dc3ea13a344104";
+    private static final long RESTORE_TIMEOUT_MS = 60_000;
+    private static final long BUILD_TIMEOUT_MS = 15 * 60_000;
+
+    @Test
+    public void restoresBillingSnapshotAndBuildsThroughDesignActivity() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File externalFiles = context.getExternalFilesDir(null);
+        assertNotNull("App-specific external files directory is unavailable", externalFiles);
+        File archiveFile = new File(externalFiles, ARCHIVE_NAME);
+
+        // Other instrumentation workflows do not stage the external-only snapshot.
+        Assume.assumeTrue("Pinned Billing snapshot was not staged for this run",
+                archiveFile.isFile());
+
+        String archiveDigest = sha256(archiveFile);
+        assertEquals("Pinned Billing archive SHA-256 mismatch", ARCHIVE_SHA256,
+                archiveDigest);
+
+        Intent mainIntent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        MainActivity mainActivity = (MainActivity) InstrumentationRegistry.getInstrumentation()
+                .startActivitySync(mainIntent);
+        assertNotNull("Sketchware main activity did not start", mainActivity);
+        String projectId = lC.b();
+
+        // Exercise the same restore option selected by the local_libs confirmation dialog.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                new BackupRestoreManager(mainActivity, null)
+                        .doRestore(archiveFile.getAbsolutePath(), true));
+
+        File storage = Environment.getExternalStorageDirectory();
+        File projectFile = new File(storage,
+                ".sketchware/mysc/list/" + projectId + "/project");
+        File dataDirectory = new File(storage, ".sketchware/data/" + projectId);
+        File localLibrary = new File(storage,
+                ".sketchware/libs/local_libs/billing-v9.1.0");
+        await("Sketchware restore did not publish project metadata and Billing library",
+                RESTORE_TIMEOUT_MS, () -> projectFile.isFile()
+                        && lC.b(projectId) != null
+                        && new File(localLibrary, "classes.jar").isFile()
+                        && new File(localLibrary, "classes.dex").isFile());
+
+        assertEquals("Restored project metadata did not use the allocated project id",
+                projectId, String.valueOf(lC.b(projectId).get("sc_id")));
+        assertEquals("Restored Billing JAR differs from the snapshot", BILLING_JAR_SHA256,
+                sha256(new File(localLibrary, "classes.jar")));
+        assertEquals("Restored Billing DEX differs from the snapshot", BILLING_DEX_SHA256,
+                sha256(new File(localLibrary, "classes.dex")));
+
+        File sourceJava = new File(dataDirectory, "files/java/MainActivity.java");
+        File viewPayload = new File(dataDirectory, "view");
+        File logicPayload = new File(dataDirectory, "logic");
+        File libraryPayload = new File(dataDirectory, "library");
+        File localLibraryMetadata = new File(dataDirectory, "local_library");
+        assertTrue("Restored Java source is missing", sourceJava.isFile());
+        assertTrue("Encrypted view payload is missing", viewPayload.isFile());
+        assertTrue("Encrypted logic payload is missing", logicPayload.isFile());
+        assertTrue("Opaque built-in dependency payload is missing", libraryPayload.isFile());
+        assertTrue("Local-library dependency metadata is missing", localLibraryMetadata.isFile());
+        assertEquals("Unexpected restored Java source count", 1, countFiles(dataDirectory,
+                "files/java", ".java"));
+        assertEquals("Unexpected restored drawable XML count", 5, countFiles(dataDirectory,
+                "files/resource/drawable", ".xml"));
+        assertEquals("Encrypted view payload bytes changed during restore",
+                47_072L, viewPayload.length());
+        assertEquals("Encrypted logic payload bytes changed during restore",
+                480L, logicPayload.length());
+        assertEquals("Restored Java source differs from the snapshot", MAIN_SOURCE_SHA256,
+                sha256(sourceJava));
+        assertEquals("Encrypted view payload changed during restore", VIEW_PAYLOAD_SHA256,
+                sha256(viewPayload));
+        assertEquals("Encrypted logic payload changed during restore", LOGIC_PAYLOAD_SHA256,
+                sha256(logicPayload));
+        verifyRestoredArchiveEntries(archiveFile, dataDirectory, storage, projectId);
+
+        JSONArray localLibraries = new JSONArray(new String(
+                Files.readAllBytes(localLibraryMetadata.toPath()), StandardCharsets.UTF_8));
+        assertEquals("Expected exactly one local library record", 1, localLibraries.length());
+        assertEquals("Unexpected restored local library name",
+                "billing-v9.1.0", localLibraries.getJSONObject(0).getString("name"));
+        assertEquals("Unexpected restored local library package",
+                "com.android.billingclient",
+                localLibraries.getJSONObject(0).getString("packageName"));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+
+        File snapshot = new File(new File(context.getFilesDir(), "compiler-validation"),
+                "billing-" + projectId);
+        copyFile(projectFile, new File(snapshot, "project/project"));
+        copyTree(dataDirectory, new File(snapshot, "data"));
+        for (String folder : new String[]{"fonts", "icons", "images", "sounds"}) {
+            copyTree(new File(storage, ".sketchware/resources/" + folder + "/" + projectId),
+                    new File(snapshot, "resources/" + folder));
+        }
+        copyTree(localLibrary, new File(snapshot, "local_libs/billing-v9.1.0"));
+        JSONObject sourceInventory = inventory(snapshot);
+        String immutableInventoryDigest = sourceInventory.getString("sha256");
+        Log.i(TAG, "BILLING_IMPORT_RESTORED=SUCCESS projectId=" + projectId
+                + " sourceFiles=" + sourceInventory.getInt("fileCount"));
+
+        jC.a();
+        Intent designIntent = new Intent(context, DesignActivity.class)
+                .putExtra("sc_id", projectId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        DesignActivity designActivity = (DesignActivity) InstrumentationRegistry
+                .getInstrumentation().startActivitySync(designIntent);
+        assertNotNull("DesignActivity did not open the restored project", designActivity);
+        await("DesignActivity did not load the restored project managers", RESTORE_TIMEOUT_MS,
+                () -> !designActivity.isFinishing() && jC.a != null && jC.b != null
+                        && jC.c != null && jC.d != null);
+
+        File observabilityDirectory = new File(context.getFilesDir(), "compiler-observability");
+        Set<String> previousObservabilityFiles = listNames(observabilityDirectory);
+        int runButtonId = context.getResources().getIdentifier("btn_run", "id",
+                context.getPackageName());
+        assertTrue("Normal Sketchware build button was not found", runButtonId != 0);
+        View runButton = designActivity.findViewById(runButtonId);
+        assertNotNull("Normal Sketchware build button was not initialized", runButton);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
+
+        File observabilityFile = awaitTerminalObservability(observabilityDirectory,
+                previousObservabilityFiles, BUILD_TIMEOUT_MS);
+        JSONObject observability = new JSONObject(new String(
+                Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
+        String buildStatus = observability.getJSONObject("buildResult").getString("status");
+        JSONObject result = new JSONObject();
+        result.put("schemaVersion", 1);
+        result.put("projectClassification", "small");
+        result.put("projectId", projectId);
+        result.put("inputArchive", new JSONObject()
+                .put("name", ARCHIVE_NAME)
+                .put("sha256", archiveDigest)
+                .put("sizeBytes", archiveFile.length()));
+        result.put("restore", new JSONObject()
+                .put("status", "success")
+                .put("copyLocalLibraries", true)
+                .put("projectMetadataDecodedByApplication", true)
+                .put("viewAndLogicPayloadsRemainEncrypted", true)
+                .put("builtInLibraryPayloadInventory", JSONObject.NULL));
+        result.put("sourceInventory", sourceInventory);
+        result.put("observabilityRecord", observability);
+        result.put("observabilityRecordSha256", sha256(observabilityFile));
+        result.put("buildStatus", buildStatus);
+
+        File resultFile = new File(externalFiles, "billing-project-build-result.json");
+        yq project = new yq(context, projectId);
+        File apk = new File(project.finalToInstallApkPath);
+        result.put("projectWorkspace", new JSONObject()
+                .put("path", ".sketchware/mysc/" + projectId)
+                .put("created", new File(project.projectMyscPath).isDirectory())
+                .put("generatedManifest", new File(project.androidManifestPath).isFile()));
+
+        assertEquals("Sketchware modified the immutable restored-project snapshot",
+                immutableInventoryDigest, inventory(snapshot).getString("sha256"));
+        assertEquals("Sketchware modified the original .swb input", ARCHIVE_SHA256,
+                sha256(archiveFile));
+
+        try {
+            assertEquals("The normal Sketchware ProjectBuilder build did not succeed",
+                    "success", buildStatus);
+            assertNotNull("ProjectBuilder succeeded without an APK path", apk);
+            assertTrue("ProjectBuilder APK was not published", apk.isFile());
+            assertTrue("ProjectBuilder workspace was not generated",
+                    new File(project.projectMyscPath).isDirectory());
+            assertTrue("ProjectBuilder did not generate the project manifest",
+                    new File(project.androidManifestPath).isFile());
+            assertTrue("ProjectBuilder D8 invocation was not observed",
+                    observability.getJSONObject("compilerInvocationCounts").optInt("d8") > 0);
+            String committedApkSha256 = publishedArtifactSha256(observability, "apk");
+            assertEquals("APK inventory does not match its committed digest",
+                    committedApkSha256,
+                    observability.getJSONObject("apkAabInventory").getString("sha256"));
+            String committedDexSetSha256 = publishedArtifactSha256(observability, "dex_set");
+            result.put("apk", inspectApk(apk, committedApkSha256));
+            result.put("transactionDexSetSha256", committedDexSetSha256);
+            result.put("apkPathRelativeToProject", "bin/" + apk.getName());
+            Log.i(TAG, "BILLING_PROJECT_BUILDER_BUILD=SUCCESS projectId=" + projectId
+                    + " apkSha256=" + committedApkSha256);
+        } catch (Exception | AssertionError failure) {
+            result.put("verificationFailure", failure.getMessage());
+            Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));
+            Log.e(TAG, "BILLING_PROJECT_BUILDER_BUILD=" + buildStatus, failure);
+            throw failure;
+        }
+
+        Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));
+        Log.i(TAG, "BILLING_PROJECT_RESULT_JSON=" + resultFile.getAbsolutePath());
+    }
+
+    private static JSONObject inspectApk(File apk, String committedSha256) throws Exception {
+        JSONObject result = new JSONObject();
+        result.put("sizeBytes", apk.length());
+        result.put("sha256", committedSha256);
+        JSONArray contents = new JSONArray();
+        JSONArray dexFiles = new JSONArray();
+        List<ZipEntry> dexEntries = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(apk)) {
+            List<String> names = new ArrayList<>();
+            zip.stream().forEach(entry -> {
+                names.add(entry.getName());
+                if (entry.getName().matches("classes(?:[2-9]|[1-9][0-9]+)?\\.dex")) {
+                    dexEntries.add(entry);
+                }
+            });
+            names.sort(String::compareTo);
+            for (String name : names) contents.put(name);
+            dexEntries.sort(Comparator.comparingInt(entry -> dexIndex(entry.getName())));
+            assertTrue("APK is missing AndroidManifest.xml", names.contains("AndroidManifest.xml"));
+            assertFalse("APK contains no DEX files", dexEntries.isEmpty());
+            for (int index = 0; index < dexEntries.size(); index++) {
+                ZipEntry entry = dexEntries.get(index);
+                String expectedName = index == 0 ? "classes.dex"
+                        : "classes" + (index + 1) + ".dex";
+                assertEquals("APK DEX ordering has a gap or unexpected name", expectedName,
+                        entry.getName());
+                try (InputStream input = zip.getInputStream(entry)) {
+                    byte[] header = new byte[8];
+                    int read = input.read(header);
+                    assertEquals("DEX header is truncated", header.length, read);
+                    assertEquals("Invalid DEX magic", 'd', header[0]);
+                    assertEquals("Invalid DEX magic", 'e', header[1]);
+                    assertEquals("Invalid DEX magic", 'x', header[2]);
+                    assertEquals("Invalid DEX magic", '\n', header[3]);
+                    assertEquals("Invalid DEX terminator", 0, header[7]);
+                }
+                dexFiles.put(new JSONObject()
+                        .put("name", entry.getName())
+                        .put("sizeBytes", entry.getSize())
+                        .put("sha256", sha256(zip, entry)));
+            }
+        }
+        result.put("contents", contents);
+        result.put("dexFiles", dexFiles);
+        return result;
+    }
+
+    private static String publishedArtifactSha256(JSONObject record, String role)
+            throws JSONException {
+        JSONArray artifacts = record.getJSONArray("publishedArtifactHashes");
+        for (int index = 0; index < artifacts.length(); index++) {
+            JSONObject artifact = artifacts.getJSONObject(index);
+            if (role.equals(artifact.optString("role"))) {
+                String digest = artifact.optString("sha256");
+                assertTrue("Published artifact digest is empty: " + role, !digest.isEmpty());
+                return digest;
+            }
+        }
+        throw new AssertionError("Build transaction did not record published artifact: " + role);
+    }
+
+    private static void verifyRestoredArchiveEntries(File archiveFile, File dataDirectory,
+            File storage, String projectId) throws Exception {
+        try (ZipFile archive = new ZipFile(archiveFile)) {
+            for (ZipEntry entry : java.util.Collections.list(archive.entries())) {
+                if (entry.isDirectory()) continue;
+                String name = entry.getName();
+                File restored = null;
+                if (name.startsWith("data/")) {
+                    restored = new File(dataDirectory, name.substring("data/".length()));
+                } else if (name.startsWith("resources/")) {
+                    String[] parts = name.split("/", 3);
+                    if (parts.length == 3 && Arrays.asList("fonts", "icons", "images", "sounds")
+                            .contains(parts[1])) {
+                        restored = new File(storage, ".sketchware/resources/" + parts[1] + "/"
+                                + projectId + "/" + parts[2]);
+                    }
+                } else if (name.startsWith("local_libs/")) {
+                    restored = new File(storage, ".sketchware/libs/local_libs/"
+                            + name.substring("local_libs/".length()));
+                }
+                if (restored != null) {
+                    assertTrue("Restored archive entry is missing: " + name, restored.isFile());
+                    assertEquals("Restored archive entry hash differs: " + name,
+                            sha256(archive, entry), sha256(restored));
+                }
+            }
+        }
+    }
+
+    private static File awaitTerminalObservability(File directory, Set<String> previous,
+            long timeoutMs) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            File[] files = directory.listFiles((parent, name) -> name.endsWith(".json")
+                    && !previous.contains(name));
+            if (files != null) {
+                Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+                for (File file : files) {
+                    try {
+                        JSONObject record = new JSONObject(new String(Files.readAllBytes(
+                                file.toPath()), StandardCharsets.UTF_8));
+                        String status = record.optJSONObject("buildResult")
+                                .optString("status", "running");
+                        if (!"running".equals(status)) return file;
+                    } catch (JSONException | IOException ignored) {
+                    }
+                }
+            }
+            SystemClock.sleep(500);
+        }
+        throw new AssertionError("ProjectBuilder did not write a terminal observability record");
+    }
+
+    private static void await(String message, long timeoutMs, Condition condition)
+            throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition.isSatisfied()) return;
+            SystemClock.sleep(250);
+        }
+        throw new AssertionError(message);
+    }
+
+    private static Set<String> listNames(File directory) {
+        Set<String> names = new HashSet<>();
+        File[] files = directory.listFiles();
+        if (files != null) {
+            for (File file : files) names.add(file.getName());
+        }
+        return names;
+    }
+
+    private static int countFiles(File root, String relativeDirectory, String suffix) {
+        File directory = new File(root, relativeDirectory);
+        File[] files = directory.listFiles((parent, name) -> name.endsWith(suffix));
+        return files == null ? 0 : files.length;
+    }
+
+    private static int dexIndex(String name) {
+        return "classes.dex".equals(name) ? 1
+                : Integer.parseInt(name.substring("classes".length(), name.length() - 4));
+    }
+
+    private static JSONObject inventory(File root) throws IOException, JSONException {
+        List<File> files = new ArrayList<>();
+        collectFiles(root, files);
+        files.sort(Comparator.comparing(file -> root.toPath().relativize(file.toPath())
+                .toString().replace(File.separatorChar, '/')));
+        JSONArray entries = new JSONArray();
+        MessageDigest inventoryDigest = sha256Digest();
+        long totalBytes = 0;
+        for (File file : files) {
+            String relativePath = root.toPath().relativize(file.toPath()).toString()
+                    .replace(File.separatorChar, '/');
+            String fileDigest = sha256(file);
+            totalBytes += file.length();
+            entries.put(new JSONObject()
+                    .put("path", relativePath)
+                    .put("sizeBytes", file.length())
+                    .put("sha256", fileDigest));
+            inventoryDigest.update((relativePath + "\0" + file.length() + "\0"
+                    + fileDigest + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        return new JSONObject()
+                .put("fileCount", files.size())
+                .put("totalBytes", totalBytes)
+                .put("sha256", hex(inventoryDigest.digest()))
+                .put("files", entries);
+    }
+
+    private static void collectFiles(File directory, List<File> files) throws IOException {
+        File[] children = directory.listFiles();
+        if (children == null) throw new IOException("Could not list snapshot directory: " + directory);
+        for (File child : children) {
+            if (child.isDirectory()) collectFiles(child, files);
+            else if (child.isFile()) files.add(child);
+            else throw new IOException("Unexpected snapshot entry: " + child);
+        }
+    }
+
+    private static void copyTree(File source, File destination) throws IOException {
+        if (!source.exists()) {
+            Files.createDirectories(destination.toPath());
+            return;
+        }
+        if (source.isDirectory()) {
+            Files.createDirectories(destination.toPath());
+            File[] children = source.listFiles();
+            if (children == null) throw new IOException("Could not list import directory: " + source);
+            for (File child : children) copyTree(child, new File(destination, child.getName()));
+        } else {
+            copyFile(source, destination);
+        }
+    }
+
+    private static void copyFile(File source, File destination) throws IOException {
+        File parent = destination.getParentFile();
+        if (parent != null) Files.createDirectories(parent.toPath());
+        Files.copy(source.toPath(), destination.toPath());
+    }
+
+    private static String sha256(File file) throws IOException {
+        try (InputStream input = new FileInputStream(file)) {
+            return sha256(input);
+        }
+    }
+
+    private static String sha256(InputStream input) throws IOException {
+        MessageDigest digest = sha256Digest();
+        byte[] buffer = new byte[64 * 1024];
+        int read;
+        while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        return hex(digest.digest());
+    }
+
+    private static String sha256(ZipFile zip, ZipEntry entry) throws IOException {
+        try (InputStream input = zip.getInputStream(entry)) {
+            return sha256(input);
+        }
+    }
+
+    private static MessageDigest sha256Digest() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) result.append(String.format("%02x", value & 0xff));
+        return result.toString();
+    }
+
+    private interface Condition {
+        boolean isSatisfied() throws Exception;
+    }
+}

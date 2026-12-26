@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "projectClassification": "small",
+  "inputs": [
+    {
+      "path": "GooglePlayBilling-v1.0.swb",
+      "sha256": "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e"
+    }
+  ],
+  "artifacts": [
+    {
+      "role": "apk",
+      "path": "artifacts/app.apk"
+    },
+    {
+      "role": "dex_set",
+      "path": "artifacts/dex"
+    }
+  ]
+}

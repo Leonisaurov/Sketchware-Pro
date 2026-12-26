@@ -405,3 +405,106 @@ jobs:
     with:
       workload: multidex
       heaps: "128m,192m,256m,384m"
+
+  billing-real-project-build:
+    name: Import and build pinned Billing Sketchware project (API 35)
+    if: github.ref == 'refs/heads/feat/compiler-modernization'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install compile SDK and build tools
+        run: |
+          sdkmanager --install \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'platform-tools'
+
+      - name: Download and verify pinned external snapshot
+        run: |
+          archive="$RUNNER_TEMP/GooglePlayBilling-v1.0.swb"
+          curl --fail --location --retry 2 \
+            'https://raw.githubusercontent.com/torunbd/sketchware-pro-google-play-billing-v9.1/2af606490f77daa40763504b251179dcf9b4741a/SWB/GooglePlayBilling%20v1.0%20%28com.torun.hero%2C%201%29%202026-11-12T202109.swb' \
+            --output "$archive"
+          printf '%s  %s\n' \
+            '8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e' \
+            "$archive" | sha256sum --check
+          unzip -tq "$archive"
+
+      - name: Build Sketchware application and instrumentation APKs
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+
+      - name: Enable KVM when the runner exposes it
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            echo 'KVM is available for the Android emulator.'
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          else
+            echo 'Runner has no /dev/kvm; emulator startup may fail.'
+          fi
+
+      - name: Restore project and run the normal Sketchware build path
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
+          disable-animations: true
+          script: |
+            mkdir -p .ci-artifacts/billing-real-project
+            adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+            adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
+            adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
+            adb push "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
+              /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
+            set +e
+            bash .github/scripts/run-android-instrumentation.sh \
+              app/build/outputs/apk/debug/app-debug.apk \
+              app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+              pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner \
+              .ci-artifacts/billing-real-project/instrumentation.txt \
+              pro.sketchware \
+              BILLING_IMPORT_RESTORED=SUCCESS \
+              BILLING_PROJECT_BUILDER_BUILD=SUCCESS
+            instrumentation_status=$?
+            adb pull \
+              /sdcard/Android/data/pro.sketchware/files/billing-project-build-result.json \
+              .ci-artifacts/billing-real-project/real-project-build-result.json
+            result_status=$?
+            if [[ "$result_status" -ne 0 ]]; then
+              echo 'No machine-readable Billing build result was exported.'
+            fi
+            if [[ "$instrumentation_status" -ne 0 ]]; then
+              exit "$instrumentation_status"
+            fi
+            exit "$result_status"
+
+      - name: Upload import/build diagnostics only (no snapshot or generated APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billing-real-project-build-${{ github.sha }}
+          path: .ci-artifacts/billing-real-project/**
+          if-no-files-found: warn
+          retention-days: 14

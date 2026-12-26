@@ -9,10 +9,12 @@ the original frozen. The validation harness accepts the snapshot as external
 input; an authorized wrapper must import it into a disposable project/work area
 and must not launch the generated application or call project services.
 
-Current status: one **unclassified external candidate** is registered. It is
-not yet a device-restored or compiled corpus baseline because this VM has no
-Sketchware device runtime. Its status intentionally remains pending; no
-performance result is attached.
+Current status: two external snapshots are pinned. OpenCore remains
+**unclassified** because its project records and embedded asset rights are
+unresolved. The Billing sample is conservatively **small** from its visible
+inventory and has a hash-pinned manifest, but neither snapshot has been
+restored or compiled: this VM has no attached Android device and no emulator.
+No real-project performance baseline is available.
 
 ## Candidate: OpenCore 1.0.2
 
@@ -44,9 +46,10 @@ Static inventory of the archive (no project code executed):
 - `data/file` (320 B), `data/view`
   (143,056 B), `data/logic` (6,496 B), `data/resource` (320 B), and
   `data/library` (736 B). Their activity/view/logic/dependency records were not
-  decoded. Applying the checked-in AES-CBC decryption routine to these entries
-  did not yield JSON; no further record-format decoder was used. Do not infer
-  record counts or library names from their lengths.
+  decoded. The checked-in AES-CBC routine and AES-128-ECB with the raw
+  `sketchwaresecure` key did not yield valid JSON; no matching record-format
+  decoder was found in this checkout. Do not infer record counts or library
+  names from their lengths.
 - `data/custom_blocks` is JSON with four entries. `data/local_library` and
   `data/permission` are verified empty JSON arrays. The built-in library payload
   remains opaque, so an empty local-library list does not imply no dependencies.
@@ -74,39 +77,114 @@ Static inventory of the archive (no project code executed):
 Import compatibility is structurally plausible: the checked-in
 `BackupFactory.restore()` consumes `.swb` ZIPs, decrypts the `project` map, and
 copies `data`/`resources`. The code that decodes the activity/view/logic/library
-payloads is not present as readable source in this checkout, and the restore
-path was not run on an Android device. Metadata version `150` may require
-migration. The existing importer does not accept an arbitrary Android Studio
-source ZIP or a generic `project.json` as a substitute for a Sketchware backup.
+payloads was not identified in this checkout; applying the `project` AES-CBC
+routine to those records does not yield JSON. The restore path was not run on an
+Android device. Metadata version `150` may require migration. The existing
+importer does not accept an arbitrary Android Studio source ZIP or generic
+`project.json` as a substitute for a Sketchware backup.
 
-The project is suitable only as an **external candidate** after its license,
-identifier, and payload-decoding reviews. It has not been restored, compiled,
-or compared. It cannot yet be assigned a corpus classification or used as a
-performance workload. The wrapper must read the `.swb` from an immutable
-snapshot and restore/build from a separate disposable copy; it must not write
-migration output into the frozen input.
+The project remains an **external-only, unclassified lead**, not a usable
+measured workload: its view/logic and built-in dependency records remain
+opaque, embedded image rights are unresolved, and device import was not tested.
+The wrapper must read the `.swb` from an immutable snapshot and restore/build
+from a separate disposable copy; it must not write migration output into the
+frozen input.
+
+## Candidate: Google Play Billing 9.1.0
+
+- Repository: <https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1>
+- Pinned commit: `2af606490f77daa40763504b251179dcf9b4741a`.
+- Snapshot path: `SWB/GooglePlayBilling v1.0 (com.torun.hero, 1) 2026-11-12T202109.swb`.
+- Pinned source: <https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1/blob/2af606490f77daa40763504b251179dcf9b4741a/SWB/GooglePlayBilling%20v1.0%20%28com.torun.hero%2C%201%29%202026-11-12T202109.swb>
+- Git blob SHA-1: `9ebcf8189bd6836c5c347735b0fd9186af640bba`.
+- Archive size: 790,976 bytes; 42 entries; ZIP integrity passed.
+- Input SHA-256: `8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e`.
+- The pinned repository `LICENSE` is MIT (license blob SHA-1
+  `ac181997cef7978b0fc6ebc15e8ea488f651ba7d`). The Google Maven POM for
+  `com.android.billingclient:billing:9.1.0` names the Android Software
+  Development Kit License and lists nine direct compile dependencies. The
+  bundled library has a 65-entry third-party notice map and 744,708 bytes of
+  license text, including the SDK agreement. This does not prove complete
+  transitive notice coverage or unrestricted redistribution; the `.swb` stays
+  external-only and is not copied into this repository or CI artifacts.
+- The pinned README calls the file a ready-to-import Sketchware Pro project and
+  says its Google Play Billing Library 9.1.0 setup is included. Real purchases
+  still require Google Play Console products/test configuration; no project
+  code or purchase flow was executed.
+
+Static inventory (no project code executed):
+
+- The encrypted `project` map was decoded in memory with the checked-in
+  `BackupFactory` routine. It identifies `Google Pay Billing`, package
+  `com.torun.hero`, project version `1.0`/code `1`, and Sketchware version `150`.
+- `data/view_root` is JSON with one root, `main.xml`. The `data/view` (47,072 B)
+  and `data/logic` (480 B) payloads are encrypted and were not decoded, so widget
+  and block counts remain unknown. Applying the checked-in AES-CBC routine and
+  AES-128-ECB with the raw `sketchwaresecure` key did not yield valid JSON. The
+  archive has one readable source asset, `data/files/java/MainActivity.java`
+  (36,241 B); it is not evidence that the generated project contains only one
+  compiled class.
+- Five drawable XML files are included (3,032 B total). `resources/icons/icon.png`
+  is a zero-byte entry; there are no non-placeholder image, sound, or font
+  payloads. `data/file` (128 B), `data/resource` (32 B), and `data/library`
+  (496 B) are also opaque encrypted records.
+- `data/local_library` lists one bundled local library, `billing-v9.1.0`, package
+  `com.android.billingclient`; it includes `classes.jar` (599,259 B),
+  `classes.dex` (457,084 B), its manifest, resources, ProGuard file, and third-
+  party notices. The README says no separate Billing dependency download is
+  needed. The Maven POM still declares nine direct compile dependencies, while
+  the project's built-in dependency record is opaque; its complete dependency
+  and license closure is not established by the bundled notices.
+- `data/build_config` declares Java 11 and D8. The project metadata does not
+  establish min/target SDK in the inspected fields. Selected raw-archive
+  credential-pattern checks found no Google API-key, AWS access-ID, or private-
+  key markers; encrypted payloads were not scanned, so this is not a full secret
+  review.
+- Classification is `small`, justified by one listed view root, one Java source
+  asset, one bundled local library, and five small drawable XMLs. Encrypted
+  view/logic payloads leave component and generated-class counts unknown; this
+  is not classified as medium or large.
+- Manifest: `manifests/google-play-billing-v9.1-small.json`. For validation,
+  download only the pinned file into the disposable snapshot root as
+  `GooglePlayBilling-v1.0.swb`, verify its SHA-256, and keep that snapshot
+  immutable. The manifest expects the wrapper to publish `artifacts/app.apk`
+  and `artifacts/dex/` under the result directory.
+- The archive shape is compatible with the visible `BackupFactory.restore()`
+  path (`project`, `data`, `resources`, and `local_libs` entries).
+  `BackupRestoreManager` detects `local_libs` and offers an explicit copy choice;
+  choose copy to restore the bundled Billing library. Device restore and
+  migration were not tested. A dedicated API 35 emulator job now stages the
+  pinned archive externally and runs the normal `DesignActivity` build path;
+  that job has not yet executed.
 
 ## Search results and remaining corpus
 
-- `ragedriver/OpenCore` is the only inspected public repository here with a
-  tree-pinned, hash-verified `.swb` and a repository-level license. It remains
-  external-only and unclassified pending asset/identifier review, payload
-  decoding, and device import.
+- `djgamingvip/Sketchware-Projects` at commit
+  `53de10a1bede24b9cef669ecc4c6460e84541586` contains five `.swb` files (about
+  0.78–7.47 MB) in its pinned tree, but no repository `LICENSE` was present
+  there. Its README says it is a Sketchware project; the artifacts were not
+  downloaded or used because redistribution and embedded-asset rights are
+  unverified.
+- Search results for the official Sketchware Pro repository and its forks were
+  application source/documentation, not an inspected project snapshot. The
+  Billing sample is the only additional candidate here with an explicit root
+  license and a pinned, hash-verified project input.
 - GitHub discussion [#799](https://github.com/Sketchware-Pro/Sketchware-Pro/discussions/799)
   includes a maintainer reply that the `view` file is encrypted and decrypts to
-  JSON with `sketchwaresecure`; this supports the format investigation but is
-  not a project snapshot.
+  JSON with `sketchwaresecure`; it does not specify a cipher mode or record
+  framing. The checked-in project-map CBC routine and direct-key AES-128-ECB
+  did not decode the inspected view records; this supports the opaque-format
+  limitation, not an import-failure claim.
 - Issue [#2036](https://github.com/Sketchware-Pro/Sketchware-Pro/issues/2036)
   describes one user's dependency-model concern after restore. It is an
   anecdotal warning to verify dependencies, not evidence about this candidate.
-- Searches did not verify an importable `project.json` or arbitrary source ZIP.
-  The checked-in importer accepts SWB backups, not generic JSON files.
-- A final broad search for other licensed SWB/project-JSON repositories was
-  rate-limited (HTTP 429); the corpus search is not exhaustive, and no absence
-  claim is made beyond the candidates recorded above.
-- No medium or large public snapshot with complete redistribution terms,
-  dependency closure, immutable revision, and no private resources was verified.
-  Do not manufacture a workload from the synthetic 67,660-class fixture.
+- The searches did not verify an importable `project.json` or an authorized
+  generic source ZIP. The checked-in importer accepts SWB backups, not generic
+  JSON files.
+- The search was not exhaustive. No medium or large public snapshot with
+  complete redistribution terms, dependency closure, immutable revision, and
+  no private resources was verified. Do not manufacture a workload from the
+  synthetic 67,660-class fixture.
 
 Medium/large submissions need an owner-authorized or clearly licensed snapshot,
 an immutable origin/revision and SHA-256, import format and importer version,

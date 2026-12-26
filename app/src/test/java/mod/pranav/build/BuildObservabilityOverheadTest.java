@@ -5,12 +5,15 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertTrue;
@@ -19,8 +22,10 @@ import static org.junit.Assert.assertTrue;
 public final class BuildObservabilityOverheadTest {
     private static final int WARMUP_RUNS = 5;
     private static final int MEASURED_RUNS = 20;
+    private static final long UNAVAILABLE_DELTA = Long.MIN_VALUE;
     private static final byte[] WORKLOAD = workloadBytes();
     private static final byte[] TRANSACTION_OUTPUT = new byte[16 * 1024];
+    private static final AllocationMeter ALLOCATION_METER = AllocationMeter.create();
 
     @Rule
     public final TemporaryFolder temporaryFolder = new TemporaryFolder();
@@ -80,11 +85,16 @@ public final class BuildObservabilityOverheadTest {
     private Sample runWork(File root, String condition, int run, boolean enabled)
             throws Exception {
         File outputDirectory = enabled ? outputDirectory(root, condition, run) : null;
+        long threadId = Thread.currentThread().getId();
+        long allocatedBytesStart = threadAllocatedBytes(threadId);
         long startedNanos = System.nanoTime();
+        long serializationAndFlushNanos = 0;
         BuildObservability observability = enabled ? new BuildObservability(outputDirectory) : null;
         if (observability != null) {
             observability.recordMemoryBoundary("build_start");
+            long flushStartedNanos = System.nanoTime();
             observability.flush();
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
             observability.recordMemoryBoundary("javaCompilation_start");
         }
         long phaseStartedNanos = System.nanoTime();
@@ -94,19 +104,31 @@ public final class BuildObservabilityOverheadTest {
         if (observability != null) {
             observability.recordPhase("javaCompilation", phaseDurationNanos);
             observability.recordMemoryBoundary("javaCompilation_end");
+            long flushStartedNanos = System.nanoTime();
             observability.flush();
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
             observability.recordCompilerInvocation(new CompilerInvocationMetrics("r8", 1,
                     1, null, 0, null, null, 2, null, 1, null, 0,
                     null, null, "overhead-fixture", null, null, null, null, 2));
             observability.recordMemoryBoundary("r8_end");
+            flushStartedNanos = System.nanoTime();
             observability.flush();
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
+            flushStartedNanos = System.nanoTime();
             observability.finish("success", null);
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
             elapsedNanos = System.nanoTime() - startedNanos;
-            return new Sample(elapsedNanos, Files.size(observability.getOutputFile()),
-                    phaseDurationNanos, digest);
+            long allocatedBytes = allocationDelta(threadId, allocatedBytesStart);
+            long rssBytes = readProcessRssBytes();
+            return new Sample(elapsedNanos,
+                    Files.size(observability.getOutputFile().toPath()), phaseDurationNanos,
+                    digest, serializationAndFlushNanos, allocatedBytes, rssBytes);
         }
         elapsedNanos = System.nanoTime() - startedNanos;
-        return new Sample(elapsedNanos, 0, phaseDurationNanos, digest);
+        long allocatedBytes = allocationDelta(threadId, allocatedBytesStart);
+        long rssBytes = readProcessRssBytes();
+        return new Sample(elapsedNanos, 0, phaseDurationNanos, digest, 0,
+                allocatedBytes, rssBytes);
     }
 
     private Sample runTransaction(File root, String condition, int run, boolean enabled)
@@ -114,11 +136,17 @@ public final class BuildObservabilityOverheadTest {
         File workspace = new File(root, condition + "-workspace");
         File output = new File(workspace, "app.apk");
         File resultDirectory = enabled ? outputDirectory(root, condition, run) : null;
+        Files.createDirectories(workspace.toPath());
+        long threadId = Thread.currentThread().getId();
+        long allocatedBytesStart = threadAllocatedBytes(threadId);
         long startedNanos = System.nanoTime();
+        long serializationAndFlushNanos = 0;
         BuildObservability observability = enabled ? new BuildObservability(resultDirectory) : null;
         if (observability != null) {
             observability.recordMemoryBoundary("build_start");
+            long flushStartedNanos = System.nanoTime();
             observability.flush();
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
         }
         BuildArtifactTransaction.MetricsListener listener = observability == null ? null
                 : observability::recordTransactionMetric;
@@ -134,15 +162,24 @@ public final class BuildObservabilityOverheadTest {
         if (observability != null) {
             observability.recordPhase("publication", publicationDurationNanos);
             observability.recordMemoryBoundary("publication_end");
+            long flushStartedNanos = System.nanoTime();
             observability.flush();
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
+            flushStartedNanos = System.nanoTime();
             observability.finish("success", null);
+            serializationAndFlushNanos += System.nanoTime() - flushStartedNanos;
             long elapsedNanos = System.nanoTime() - startedNanos;
+            long allocatedBytes = allocationDelta(threadId, allocatedBytesStart);
+            long rssBytes = readProcessRssBytes();
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(output.toPath()));
-            return new Sample(elapsedNanos, Files.size(observability.getOutputFile()), 0, digest);
+            return new Sample(elapsedNanos, Files.size(observability.getOutputFile().toPath()),
+                    0, digest, serializationAndFlushNanos, allocatedBytes, rssBytes);
         }
         long elapsedNanos = System.nanoTime() - startedNanos;
+        long allocatedBytes = allocationDelta(threadId, allocatedBytesStart);
+        long rssBytes = readProcessRssBytes();
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(output.toPath()));
-        return new Sample(elapsedNanos, 0, 0, digest);
+        return new Sample(elapsedNanos, 0, 0, digest, 0, allocatedBytes, rssBytes);
     }
 
     private File outputDirectory(File root, String condition, int run) throws Exception {
@@ -157,6 +194,28 @@ public final class BuildObservabilityOverheadTest {
             bytes[index] = (byte) (index * 31 + 17);
         }
         return bytes;
+    }
+
+    private static long threadAllocatedBytes(long threadId) {
+        return ALLOCATION_METER == null ? -1
+                : ALLOCATION_METER.getThreadAllocatedBytes(threadId);
+    }
+
+    private static long allocationDelta(long threadId, long startBytes) {
+        long endBytes = threadAllocatedBytes(threadId);
+        return startBytes < 0 || endBytes < 0 ? -1 : endBytes - startBytes;
+    }
+
+    private static long readProcessRssBytes() throws Exception {
+        File procStatus = new File("/proc/self/status");
+        if (!procStatus.isFile()) return -1;
+        for (String line : Files.readAllLines(procStatus.toPath(), StandardCharsets.US_ASCII)) {
+            if (line.startsWith("VmRSS:")) {
+                String[] parts = line.trim().split("\\s+");
+                return Long.parseLong(parts[1]) * 1024;
+            }
+        }
+        return -1;
     }
 
     private static void report(String label, List<Sample> disabled, List<Sample> enabled) {
@@ -176,16 +235,39 @@ public final class BuildObservabilityOverheadTest {
         long overheadMedian = percentile(pairedOverheadNanos, 0.50);
         double relativeOverhead = baselineMedian == 0 ? Double.NaN
                 : overheadMedian * 100.0 / baselineMedian;
-        System.out.printf("overhead[%s]: warmups=%d samples=%d baselineP50Ms=%.3f "
-                        + "instrumentedP50Ms=%.3f pairedDeltaP50Ms=%.3f "
+        long[] baselineAllocations = allocatedBytes(disabled);
+        long[] instrumentedAllocations = allocatedBytes(enabled);
+        long[] baselineRss = rssBytes(disabled);
+        long[] instrumentedRss = rssBytes(enabled);
+        long[] allocationDeltas = pairedDeltas(baselineAllocations, instrumentedAllocations);
+        long[] rssDeltas = pairedDeltas(baselineRss, instrumentedRss);
+        long[] serializationAndFlushNanos = serializationAndFlushNanos(enabled);
+        System.out.printf(Locale.ROOT,
+                "overhead[%s]: warmups=%d samples=%d baselineP50Ms=%.3f "
+                        + "baselineP90MinusP10Ms=%.3f instrumentedP50Ms=%.3f "
+                        + "instrumentedP90MinusP10Ms=%.3f pairedDeltaP50Ms=%.3f "
                         + "pairedDeltaP90Ms=%.3f medianDeltaPercent=%.2f "
-                        + "phaseP50Ms=%.3f/%.3f recordBytesP50=%d%n",
+                        + "phaseP50Ms=%.3f/%.3f flushP50Ms=%s recordBytesP50=%d "
+                        + "allocationP50KiB=%s/%s pairedAllocationDeltaP50KiB=%s "
+                        + "rssP50KiB=%s/%s pairedRssDeltaP50KiB=%s%n",
                 label, WARMUP_RUNS, enabled.size(), baselineMedian / 1_000_000.0,
-                instrumentedMedian / 1_000_000.0, overheadMedian / 1_000_000.0,
+                (percentile(baselineNanos, 0.90) - percentile(baselineNanos, 0.10))
+                        / 1_000_000.0,
+                instrumentedMedian / 1_000_000.0,
+                (percentile(instrumentedNanos, 0.90) - percentile(instrumentedNanos, 0.10))
+                        / 1_000_000.0,
+                overheadMedian / 1_000_000.0,
                 percentile(pairedOverheadNanos, 0.90) / 1_000_000.0,
                 relativeOverhead, percentile(baselinePhaseNanos, 0.50) / 1_000_000.0,
                 percentile(instrumentedPhaseNanos, 0.50) / 1_000_000.0,
-                percentile(recordBytes, 0.50));
+                milliseconds(percentile(serializationAndFlushNanos, 0.50)),
+                percentile(recordBytes, 0.50),
+                kibibytes(percentileOrUnavailable(baselineAllocations, 0.50)),
+                kibibytes(percentileOrUnavailable(instrumentedAllocations, 0.50)),
+                signedKibibytes(percentileDeltaOrUnavailable(allocationDeltas, 0.50)),
+                kibibytes(percentileOrUnavailable(baselineRss, 0.50)),
+                kibibytes(percentileOrUnavailable(instrumentedRss, 0.50)),
+                signedKibibytes(percentileDeltaOrUnavailable(rssDeltas, 0.50)));
     }
 
     private static long[] durations(List<Sample> samples) {
@@ -204,6 +286,106 @@ public final class BuildObservabilityOverheadTest {
         return values;
     }
 
+    private static long[] allocatedBytes(List<Sample> samples) {
+        long[] values = new long[samples.size()];
+        for (int index = 0; index < samples.size(); index++) {
+            values[index] = samples.get(index).allocatedBytes;
+        }
+        return values;
+    }
+
+    private static long[] rssBytes(List<Sample> samples) {
+        long[] values = new long[samples.size()];
+        for (int index = 0; index < samples.size(); index++) {
+            values[index] = samples.get(index).rssBytes;
+        }
+        return values;
+    }
+
+    private static long[] serializationAndFlushNanos(List<Sample> samples) {
+        long[] values = new long[samples.size()];
+        for (int index = 0; index < samples.size(); index++) {
+            values[index] = samples.get(index).serializationAndFlushNanos;
+        }
+        return values;
+    }
+
+    private static long[] pairedDeltas(long[] baseline, long[] instrumented) {
+        long[] values = new long[baseline.length];
+        for (int index = 0; index < baseline.length; index++) {
+            values[index] = baseline[index] < 0 || instrumented[index] < 0
+                    ? UNAVAILABLE_DELTA
+                    : instrumented[index] - baseline[index];
+        }
+        return values;
+    }
+
+    private static long percentileOrUnavailable(long[] values, double percentile) {
+        for (long value : values) {
+            if (value < 0) return -1;
+        }
+        return percentile(values, percentile);
+    }
+
+    private static long percentileDeltaOrUnavailable(long[] values, double percentile) {
+        for (long value : values) {
+            if (value == UNAVAILABLE_DELTA) return UNAVAILABLE_DELTA;
+        }
+        return percentile(values, percentile);
+    }
+
+    private static String milliseconds(long nanos) {
+        return nanos < 0 ? "n/a" : String.format(Locale.ROOT, "%.3f", nanos / 1_000_000.0);
+    }
+
+    private static String kibibytes(long bytes) {
+        return bytes < 0 ? "n/a" : String.format(Locale.ROOT, "%.2f", bytes / 1024.0);
+    }
+
+    private static String signedKibibytes(long bytes) {
+        return bytes == UNAVAILABLE_DELTA ? "n/a"
+                : String.format(Locale.ROOT, "%.2f", bytes / 1024.0);
+    }
+
+    private static final class AllocationMeter {
+        private final Object bean;
+        private final Method getThreadAllocatedBytes;
+
+        private AllocationMeter(Object bean, Method getThreadAllocatedBytes) {
+            this.bean = bean;
+            this.getThreadAllocatedBytes = getThreadAllocatedBytes;
+        }
+
+        private static AllocationMeter create() {
+            try {
+                Class<?> managementFactory = Class.forName("java.lang.management.ManagementFactory");
+                Object bean = managementFactory.getMethod("getThreadMXBean").invoke(null);
+                Class<?> allocationBean = Class.forName("com.sun.management.ThreadMXBean");
+                if (!allocationBean.isInstance(bean)) return null;
+                if (!Boolean.TRUE.equals(allocationBean.getMethod(
+                        "isThreadAllocatedMemorySupported").invoke(bean))) return null;
+                if (!Boolean.TRUE.equals(allocationBean.getMethod(
+                        "isThreadAllocatedMemoryEnabled").invoke(bean))) {
+                    allocationBean.getMethod("setThreadAllocatedMemoryEnabled", boolean.class)
+                            .invoke(bean, true);
+                }
+                return new AllocationMeter(bean,
+                        allocationBean.getMethod("getThreadAllocatedBytes", long.class));
+            } catch (ReflectiveOperationException | SecurityException error) {
+                return null;
+            }
+        }
+
+        private long getThreadAllocatedBytes(long threadId) {
+            try {
+                Object value = getThreadAllocatedBytes.invoke(bean, threadId);
+                return value instanceof Long ? (Long) value : -1;
+            } catch (ReflectiveOperationException | SecurityException error) {
+                return -1;
+            }
+        }
+    }
+
     private static long percentile(long[] values, double percentile) {
         long[] sorted = Arrays.copyOf(values, values.length);
         Arrays.sort(sorted);
@@ -216,13 +398,20 @@ public final class BuildObservabilityOverheadTest {
         private final long recordBytes;
         private final long phaseDurationNanos;
         private final byte[] digest;
+        private final long serializationAndFlushNanos;
+        private final long allocatedBytes;
+        private final long rssBytes;
 
         private Sample(long durationNanos, long recordBytes, long phaseDurationNanos,
-                byte[] digest) {
+                byte[] digest, long serializationAndFlushNanos, long allocatedBytes,
+                long rssBytes) {
             this.durationNanos = durationNanos;
             this.recordBytes = recordBytes;
             this.phaseDurationNanos = phaseDurationNanos;
             this.digest = digest;
+            this.serializationAndFlushNanos = serializationAndFlushNanos;
+            this.allocatedBytes = allocatedBytes;
+            this.rssBytes = rssBytes;
         }
     }
 }

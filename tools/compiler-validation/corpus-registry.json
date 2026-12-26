@@ -103,6 +103,111 @@
         "Activity, view, logic, resource-reference, and built-in dependency inventory is opaque and must not be inferred from compressed file sizes.",
         "The candidate is unclassified and cannot yet be used as a small/medium/large corpus result; no other licensed medium/large snapshot is registered."
       ]
+    },
+    {
+      "projectId": "google-play-billing-v9.1-small",
+      "status": "external_small_candidate_pending_device_restore_and_build",
+      "sourceUrl": "https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1/blob/2af606490f77daa40763504b251179dcf9b4741a/SWB/GooglePlayBilling%20v1.0%20%28com.torun.hero%2C%201%29%202026-11-12T202109.swb",
+      "repository": "https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1",
+      "revision": {
+        "commit": "2af606490f77daa40763504b251179dcf9b4741a",
+        "path": "SWB/GooglePlayBilling v1.0 (com.torun.hero, 1) 2026-11-12T202109.swb",
+        "gitBlobSha1": "9ebcf8189bd6836c5c347735b0fd9186af640bba"
+      },
+      "license": {
+        "spdxId": "MIT",
+        "scope": "pinned project repository only",
+        "licensePath": "LICENSE",
+        "licenseGitBlobSha1": "ac181997cef7978b0fc6ebc15e8ea488f651ba7d",
+        "bundledLibraryLicense": {
+          "name": "Android Software Development Kit License",
+          "url": "https://developer.android.com/studio/terms.html",
+          "directCompileDependencyCount": 9,
+          "thirdPartyNoticeMapEntries": 65,
+          "licenseTextBytes": 744708
+        },
+        "redistributionNotes": "The pinned repository license is MIT but applies only to that repository. The Billing 9.1.0 Maven POM names the Android Software Development Kit License. The archive includes the SDK agreement and third-party notice assets, but complete transitive notice coverage and redistribution conditions are not established. The binary remains external-only; CI uploads neither the snapshot nor generated project APK."
+      },
+      "input": {
+        "format": "swb_zip",
+        "sizeBytes": 790976,
+        "sha256": "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e",
+        "archiveEntries": 42,
+        "zipIntegrity": "passed",
+        "storedInRepository": false
+      },
+      "sourceInventory": {
+        "activityViewLogicInventory": "One data/view_root entry (main.xml); data/view and data/logic remain encrypted; one readable MainActivity.java source file.",
+        "viewRootCount": 1,
+        "sourceJavaFileCount": 1,
+        "sourceJavaBytes": 36241,
+        "encryptedViewPayloadBytes": 47072,
+        "encryptedLogicPayloadBytes": 480,
+        "drawableXmlCount": 5,
+        "drawableXmlBytes": 3032,
+        "iconEntryCount": 1,
+        "iconEntryBytes": 0,
+        "localLibraryCount": 1
+      },
+      "dependencies": {
+        "builtInLibraryInventory": "Opaque encrypted data/library payload; built-in dependencies unknown.",
+        "localLibrary": {
+          "name": "billing-v9.1.0",
+          "packageName": "com.android.billingclient",
+          "classesJarBytes": 599259,
+          "classesDexBytes": 457084,
+          "resourceManifestAndLicenseNoticesIncluded": true
+        },
+        "readmeDependencyClaim": "Google Play Billing Library 9.1.0 is included; no separate dependency download required.",
+        "transitiveDependencyClosure": "The Billing Maven POM lists nine direct compile dependencies and the archive contains a 65-entry notice map. The opaque data/library payload prevents confirmation of the project's full dependency graph; notice presence does not establish complete licensing closure."
+      },
+      "projectSize": {
+        "compressedArchiveBytes": 790976,
+        "viewPayloadBytes": 47072,
+        "logicPayloadBytes": 480,
+        "javaPayloadBytes": 36241,
+        "localLibraryJarBytes": 599259,
+        "localLibraryDexBytes": 457084,
+        "projectMetadataSketchwareVersion": 150,
+        "projectMinSdk": null,
+        "projectTargetSdk": null,
+        "projectJavaVersion": 11,
+        "projectDexer": "D8"
+      },
+      "classification": {
+        "value": "small",
+        "justification": "One listed view root, one Java source asset, one bundled local library, and five drawable XML files are visible. Encrypted view/logic records prevent component and generated-class counts; this is not classified medium or large."
+      },
+      "requiredToolchainConfiguration": {
+        "importer": "Sketchware Pro BackupFactory SWB restore path; device restore not executed",
+        "androidApi": null,
+        "projectMinSdk": null,
+        "projectTargetSdk": null,
+        "projectJavaVersion": 11,
+        "projectDexer": "D8",
+        "appVersion": "Record exact version for an actual run",
+        "r8AndD8Versions": "Record exact versions for an actual run",
+        "backendForComparableProductionRuns": "ART default",
+        "hotspot": "Experimental only",
+        "networkOrRuntimeExecution": "Build should use bundled library; do not launch the app or invoke Play services"
+      },
+      "validation": {
+        "sourceTreeAndBlobVerified": true,
+        "archiveStructureInspected": true,
+        "encryptedProjectMapDecodedWithoutRunningProjectCode": true,
+        "projectPayloadRecordsDecoded": false,
+        "deviceRestoreTested": false,
+        "compiled": false,
+        "baselineOrCandidateResults": false,
+        "binaryCommitted": false,
+        "localManifest": "tools/compiler-validation/manifests/google-play-billing-v9.1-small.json"
+      },
+      "limitations": [
+        "The .swb remains external-only; obtain only the pinned file and verify its recorded SHA-256.",
+        "View and logic payloads are encrypted; component counts and generated source inventory are unknown.",
+        "Repository MIT terms do not replace review of the included Billing library's own third-party notices.",
+        "No Android device or emulator is available in this VM, so restore, migration, ProjectBuilder build, DEX/APK validation, and performance measurements remain unexecuted."
+      ]
     }
   ],
   "missingCorpusRequirements": {

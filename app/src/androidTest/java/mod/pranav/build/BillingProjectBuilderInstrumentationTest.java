@@ -21,6 +21,7 @@ import a.a.a.yq;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.backup.BackupRestoreManager;
 import mod.hilal.saif.activities.tools.ConfigActivity;
+import mod.jbk.diagnostic.CompileErrorSaver;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -206,8 +207,10 @@ public final class BillingProjectBuilderInstrumentationTest {
         result.put("observabilityRecord", observability);
         result.put("observabilityRecordSha256", sha256(observabilityFile));
         result.put("buildStatus", buildStatus);
+        String compileLog = new CompileErrorSaver(projectId).getLogsFromFile();
+        result.put("compileLog", compileLog == null ? JSONObject.NULL : compileLog);
 
-        File resultFile = new File(externalFiles, "billing-project-build-result.json");
+        File resultFile = new File(context.getFilesDir(), "billing-project-build-result.json");
         yq project = new yq(context, projectId);
         File apk = new File(project.finalToInstallApkPath);
         result.put("projectWorkspace", new JSONObject()

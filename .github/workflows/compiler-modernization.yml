@@ -494,13 +494,13 @@ jobs:
             bash .github/scripts/run-android-instrumentation.sh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk pro.sketchware.test/androidx.test.runner.AndroidJUnitRunner .ci-artifacts/billing-real-project/instrumentation.txt pro.sketchware BILLING_IMPORT_RESTORED=SUCCESS BILLING_PROJECT_BUILDER_BUILD=SUCCESS
             instrumentation_status=$?
             result_status=0
-            if [[ ! -s .ci-artifacts/billing-real-project/real-project-build-result.json ]]; then
+            if [ ! -s .ci-artifacts/billing-real-project/real-project-build-result.json ]; then
               result_status=1
             fi
-            if [[ "$result_status" -ne 0 ]]; then
+            if [ "$result_status" -ne 0 ]; then
               echo 'No machine-readable Billing build result was exported.'
             fi
-            if [[ "$instrumentation_status" -ne 0 ]]; then
+            if [ "$instrumentation_status" -ne 0 ]; then
               exit "$instrumentation_status"
             fi
             exit "$result_status"

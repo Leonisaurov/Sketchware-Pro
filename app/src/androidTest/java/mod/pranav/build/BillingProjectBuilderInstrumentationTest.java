@@ -21,6 +21,7 @@ import a.a.a.yq;
 import com.besome.sketch.beans.ProjectFileBean;
 import com.besome.sketch.design.DesignActivity;
 import mod.hey.studios.project.backup.BackupRestoreManager;
+import mod.hey.studios.project.ProjectTracker;
 import mod.hilal.saif.activities.tools.ConfigActivity;
 import mod.jbk.diagnostic.CompileErrorSaver;
 import org.json.JSONArray;
@@ -35,6 +36,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -164,15 +166,19 @@ public final class BillingProjectBuilderInstrumentationTest {
                 + " sourceFiles=" + sourceInventory.getInt("fileCount"));
 
         jC.a();
+        ProjectTracker.setScId(projectId);
         Intent designIntent = new Intent(context, DesignActivity.class)
                 .putExtra("sc_id", projectId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         DesignActivity designActivity = (DesignActivity) InstrumentationRegistry
                 .getInstrumentation().startActivitySync(designIntent);
         assertNotNull("DesignActivity did not open the restored project", designActivity);
-        await("DesignActivity did not load the restored project managers", RESTORE_TIMEOUT_MS,
-                () -> !designActivity.isFinishing() && jC.a != null && jC.b != null
-                        && jC.c != null && jC.d != null);
+        Log.i(TAG, "BILLING_DESIGN_PROJECT_ID_STATE=" + designProjectState(designActivity));
+        await("DesignActivity did not load restored project " + projectId + ": "
+                        + designProjectState(designActivity), RESTORE_TIMEOUT_MS,
+                () -> !designActivity.isFinishing()
+                        && designProjectMatches(projectId, designActivity));
+        Log.i(TAG, "BILLING_DESIGN_PROJECT_LOADED=" + designProjectState(designActivity));
         JSONArray projectActivities = new JSONArray();
         for (ProjectFileBean activity : jC.b.b()) {
             projectActivities.put(activity.getJavaName());
@@ -434,6 +440,40 @@ public final class BillingProjectBuilderInstrumentationTest {
             } else if (child.isFile() && child.getName().endsWith(".java")) {
                 names.put(root.toPath().relativize(child.toPath()).toString());
             }
+        }
+    }
+
+    private static boolean designProjectMatches(String projectId, DesignActivity activity) {
+        return projectId.equals(DesignActivity.sc_id)
+                && projectId.equals(readStringField(readField(activity, "q"), "sc_id"))
+                && projectId.equals(readStringField(jC.a, "a"))
+                && projectId.equals(readStringField(jC.b, "e"))
+                && projectId.equals(readStringField(jC.c, "i"))
+                && projectId.equals(readStringField(jC.d, "a"));
+    }
+
+    private static String designProjectState(DesignActivity activity) {
+        return "activity=" + DesignActivity.sc_id
+                + ",builder=" + readStringField(readField(activity, "q"), "sc_id")
+                + ",data=" + readStringField(jC.a, "a")
+                + ",files=" + readStringField(jC.b, "e")
+                + ",resources=" + readStringField(jC.c, "i")
+                + ",libraries=" + readStringField(jC.d, "a");
+    }
+
+    private static String readStringField(Object receiver, String fieldName) {
+        Object value = readField(receiver, fieldName);
+        return value instanceof String ? (String) value : null;
+    }
+
+    private static Object readField(Object receiver, String fieldName) {
+        if (receiver == null) return null;
+        try {
+            Field field = receiver.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            return field.get(receiver);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
         }
     }
 

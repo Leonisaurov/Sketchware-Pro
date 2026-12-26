@@ -1329,3 +1329,55 @@ public-domain) notices are present for the PoC.
   comparison, and no performance improvement claim. Next bottleneck priorities remain actual D8/R8
   phase costs and worker use, child/parent memory pressure, cache reuse, dependency work, and
   transaction/packaging costs from matched real-project snapshots on an authorized ARM64 device.
+
+## M4.13 — observability validation and corpus discovery (2026-12-26)
+
+- **Checkpoint and preservation:** Work started at
+  `037882a170d59d00936cc77b155fcb39e0a83ff3` on `feat/compiler-modernization`. The pre-existing
+  untracked `hotspot-runtime/build/`, `tools/r8-memory-lab/corpus/build/`, and `workspace/` paths
+  remain untouched.
+- **Measurement corrections:** R8 invocation timing now starts after its telemetry-start callback;
+  total build duration stops after the final memory boundary. Dependency counts identify the latest
+  non-merge compiler invocation. HotSpot's R8 `--thread-count` is `configuredWorkers`, not effective
+  or observed concurrency; the R8 fixed pool capacity is separate from task-lifecycle-observed
+  concurrency, and top-level values identify their compiler. HotSpot cache state stays null when a
+  lookup was skipped/failed; unknown hit/miss/invalidation outcomes are counted separately and do
+  not become zero. Confirmed-miss process duration is no longer labeled input-processing time.
+  Parent RSS/PSS/ART heap remain separate from child-JVM memory; unsampled peaks stay null.
+- **Transaction and artifact validation:** Lock wait records a measured zero when acquisition does
+  not block. The external harness now requires complete successful instrumentation, unchanged input,
+  valid APK/AAB ZIP integrity, exact SHA/size agreement with every expected and reported published
+  artifact, and transaction-compatible DEX-directory hashing. Unmanifested published outputs make a
+  run inconclusive/failing instead of being silently ignored.
+- **Synthetic harness evidence:**
+  `PYTHONDONTWRITEBYTECODE=1 tcr python3 -m unittest -v test_validate_snapshot.py` passed **13/13**
+  host tests. The synthetic APK/AAB are archive-shaped fixtures only. Registry, result, manifest, and
+  observability JSON documents parsed; `git diff --check` passed. No automatic speedup field is
+  produced; repeated tests compare immutable input/artifact fingerprints only.
+- **Public input candidate:** The pinned upstream tree at commit
+  `6d3ca44df4f474aea262429023627d78e1859971` contains `source/sketchware-pro/OpenCore v1.0.2.swb`
+  (Git blob SHA-1 `79a7f39b50100ab3dffb86fc577fbf9948265825`). The in-memory streamed archive was
+  225,809 bytes, SHA-256
+  `420d403c12ad6ec9740528f57079eaea546d5aba74532b7fad0b208f26c8b21d`, and passed ZIP CRC
+  validation. Root `LICENSE` is AGPL-3.0 (blob SHA-1
+  `0ad25db4bd1d86c452db3f9602ccdbe172438f52`). Four custom blocks, empty local-library/permission
+  arrays, minSdk 21, targetSdk 33, Java 11, and D8 were decoded. Four AdMob-pattern matches were
+  the same standard test ID; selected Google API-key/AWS/private-key patterns had no matches.
+  Activity/view/logic records and dependency activation states remain opaque, so this is an
+  **unclassified external-only candidate**, not a small-tier benchmark. No binary was stored here;
+  no medium/large licensed project was verified.
+- **Overhead and bottleneck evidence:** A pre-existing desktop R8 profiler study reports control vs
+  profiler medians of 65.86 vs 66.58 s wall time (+1.1%), 579,712 vs 589,528 KiB sampled max RSS
+  (+1.7%), and 10,006.988 vs 10,549.268 ms GC pause (+5.4%) over three runs per condition. This is
+  synthetic 67,660-class/JFR profiler evidence, not `BuildObservability` or Android telemetry. A
+  deterministic 5-warm-up/20-pair host overhead test and independent `/proc/self/status` RSS test
+  were added but not executed; no instrumentation-neutrality or allocation claim is made. With no
+  decoded/imported real project, no next compiler bottleneck is evidenced; the next priority remains
+  a safe payload decoder/device import and an authorized medium/large corpus, not optimization from
+  the synthetic class benchmark.
+- **Executable checks and limitations:** Compiled `CompilerInvocationMetrics.java` and
+  `BuildDiagnostics.java` against API 35 `android.jar` with `javac -source 8 -target 8` (success;
+  obsolete source/target warnings only). Android unit/instrumentation tests and the overhead test
+  were not run: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and project `local.properties` are unset, and
+  available memory was about 1.8 GiB, leaving under 0.8 GiB above the documented 1 GiB `tcr` reserve.
+  No Android-device, CI, or real-project build evidence is claimed.

@@ -340,6 +340,7 @@ public final class BuildArtifactTransactionTest {
 
             assertEquals("instrumented-apk", read(outputs.apk));
             assertTrue(timings.getOrDefault("lockAcquisitionNanos", 0L) >= 0);
+            assertEquals(0L, timings.get("lockWaitNanos").longValue());
             assertTrue(timings.getOrDefault("snapshotCreationNanos", 0L) > 0);
             assertTrue(timings.getOrDefault("journalOperationNanos", 0L) > 0);
             assertTrue(timings.getOrDefault("manifestPreparationNanos", 0L) > 0);

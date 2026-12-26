@@ -14,10 +14,12 @@ is resolved.
 
 The budget reserves system memory and estimates editor memory outside its ART heap, then caps the
 recommended compiler heap by the configured HotSpot limit and 32-bit address-space limit. The
-backend applies the heap ceiling and clamps R8's worker count to the memory recommendation without
-exceeding the project's configured count. ART and HotSpot report requested/effective workers; the
-HotSpot cache key and subprocess arguments use the same effective count. Missing/corrupt runtime
-failures are fail-closed but are not all treated as resource failures for automatic D8 fallback.
+backend applies the heap ceiling and clamps the R8 executor capacity or HotSpot `--thread-count`
+setting to the memory recommendation without exceeding the project's configured count. ART and
+HotSpot report requested/configured worker settings; R8 task-lifecycle callbacks separately observe
+active executor concurrency, while HotSpot child concurrency remains unavailable. The HotSpot cache
+key and subprocess arguments use the same configured count. Missing/corrupt runtime failures are
+fail-closed but are not all treated as resource failures for automatic D8 fallback.
 Exercise editor recovery on device before proposing any backend-default change. ART remains the
 production default; no GC, compact-header, or configured worker default is changed.
 

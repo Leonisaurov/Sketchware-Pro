@@ -58,6 +58,8 @@ public final class BuildObservability {
     private int cacheMisses;
     private int reusedResults;
     private int cacheInvalidations;
+    private int unknownCacheOutcomes;
+    private int unknownInvalidationOutcomes;
     private int outputWriteFailures;
 
     public BuildObservability(File outputDirectory) {
@@ -102,8 +104,8 @@ public final class BuildObservability {
         child.add("rssBytes", JsonNull.INSTANCE);
         child.add("pssKb", JsonNull.INSTANCE);
         child.add("heapUsedBytes", JsonNull.INSTANCE);
-        child.add("peakRssBytes", JsonNull.INSTANCE);
-        child.add("peakHeapUsedBytes", JsonNull.INSTANCE);
+        child.add("maxObservedBoundaryRssBytes", JsonNull.INSTANCE);
+        child.add("maxObservedBoundaryHeapUsedBytes", JsonNull.INSTANCE);
         memory.add("childCompilerProcess", child);
         JsonObject gc = new JsonObject();
         gc.add("countDelta", JsonNull.INSTANCE);
@@ -114,12 +116,16 @@ public final class BuildObservability {
 
         workerMetrics.add("requested", JsonNull.INSTANCE);
         workerMetrics.add("effectiveConfiguration", JsonNull.INSTANCE);
+        workerMetrics.add("configuredWorkers", JsonNull.INSTANCE);
+        workerMetrics.add("configurationForCompiler", JsonNull.INSTANCE);
         workerMetrics.add("observedMaximumConcurrentWorkers", JsonNull.INSTANCE);
+        workerMetrics.add("observedForCompiler", JsonNull.INSTANCE);
         record.add("workers", workerMetrics);
 
         dependencies.add("programInputCount", JsonNull.INSTANCE);
         dependencies.add("programClassCount", JsonNull.INSTANCE);
         dependencies.add("dependencyCount", JsonNull.INSTANCE);
+        dependencies.add("measuredForCompiler", JsonNull.INSTANCE);
         dependencies.add("unreusedInputProcessingNanos", JsonNull.INSTANCE);
         record.add("dependencyStatistics", dependencies);
 
@@ -127,8 +133,11 @@ public final class BuildObservability {
         cache.add("misses", JsonNull.INSTANCE);
         cache.add("reuseCount", JsonNull.INSTANCE);
         cache.add("invalidationEvents", JsonNull.INSTANCE);
+        cache.add("unknownLookupOutcomes", JsonNull.INSTANCE);
+        cache.add("unknownInvalidationOutcomes", JsonNull.INSTANCE);
         cache.add("preparationNanos", JsonNull.INSTANCE);
         cache.add("lookupNanos", JsonNull.INSTANCE);
+        cache.add("cacheMissCompilerInvocationNanos", JsonNull.INSTANCE);
         cache.add("unreusedInputProcessingNanos", JsonNull.INSTANCE);
         record.add("cacheStatistics", cache);
 
@@ -196,20 +205,39 @@ public final class BuildObservability {
         putNullable(dependencies, "dependencyCount", dependencyCount);
     }
 
-    public synchronized void recordWorkerConfiguration(Integer requested, Integer effective,
-            Integer observedMaximumConcurrent) {
+    public synchronized void recordWorkerConfiguration(String compiler, Integer requested,
+            Integer effective, Integer configured, Integer observedMaximumConcurrent) {
+        if (requested != null || effective != null || configured != null) {
+            String compilerName = safeValue(compiler);
+            JsonElement currentCompiler = workerMetrics.get("configurationForCompiler");
+            if (currentCompiler == null || currentCompiler.isJsonNull()
+                    || !compilerName.equals(currentCompiler.getAsString())) {
+                workerMetrics.add("requested", JsonNull.INSTANCE);
+                workerMetrics.add("effectiveConfiguration", JsonNull.INSTANCE);
+                workerMetrics.add("configuredWorkers", JsonNull.INSTANCE);
+            }
+            workerMetrics.addProperty("configurationForCompiler", compilerName);
+        }
         if (requested != null) putNullable(workerMetrics, "requested", requested);
         if (effective != null) putNullable(workerMetrics, "effectiveConfiguration", effective);
+        if (configured != null) putNullable(workerMetrics, "configuredWorkers", configured);
         if (observedMaximumConcurrent != null) {
-            putNullable(workerMetrics, "observedMaximumConcurrentWorkers",
-                    observedMaximumConcurrent);
+            JsonElement current = workerMetrics.get("observedMaximumConcurrentWorkers");
+            int previous = current == null || current.isJsonNull() ? 0 : current.getAsInt();
+            if (current == null || current.isJsonNull()
+                    || observedMaximumConcurrent > previous) {
+                workerMetrics.addProperty("observedMaximumConcurrentWorkers",
+                        observedMaximumConcurrent);
+                workerMetrics.addProperty("observedForCompiler", safeValue(compiler));
+            }
         }
     }
 
     public synchronized void recordCompilerInvocation(String compiler, long durationNanos,
             Integer programInputCount, Integer programClassCount, Integer dependencyCount,
             Integer outputDexCount, Long outputDexBytes, Integer requestedWorkers,
-            Integer effectiveWorkers, Integer observedMaximumConcurrentWorkers,
+            Integer effectiveWorkers, Integer configuredWorkers,
+            Integer observedMaximumConcurrentWorkers,
             Boolean cacheHit, Integer retryCount, Integer childExitCode,
             Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
             Long childHeapConfiguredBytes, String failureCategory) {
@@ -223,6 +251,7 @@ public final class BuildObservability {
         putNullable(invocation, "outputDexBytes", outputDexBytes);
         putNullable(invocation, "requestedWorkers", requestedWorkers);
         putNullable(invocation, "effectiveWorkers", effectiveWorkers);
+        putNullable(invocation, "configuredWorkers", configuredWorkers);
         putNullable(invocation, "observedMaximumConcurrentWorkers",
                 observedMaximumConcurrentWorkers);
         putNullable(invocation, "cacheHit", cacheHit);
@@ -241,6 +270,7 @@ public final class BuildObservability {
         String normalizedCompiler = safeValue(compiler).toLowerCase(java.util.Locale.ROOT);
         if (!normalizedCompiler.contains("dex-merge")) {
             recordDependencyStatistics(programInputCount, programClassCount, dependencyCount);
+            dependencies.addProperty("measuredForCompiler", safeValue(compiler));
         }
         String countKey = normalizedCompiler.startsWith("d8") ? "d8"
                 : normalizedCompiler.startsWith("hotspot") ? "hotspotR8"
@@ -253,10 +283,8 @@ public final class BuildObservability {
             record.addProperty("backend", countKey.equals("hotspotR8") ? "hotspot"
                     : countKey.equals("r8") ? "r8" : countKey.equals("d8") ? "d8" : "unknown");
         }
-        if (observedMaximumConcurrentWorkers != null) {
-            workerMetrics.addProperty("observedMaximumConcurrentWorkers",
-                    observedMaximumConcurrentWorkers);
-        }
+        recordWorkerConfiguration(compiler, requestedWorkers, effectiveWorkers,
+                configuredWorkers, observedMaximumConcurrentWorkers);
     }
 
     public synchronized void recordCompilerInvocation(CompilerInvocationMetrics metrics) {
@@ -264,7 +292,8 @@ public final class BuildObservability {
         recordCompilerInvocation(metrics.compiler, metrics.durationNanos,
                 metrics.programInputCount, metrics.programClassCount, metrics.dependencyCount,
                 metrics.outputDexCount, metrics.outputDexBytes, metrics.requestedWorkers,
-                metrics.effectiveWorkers, metrics.observedMaximumConcurrentWorkers,
+                metrics.effectiveWorkers, metrics.configuredWorkers,
+                metrics.observedMaximumConcurrentWorkers,
                 metrics.cacheHit, metrics.retryCount, metrics.childExitCode,
                 metrics.childElapsedMillis, metrics.compilerVersion,
                 metrics.compactHeadersConfigured, metrics.childHeapConfiguredBytes,
@@ -292,32 +321,41 @@ public final class BuildObservability {
             putNullable(retry, "compactHeadersConfigured", metrics.compactHeadersConfigured);
             retry.add("compactHeadersActuallyActive", JsonNull.INSTANCE);
             if (Boolean.FALSE.equals(metrics.cacheHit)) {
-                addDuration(cache, "unreusedInputProcessingNanos", metrics.durationNanos);
-                dependencies.addProperty("unreusedInputProcessingNanos", metrics.durationNanos);
+                addDuration(cache, "cacheMissCompilerInvocationNanos", metrics.durationNanos);
             }
         }
-        recordWorkerConfiguration(metrics.requestedWorkers, metrics.effectiveWorkers,
-                metrics.observedMaximumConcurrentWorkers);
     }
 
     public synchronized void recordCacheLookup(Boolean hit, long preparationNanos,
-            long lookupNanos, long reusedProcessingNanos, Boolean invalidated) {
+            long lookupNanos, long unreusedProcessingNanos, Boolean invalidated) {
         if (Boolean.TRUE.equals(hit)) {
             cacheHits++;
             reusedResults++;
         } else if (Boolean.FALSE.equals(hit)) {
             cacheMisses++;
+        } else {
+            unknownCacheOutcomes++;
         }
         if (Boolean.TRUE.equals(invalidated)) cacheInvalidations++;
-        cache.addProperty("hits", cacheHits);
-        cache.addProperty("misses", cacheMisses);
-        cache.addProperty("reuseCount", reusedResults);
-        cache.addProperty("invalidationEvents", cacheInvalidations);
+        if (hit != null) {
+            cache.addProperty("hits", cacheHits);
+            cache.addProperty("misses", cacheMisses);
+            cache.addProperty("reuseCount", reusedResults);
+        } else {
+            cache.addProperty("unknownLookupOutcomes", unknownCacheOutcomes);
+        }
+        if (invalidated != null) {
+            cache.addProperty("invalidationEvents", cacheInvalidations);
+        } else {
+            unknownInvalidationOutcomes++;
+            cache.addProperty("unknownInvalidationOutcomes", unknownInvalidationOutcomes);
+        }
         addDuration(cache, "preparationNanos", preparationNanos);
         addDuration(cache, "lookupNanos", lookupNanos);
-        if (reusedProcessingNanos >= 0) {
-            addDuration(cache, "unreusedInputProcessingNanos", reusedProcessingNanos);
-            dependencies.addProperty("unreusedInputProcessingNanos", reusedProcessingNanos);
+        if (unreusedProcessingNanos >= 0) {
+            addDuration(cache, "unreusedInputProcessingNanos", unreusedProcessingNanos);
+            addDuration(dependencies, "unreusedInputProcessingNanos",
+                    unreusedProcessingNanos);
         }
     }
 
@@ -370,10 +408,8 @@ public final class BuildObservability {
             gcStart.putAll(runtimeStats);
         } else {
             JsonObject gc = memory.getAsJsonObject("gc");
-            putDelta(gc, "countDelta", runtimeStats.get("art.gc.gc-count"),
-                    gcStart.get("art.gc.gc-count"));
-            putDelta(gc, "timeMsDelta", runtimeStats.get("art.gc.gc-time"),
-                    gcStart.get("art.gc.gc-time"));
+            recordGcDelta(gc, "countDelta", "art.gc.gc-count", runtimeStats);
+            recordGcDelta(gc, "timeMsDelta", "art.gc.gc-time", runtimeStats);
         }
     }
 
@@ -444,9 +480,9 @@ public final class BuildObservability {
         JsonObject result = record.getAsJsonObject("buildResult");
         result.addProperty("status", safeValue(status));
         putNullable(result, "failureCategory", failureCategory);
+        recordMemoryBoundary("build_end");
         phases.addProperty("totalBuildDurationNanos",
                 Math.max(0, System.nanoTime() - startedNanos));
-        recordMemoryBoundary("build_end");
         flush();
     }
 
@@ -550,9 +586,18 @@ public final class BuildObservability {
                 baseName.length() - ".dex".length()));
     }
 
-    private static void putDelta(JsonObject object, String key, Long current, Long start) {
-        if (current == null || start == null || current < start) object.add(key, JsonNull.INSTANCE);
-        else object.addProperty(key, current - start);
+    private void recordGcDelta(JsonObject object, String field, String counter,
+            Map<String, Long> runtimeStats) {
+        Long current = runtimeStats.get(counter);
+        Long start = gcStart.get(counter);
+        if (current == null) {
+            object.add(field, JsonNull.INSTANCE);
+        } else if (start == null || current < start) {
+            gcStart.put(counter, current);
+            object.add(field, JsonNull.INSTANCE);
+        } else {
+            object.addProperty(field, current - start);
+        }
     }
 
     private static void putNullable(JsonObject object, String key, Number value) {

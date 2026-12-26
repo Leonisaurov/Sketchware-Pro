@@ -41,12 +41,12 @@ class R8Compiler(context: Context) : CompilerBackend {
                 val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
                 val maxMb = runtime.maxMemory() / (1024L * 1024L)
                 val active = Thread.activeCount()
-                println("R8Compiler $stage: activeThreads=$active requestedWorkerThreads=$requestedThreads workerThreads=$threads pressure=${budget.pressure} heapUsed=${usedMb}MB/${maxMb}MB")
+                println("R8Compiler $stage: threadGroupActiveThreadEstimate=$active requestedWorkerThreads=$requestedThreads configuredWorkerThreads=$threads pressure=${budget.pressure} heapUsed=${usedMb}MB/${maxMb}MB")
                 FirebaseCrashlytics.getInstance().apply {
                     setCustomKey("telemetry_stage", stage)
-                    setCustomKey("active_threads", active)
+                    setCustomKey("thread_group_active_thread_estimate", active)
                     setCustomKey("requested_shrinker_worker_threads", requestedThreads)
-                    setCustomKey("shrinker_worker_threads", threads)
+                    setCustomKey("configured_shrinker_worker_threads", threads)
                     setCustomKey("shrinker_worker_pressure", budget.pressure.name)
                     setCustomKey("heap_used_mb", usedMb)
                     setCustomKey("heap_max_mb", maxMb)
@@ -61,7 +61,7 @@ class R8Compiler(context: Context) : CompilerBackend {
             if (cancelled.get()) {
                 return CompilationResult.failure(BuildDiagnostics.fromThrowable(
                         InterruptedException("Compilation cancelled"), true)
-                        .withWorkerCounts(requestedThreads, threads), null)
+                        .withWorkerConfiguration(requestedThreads, threads), null)
             }
             val command = R8Command.builder()
                 .addProgramFiles(request.inputFiles.map { Paths.get(it) })
@@ -76,7 +76,7 @@ class R8Compiler(context: Context) : CompilerBackend {
 
             System.gc()
             telemetry("r8_run_start")
-            notifyProgress(listener, "R8 is running with $threads worker(s)"
+            notifyProgress(listener, "R8 is configured with $threads worker(s)"
                     + " (requested=$requestedThreads, pressure=${budget.pressure})")
             executor = object : ThreadPoolExecutor(threads, threads, 0L,
                     TimeUnit.MILLISECONDS, LinkedBlockingQueue<Runnable>(), ThreadFactory { runnable ->
@@ -104,11 +104,11 @@ class R8Compiler(context: Context) : CompilerBackend {
                 }
             }
             activeExecutor = executor
-            invocationStartedNanos = System.nanoTime()
             try {
                 listener?.onCompilerStarted("r8")
             } catch (_: Throwable) {
             }
+            invocationStartedNanos = System.nanoTime()
             var invocationFailureCategory: String? = null
             try {
                 R8.run(command, executor)
@@ -131,16 +131,16 @@ class R8Compiler(context: Context) : CompilerBackend {
                     listener?.onCompilerInvocation(CompilerInvocationMetrics(
                         "r8", durationNanos, request.inputFiles.size, null,
                         request.libraryFiles.size, dexFiles?.size, outputDexBytes,
-                        requestedThreads, threads, maximumConcurrentTasks.get(),
+                        requestedThreads, null, maximumConcurrentTasks.get(),
                         null, 0, null, null, com.android.tools.r8.Version.LABEL, null,
-                        null, null, invocationFailureCategory))
+                        null, null, invocationFailureCategory, threads))
                 } catch (_: Throwable) {
                 }
             }
             if (cancelled.get()) {
                 return CompilationResult.failure(
                     BuildDiagnostics.fromThrowable(InterruptedException("Compilation cancelled"), true)
-                        .withWorkerCounts(requestedThreads, threads),
+                        .withWorkerConfiguration(requestedThreads, threads),
                     null)
             }
             val publishedDexFiles = staging.publishDexOutput()
@@ -150,15 +150,15 @@ class R8Compiler(context: Context) : CompilerBackend {
             notifyProgress(listener, "R8 produced ${dexPaths.size} DEX file(s)")
             return CompilationResult.success(
                 BuildDiagnostics.success("R8 produced ${dexPaths.size} DEX file(s)")
-                    .withWorkerCounts(requestedThreads, threads), dexPaths)
+                    .withWorkerConfiguration(requestedThreads, threads), dexPaths)
         } catch (t: Throwable) {
             val diagnostics = BuildDiagnostics.fromThrowable(t, cancelled.get())
-                .withWorkerCounts(requestedThreads, threads)
+                .withWorkerConfiguration(requestedThreads, threads)
             telemetry("r8_run_failure")
             try {
                 val crashlytics = FirebaseCrashlytics.getInstance()
                 crashlytics.setCustomKey("compiler_phase", "R8.run")
-                crashlytics.setCustomKey("r8_threads", threads)
+                crashlytics.setCustomKey("r8_configured_threads", threads)
                 crashlytics.setCustomKey("r8_requested_threads", requestedThreads)
                 crashlytics.setCustomKey("r8_worker_pressure", budget.pressure.name)
                 crashlytics.setCustomKey("r8_min_api", request.minApi)

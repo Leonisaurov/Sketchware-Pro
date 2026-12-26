@@ -28,7 +28,7 @@ public final class BuildDiagnostics {
     private static final String KEY_PSS = "process_pss_kb";
     private static final String KEY_PROCESS_PID = "process_pid";
     private static final String KEY_REQUESTED_WORKERS = "requested_worker_count";
-    private static final String KEY_EFFECTIVE_WORKERS = "effective_worker_count";
+    private static final String KEY_CONFIGURED_WORKERS = "configured_worker_count";
 
     private final String category;
     private final String phase;
@@ -39,11 +39,11 @@ public final class BuildDiagnostics {
     private final long processPssKb;
     private final int processPid;
     private final int requestedWorkerCount;
-    private final int effectiveWorkerCount;
+    private final int configuredWorkerCount;
 
     private BuildDiagnostics(String category, String phase, String message,
             String exceptionClass, long heapUsedBytes, long heapMaxBytes, long processPssKb,
-            int processPid, int requestedWorkerCount, int effectiveWorkerCount) {
+            int processPid, int requestedWorkerCount, int configuredWorkerCount) {
         this.category = category;
         this.phase = phase;
         this.message = message;
@@ -53,7 +53,7 @@ public final class BuildDiagnostics {
         this.processPssKb = processPssKb;
         this.processPid = processPid;
         this.requestedWorkerCount = requestedWorkerCount;
-        this.effectiveWorkerCount = effectiveWorkerCount;
+        this.configuredWorkerCount = configuredWorkerCount;
     }
 
     public static BuildDiagnostics success(String message) {
@@ -153,17 +153,17 @@ public final class BuildDiagnostics {
         return processPid;
     }
 
-    public BuildDiagnostics withWorkerCounts(int requested, int effective) {
+    public BuildDiagnostics withWorkerConfiguration(int requested, int configured) {
         return new BuildDiagnostics(category, phase, message, exceptionClass, heapUsedBytes,
-                heapMaxBytes, processPssKb, processPid, requested, effective);
+                heapMaxBytes, processPssKb, processPid, requested, configured);
     }
 
     public int getRequestedWorkerCount() {
         return requestedWorkerCount;
     }
 
-    public int getEffectiveWorkerCount() {
-        return effectiveWorkerCount;
+    public int getConfiguredWorkerCount() {
+        return configuredWorkerCount;
     }
 
     public boolean isDeviceResourceFailure() {
@@ -182,7 +182,7 @@ public final class BuildDiagnostics {
         bundle.putLong(KEY_PSS, processPssKb);
         bundle.putInt(KEY_PROCESS_PID, processPid);
         bundle.putInt(KEY_REQUESTED_WORKERS, requestedWorkerCount);
-        bundle.putInt(KEY_EFFECTIVE_WORKERS, effectiveWorkerCount);
+        bundle.putInt(KEY_CONFIGURED_WORKERS, configuredWorkerCount);
         return bundle;
     }
 
@@ -198,6 +198,6 @@ public final class BuildDiagnostics {
                 bundle.getLong(KEY_PSS, -1),
                 bundle.getInt(KEY_PROCESS_PID, -1),
                 bundle.getInt(KEY_REQUESTED_WORKERS, -1),
-                bundle.getInt(KEY_EFFECTIVE_WORKERS, -1));
+                bundle.getInt(KEY_CONFIGURED_WORKERS, -1));
     }
 }

@@ -36,8 +36,8 @@ public final class BuildObservabilityTest {
         observability.setToolchainVersion("r8", "test-version");
         observability.recordPhase("resourceCompilation", 73);
         observability.recordCompilerInvocation(new CompilerInvocationMetrics("r8", 19,
-                2, null, 3, null, null, 4, 4, null, null, 0, null, null,
-                "test-version", null));
+                2, null, 3, null, null, 4, null, null, null, 0, null, null,
+                "test-version", null, null, null, null, 4));
         observability.recordMemoryBoundary("after_r8");
         observability.finish("cancelled", "cancelled");
 
@@ -46,7 +46,8 @@ public final class BuildObservabilityTest {
                 "toolchainVersions", "backend", "projectClassification", "buildResult",
                 "phaseTimings", "memory", "workers", "dependencyStatistics",
                 "cacheStatistics", "dexInventory", "apkAabInventory",
-                "publishedArtifactHashes", "transactionTimings", "retryInformation")) {
+                "compilerInvocationCounts", "publishedArtifactHashes", "transactionTimings",
+                "retryInformation", "instrumentationOutputWriteFailures")) {
             assertTrue("Missing schema field: " + required, record.has(required));
         }
         assertEquals(BuildObservability.SCHEMA_VERSION,
@@ -162,16 +163,16 @@ public final class BuildObservabilityTest {
     }
 
     @Test
-    public void cacheMissProcessingTimeSumsActualHotSpotChildInvocations() throws Exception {
+    public void cacheMissRecordsInvocationTimeWithoutCallingItInputProcessing() throws Exception {
         BuildObservability observability = new BuildObservability(
                 temporaryFolder.newFolder("cache-processing-time"));
         observability.recordCacheLookup(false, 11, 17, -1, false);
         observability.recordCompilerInvocation(new CompilerInvocationMetrics("hotspot-r8", 37,
-                2, null, 3, 1, 50L, 4, 4, null, false, 0, 0, 37L,
-                "r8-test", false, "jdk-test", 128L * 1024L * 1024L, null));
+                2, null, 3, 1, 50L, 4, null, null, false, 0, 0, 37L,
+                "r8-test", false, "jdk-test", 128L * 1024L * 1024L, null, 4));
         observability.recordCompilerInvocation(new CompilerInvocationMetrics("hotspot-r8", 23,
-                2, null, 3, 1, 50L, 4, 1, null, false, 1, 0, 23L,
-                "r8-test", false, "jdk-test", 128L * 1024L * 1024L, null));
+                2, null, 3, 1, 50L, 4, null, null, false, 1, 0, 23L,
+                "r8-test", false, "jdk-test", 128L * 1024L * 1024L, null, 1));
         observability.finish("success", null);
 
         JsonObject record = readRecord(observability.getOutputFile());
@@ -179,7 +180,170 @@ public final class BuildObservabilityTest {
         assertEquals(1, cache.get("misses").getAsInt());
         assertEquals(11, cache.get("preparationNanos").getAsLong());
         assertEquals(17, cache.get("lookupNanos").getAsLong());
-        assertEquals(60, cache.get("unreusedInputProcessingNanos").getAsLong());
+        assertEquals(60, cache.get("cacheMissCompilerInvocationNanos").getAsLong());
+        assertTrue(cache.get("unreusedInputProcessingNanos").isJsonNull());
+        assertTrue(record.getAsJsonObject("dependencyStatistics")
+                .get("unreusedInputProcessingNanos").isJsonNull());
+        JsonArray invocations = record.getAsJsonObject("phaseTimings")
+                .getAsJsonArray("compilerInvocations");
+        assertEquals(0, invocations.get(0).getAsJsonObject().get("retryCount").getAsInt());
+        assertEquals(1, invocations.get(1).getAsJsonObject().get("retryCount").getAsInt());
+        JsonObject retry = record.getAsJsonObject("retryInformation");
+        assertEquals(1, retry.get("retryCount").getAsInt());
+        assertEquals(0, retry.get("lastChildExitCode").getAsInt());
+    }
+
+    @Test
+    public void unknownCacheStateDoesNotBecomeAReportedMiss() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("unknown-cache-state"));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("hotspot-r8", 37,
+                2, null, 3, 1, 50L, 4, null, null, null, 0, 0, 37L,
+                "r8-test", false, "jdk-test", 128L * 1024L * 1024L, null, 4));
+        observability.finish("success", null);
+
+        JsonObject record = readRecord(observability.getOutputFile());
+        JsonObject cache = record.getAsJsonObject("cacheStatistics");
+        assertTrue(cache.get("misses").isJsonNull());
+        assertTrue(cache.get("cacheMissCompilerInvocationNanos").isJsonNull());
+        assertTrue(cache.get("unknownLookupOutcomes").isJsonNull());
+        assertTrue(record.getAsJsonObject("phaseTimings").getAsJsonArray("compilerInvocations")
+                .get(0).getAsJsonObject().get("cacheHit").isJsonNull());
+    }
+
+    @Test
+    public void unknownCacheLookupOutcomesRemainNullAndAreCountedExplicitly() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("unknown-cache-outcomes"));
+        observability.recordCacheLookup(null, 11, 17, -1, null);
+        observability.finish("success", null);
+
+        JsonObject cache = readRecord(observability.getOutputFile())
+                .getAsJsonObject("cacheStatistics");
+        assertTrue(cache.get("hits").isJsonNull());
+        assertTrue(cache.get("misses").isJsonNull());
+        assertTrue(cache.get("reuseCount").isJsonNull());
+        assertTrue(cache.get("invalidationEvents").isJsonNull());
+        assertEquals(1, cache.get("unknownLookupOutcomes").getAsInt());
+        assertEquals(1, cache.get("unknownInvalidationOutcomes").getAsInt());
+        assertEquals(11, cache.get("preparationNanos").getAsLong());
+        assertEquals(17, cache.get("lookupNanos").getAsLong());
+    }
+
+    @Test
+    public void dependencyStatisticsIdentifyTheLastNonMergeCompilerInvocation() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("dependency-statistics-scope"));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics(
+                "d8-class-compilation", 10, 3, 5, 2, 1, 100L,
+                null, null, null, null, 0, null, null, "d8-test", null));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics(
+                "d8-dex-merge", 5, 1, null, null, 1, 50L,
+                null, null, null, null, 0, null, null, "d8-test", null));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics(
+                "r8", 20, 4, 7, 6, 2, 200L,
+                3, null, 1, null, 0, null, null, "r8-test", null,
+                null, null, null, 2));
+        observability.finish("success", null);
+
+        JsonObject dependencies = readRecord(observability.getOutputFile())
+                .getAsJsonObject("dependencyStatistics");
+        assertEquals("r8", dependencies.get("measuredForCompiler").getAsString());
+        assertEquals(4, dependencies.get("programInputCount").getAsInt());
+        assertEquals(7, dependencies.get("programClassCount").getAsInt());
+        assertEquals(6, dependencies.get("dependencyCount").getAsInt());
+    }
+
+    @Test
+    public void workerConfigurationIsAttributedAndObservedConcurrencyIsAHighWaterMark()
+            throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("worker-statistics"));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("r8", 10,
+                1, null, 0, 1, 100L, 4, null, 2, null, 0, null, null,
+                "r8-test", null, null, null, null, 3));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("r8", 10,
+                1, null, 0, 1, 100L, 2, null, 1, null, 0, null, null,
+                "r8-test", null, null, null, null, 1));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("d8-dex-merge", 5,
+                1, null, null, 1, 50L, null, null, null, null, 0, null, null,
+                "d8-test", null));
+        observability.finish("success", null);
+
+        JsonObject workers = readRecord(observability.getOutputFile())
+                .getAsJsonObject("workers");
+        JsonArray invocations = readRecord(observability.getOutputFile())
+                .getAsJsonObject("phaseTimings").getAsJsonArray("compilerInvocations");
+        assertEquals(2, workers.get("requested").getAsInt());
+        assertTrue(workers.get("effectiveConfiguration").isJsonNull());
+        assertEquals(1, workers.get("configuredWorkers").getAsInt());
+        assertEquals("r8", workers.get("configurationForCompiler").getAsString());
+        assertEquals(2, workers.get("observedMaximumConcurrentWorkers").getAsInt());
+        assertEquals("r8", workers.get("observedForCompiler").getAsString());
+        assertTrue(invocations.get(0).getAsJsonObject().get("effectiveWorkers").isJsonNull());
+        assertEquals(3, invocations.get(0).getAsJsonObject()
+                .get("configuredWorkers").getAsInt());
+        assertEquals(2, invocations.get(0).getAsJsonObject()
+                .get("observedMaximumConcurrentWorkers").getAsInt());
+    }
+
+    @Test
+    public void hotspotThreadArgumentIsConfiguredNotEffectiveOrObservedConcurrency()
+            throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("hotspot-worker-configuration"));
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("hotspot-r8", 10,
+                1, null, 0, 1, 16L, 4, null, null, false, 0, 0, 10L,
+                "r8-test", true, "jdk-test", 128L * 1024L * 1024L, null, 2));
+        observability.finish("success", null);
+
+        JsonObject record = readRecord(observability.getOutputFile());
+        JsonObject invocation = record.getAsJsonObject("phaseTimings")
+                .getAsJsonArray("compilerInvocations").get(0).getAsJsonObject();
+        JsonObject workers = record.getAsJsonObject("workers");
+        assertTrue(invocation.get("effectiveWorkers").isJsonNull());
+        assertTrue(invocation.get("observedMaximumConcurrentWorkers").isJsonNull());
+        assertEquals(2, invocation.get("configuredWorkers").getAsInt());
+        assertTrue(workers.get("effectiveConfiguration").isJsonNull());
+        assertEquals(2, workers.get("configuredWorkers").getAsInt());
+        assertTrue(workers.get("observedMaximumConcurrentWorkers").isJsonNull());
+        assertTrue(workers.get("observedForCompiler").isJsonNull());
+    }
+
+    @Test
+    public void totalBuildDurationIncludesTheFinalBoundarySample() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("final-memory-boundary"));
+        observability.recordMemoryBoundary("build_start");
+        observability.finish("success", null);
+
+        JsonObject record = readRecord(observability.getOutputFile());
+        long totalDuration = record.getAsJsonObject("phaseTimings")
+                .get("totalBuildDurationNanos").getAsLong();
+        JsonArray samples = record.getAsJsonObject("memory").getAsJsonObject("parentProcess")
+                .getAsJsonArray("samples");
+        long finalSampleElapsed = samples.get(samples.size() - 1).getAsJsonObject()
+                .get("elapsedNanos").getAsLong();
+        assertTrue(totalDuration >= finalSampleElapsed);
+    }
+
+    @Test
+    public void reportedParentRssMatchesIndependentLinuxProcSelfSample() throws Exception {
+        File procStatus = new File("/proc/self/status");
+        if (!procStatus.isFile()) return;
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("independent-rss"));
+        observability.recordMemoryBoundary("independent_rss_check");
+        observability.finish("success", null);
+
+        JsonArray samples = readRecord(observability.getOutputFile())
+                .getAsJsonObject("memory").getAsJsonObject("parentProcess")
+                .getAsJsonArray("samples");
+        long reportedRssBytes = samples.get(0).getAsJsonObject().get("rssBytes").getAsLong();
+        long independentRssBytes = readLinuxRssBytes(procStatus);
+        long differenceBytes = Math.abs(reportedRssBytes - independentRssBytes);
+        assertTrue("reported RSS should describe the application process, not its child",
+                differenceBytes < 64L * 1024L * 1024L);
     }
 
     private static File write(File file, String text) throws Exception {
@@ -192,5 +356,16 @@ public final class BuildObservabilityTest {
     private static JsonObject readRecord(File file) throws Exception {
         return JsonParser.parseString(Files.readString(file.toPath(), StandardCharsets.UTF_8))
                 .getAsJsonObject();
+    }
+
+    private static long readLinuxRssBytes(File status) throws Exception {
+        for (String line : Files.readAllLines(status.toPath(), StandardCharsets.US_ASCII)) {
+            if (line.startsWith("VmRSS:")) {
+                String[] parts = line.trim().split("\\s+");
+                assertEquals("kB", parts[2]);
+                return Long.parseLong(parts[1]) * 1024L;
+            }
+        }
+        throw new AssertionError("VmRSS is unavailable in /proc/self/status");
     }
 }

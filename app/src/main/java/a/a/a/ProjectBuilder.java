@@ -340,8 +340,6 @@ public class ProjectBuilder {
             public void onCompilerInvocation(CompilerInvocationMetrics metrics) {
                 withBuildObservability(observability -> {
                     observability.recordCompilerInvocation(metrics);
-                    observability.recordWorkerConfiguration(metrics.requestedWorkers,
-                            metrics.effectiveWorkers, metrics.observedMaximumConcurrentWorkers);
                     observability.recordMemoryBoundary(metrics.compiler + "_end");
                     observability.flush();
                 });
@@ -1586,7 +1584,7 @@ public class ProjectBuilder {
                     + " processPssKb=" + diagnostics.getProcessPssKb()
                     + " processPid=" + diagnostics.getProcessPid()
                     + " requestedWorkerThreads=" + diagnostics.getRequestedWorkerCount()
-                    + " effectiveWorkerThreads=" + diagnostics.getEffectiveWorkerCount());
+                    + " configuredWorkerThreads=" + diagnostics.getConfiguredWorkerCount());
             try {
                 FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
                 crashlytics.setCustomKey("r8_result_category", diagnostics.getCategory());
@@ -1595,8 +1593,8 @@ public class ProjectBuilder {
                 crashlytics.setCustomKey("r8_result_process_pss_kb", diagnostics.getProcessPssKb());
                 crashlytics.setCustomKey("r8_requested_worker_threads",
                         diagnostics.getRequestedWorkerCount());
-                crashlytics.setCustomKey("r8_effective_worker_threads",
-                        diagnostics.getEffectiveWorkerCount());
+                crashlytics.setCustomKey("r8_configured_worker_threads",
+                        diagnostics.getConfiguredWorkerCount());
             } catch (Throwable ignored) {
             }
             if (!result.isSuccess()) {

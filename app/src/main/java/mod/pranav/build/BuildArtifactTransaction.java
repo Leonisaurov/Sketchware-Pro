@@ -1055,12 +1055,14 @@ public final class BuildArtifactTransaction implements AutoCloseable {
             ReentrantLock processLock = PROCESS_LOCKS.computeIfAbsent(key,
                     ignored -> new ReentrantLock(true));
             long processWaitStartNanos = -1;
+            boolean waitRecorded = false;
             try {
                 while (true) {
                     long attemptStartNanos = System.nanoTime();
                     if (processLock.tryLock(50, TimeUnit.MILLISECONDS)) {
                         if (processWaitStartNanos >= 0) {
                             recordWaitNanos.accept(System.nanoTime() - processWaitStartNanos);
+                            waitRecorded = true;
                         }
                         break;
                     }
@@ -1077,7 +1079,10 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for build publication lock", error);
             }
-            if (processLock.getHoldCount() > 1) return new Lease(processLock, null, null, true);
+            if (processLock.getHoldCount() > 1) {
+                if (!waitRecorded) recordWaitNanos.accept(0L);
+                return new Lease(processLock, null, null, true);
+            }
 
             File parent = lockFile.getParentFile();
             if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
@@ -1107,7 +1112,9 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                     if (lock != null) {
                         if (fileWaitStartNanos >= 0) {
                             recordWaitNanos.accept(System.nanoTime() - fileWaitStartNanos);
+                            waitRecorded = true;
                         }
+                        if (!waitRecorded) recordWaitNanos.accept(0L);
                         return new Lease(processLock, file, lock, false);
                     }
                     if (fileWaitStartNanos < 0) fileWaitStartNanos = attemptStartNanos;

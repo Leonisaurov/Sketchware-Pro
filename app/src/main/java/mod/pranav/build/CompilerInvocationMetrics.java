@@ -1,6 +1,6 @@
 package mod.pranav.build;
 
-/** Observed details for one D8 or R8 invocation; unavailable values are null. */
+/** Observed details for one D8/R8 invocation or HotSpot child attempt; unavailable values are null. */
 public final class CompilerInvocationMetrics {
     public final String compiler;
     public final long durationNanos;
@@ -21,6 +21,7 @@ public final class CompilerInvocationMetrics {
     public final String runtimeVersion;
     public final Long childHeapConfiguredBytes;
     public final String failureCategory;
+    public final Integer configuredWorkers;
 
     public CompilerInvocationMetrics(String compiler, long durationNanos,
             Integer programInputCount, Integer programClassCount, Integer dependencyCount,
@@ -69,6 +70,21 @@ public final class CompilerInvocationMetrics {
             Boolean cacheHit, Integer retryCount, Integer childExitCode,
             Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
             String runtimeVersion, Long childHeapConfiguredBytes, String failureCategory) {
+        this(compiler, durationNanos, programInputCount, programClassCount, dependencyCount,
+                outputDexCount, outputDexBytes, requestedWorkers, effectiveWorkers,
+                observedMaximumConcurrentWorkers, cacheHit, retryCount, childExitCode,
+                childElapsedMillis, compilerVersion, compactHeadersConfigured, runtimeVersion,
+                childHeapConfiguredBytes, failureCategory, null);
+    }
+
+    public CompilerInvocationMetrics(String compiler, long durationNanos,
+            Integer programInputCount, Integer programClassCount, Integer dependencyCount,
+            Integer outputDexCount, Long outputDexBytes, Integer requestedWorkers,
+            Integer effectiveWorkers, Integer observedMaximumConcurrentWorkers,
+            Boolean cacheHit, Integer retryCount, Integer childExitCode,
+            Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
+            String runtimeVersion, Long childHeapConfiguredBytes, String failureCategory,
+            Integer configuredWorkers) {
         this.compiler = compiler;
         this.durationNanos = Math.max(0, durationNanos);
         this.programInputCount = programInputCount;
@@ -88,5 +104,6 @@ public final class CompilerInvocationMetrics {
         this.runtimeVersion = runtimeVersion;
         this.childHeapConfiguredBytes = childHeapConfiguredBytes;
         this.failureCategory = failureCategory;
+        this.configuredWorkers = configuredWorkers;
     }
 }

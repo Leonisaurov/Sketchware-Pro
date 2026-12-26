@@ -155,7 +155,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             assertNotNull("ProjectBuilder did not retain ART diagnostics", artDiagnostics);
             assertEquals(artDiagnostics.getMessage(), BuildDiagnostics.SUCCESS,
                     artDiagnostics.getCategory());
-            assertEffectiveWorkers(artDiagnostics);
+            assertConfiguredWorkers(artDiagnostics);
             Set<String> artDexClasses = readDexClasses(dexDirectory);
             assertTrue("ART produced no DEX classes", !artDexClasses.isEmpty());
             assertTrue("ART mapping is empty or missing",
@@ -180,7 +180,7 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             assertNotNull("ProjectBuilder did not retain HotSpot diagnostics", hotspotDiagnostics);
             assertEquals(hotspotDiagnostics.getMessage(), BuildDiagnostics.SUCCESS,
                     hotspotDiagnostics.getCategory());
-            assertEffectiveWorkers(hotspotDiagnostics);
+            assertConfiguredWorkers(hotspotDiagnostics);
             assertEquals("ART and HotSpot used different requested worker counts",
                     artDiagnostics.getRequestedWorkerCount(),
                     hotspotDiagnostics.getRequestedWorkerCount());
@@ -590,9 +590,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 "ProjectBuilder.runR8 only; Java/resources/APK assembly/signing excluded");
         results.put("workers", new JSONObject()
                 .put("artRequested", artDiagnostics.getRequestedWorkerCount())
-                .put("artEffective", artDiagnostics.getEffectiveWorkerCount())
+                .put("artConfigured", artDiagnostics.getConfiguredWorkerCount())
                 .put("hotspotRequested", hotspotDiagnostics.getRequestedWorkerCount())
-                .put("hotspotEffective", hotspotDiagnostics.getEffectiveWorkerCount()));
+                .put("hotspotConfigured", hotspotDiagnostics.getConfiguredWorkerCount()));
         results.put("timingsMs", new JSONObject()
                 .put("artColdR8", artColdMs)
                 .put("hotspotColdR8", hotspotColdMs)
@@ -607,10 +607,11 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 .put("hotspotHeapLimitBytes", jsonValue(hotspotDiagnostics.getHeapMaxBytes()))
                 .put("hotspotPssAtCompletionKb", jsonValue(
                         hotspotDiagnostics.getProcessPssKb()))
-                .put("peakHeapBytes", JSONObject.NULL)
-                .put("peakCompilerPssKb", JSONObject.NULL)
-                .put("peakApplicationPssKb", JSONObject.NULL)
-                .put("peakCombinedPssKb", JSONObject.NULL));
+                .put("maxObservedBoundaryParentHeapUsedBytes", JSONObject.NULL)
+                .put("maxObservedBoundaryParentPssKb", JSONObject.NULL)
+                .put("childRssBytes", JSONObject.NULL)
+                .put("childPssKb", JSONObject.NULL)
+                .put("childHeapUsedBytes", JSONObject.NULL));
         results.put("gcOverheadMs", JSONObject.NULL);
         results.put("cache", new JSONObject()
                 .put("storageBytesAfterWorkflow", cacheStorageBytes)
@@ -628,18 +629,18 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         return value < 0 ? JSONObject.NULL : value;
     }
 
-    private static void assertEffectiveWorkers(BuildDiagnostics diagnostics) {
+    private static void assertConfiguredWorkers(BuildDiagnostics diagnostics) {
         assertTrue("Compiler did not report its requested worker count",
                 diagnostics.getRequestedWorkerCount() > 0);
-        assertTrue("Compiler did not report its effective worker count",
-                diagnostics.getEffectiveWorkerCount() > 0);
+        assertTrue("Compiler did not report its configured worker count",
+                diagnostics.getConfiguredWorkerCount() > 0);
         assertTrue("Memory policy raised the requested worker count",
-                diagnostics.getEffectiveWorkerCount() <= diagnostics.getRequestedWorkerCount());
+                diagnostics.getConfiguredWorkerCount() <= diagnostics.getRequestedWorkerCount());
         BuildDiagnostics restored = BuildDiagnostics.fromBundle(diagnostics.toBundle());
         assertEquals("Worker count was lost from compiler diagnostics IPC",
                 diagnostics.getRequestedWorkerCount(), restored.getRequestedWorkerCount());
-        assertEquals("Effective worker count was lost from compiler diagnostics IPC",
-                diagnostics.getEffectiveWorkerCount(), restored.getEffectiveWorkerCount());
+        assertEquals("Configured worker count was lost from compiler diagnostics IPC",
+                diagnostics.getConfiguredWorkerCount(), restored.getConfiguredWorkerCount());
     }
 
     private static void stageGeneratedApk(File generatedApk, File stagedApk) throws Exception {

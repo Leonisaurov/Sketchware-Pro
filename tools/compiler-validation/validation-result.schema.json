@@ -6,7 +6,7 @@
   "required": [
     "schemaVersion", "buildIdentifier", "comparisonGroup", "runRole",
     "projectClassification", "inputManifestSha256", "inputHashes", "snapshotUnchanged",
-    "buildResult", "artifacts", "instrumentation"
+    "buildResult", "artifacts", "publishedArtifactHashesMatch", "instrumentation"
   ],
   "properties": {
     "schemaVersion": {"const": 1},
@@ -27,6 +27,7 @@
       }
     },
     "artifacts": {"type": "array"},
+    "publishedArtifactHashesMatch": {"type": "boolean"},
     "instrumentation": {"type": ["object", "null"]}
   },
   "additionalProperties": false

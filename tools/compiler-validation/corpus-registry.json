@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "snapshots": [
+    {
+      "projectId": "opencore-sw-1.0.2",
+      "status": "external_unclassified_pending_payload_decoder_and_asset_review",
+      "sourceUrl": "https://github.com/ragedriver/OpenCore/blob/6d3ca44df4f474aea262429023627d78e1859971/source/sketchware-pro/OpenCore%20v1.0.2.swb",
+      "repository": "https://github.com/ragedriver/OpenCore",
+      "revision": {
+        "branch": "main",
+        "commit": "6d3ca44df4f474aea262429023627d78e1859971",
+        "currentMainHeadAtLookup": "fd3badc30dec9db5bdd793550ba16333d1531b27",
+        "path": "source/sketchware-pro/OpenCore v1.0.2.swb",
+        "gitBlobSha1": "79a7f39b50100ab3dffb86fc577fbf9948265825"
+      },
+      "license": {
+        "spdxId": "AGPL-3.0",
+        "licensePath": "LICENSE",
+        "licenseGitBlobSha1": "0ad25db4bd1d86c452db3f9602ccdbe172438f52",
+        "redistributionNotes": "The repository root LICENSE is AGPL-3.0 and the README directs Sketchware Pro users to the backup. Embedded image rights were not separately reviewed. No binary is copied into or redistributed from this repository."
+      },
+      "input": {
+        "format": "swb_zip",
+        "sizeBytes": 225809,
+        "sha256": "420d403c12ad6ec9740528f57079eaea546d5aba74532b7fad0b208f26c8b21d",
+        "archiveEntries": 24,
+        "zipIntegrity": "passed",
+        "storedInRepository": false
+      },
+      "sourceInventory": {
+        "activityViewLogicInventory": "not_decoded;_record_counts_unknown",
+        "customBlockCount": 4,
+        "resourceIconFileCount": 1,
+        "resourceImageFileCount": 4,
+        "resourceSoundFiles": 0,
+        "fontFiles": 0,
+        "emptyLocalLibraryArrayVerified": true,
+        "emptyPermissionArrayVerified": true
+      },
+      "dependencies": {
+        "builtInLibraryInventory": "unavailable_data_library_is_opaque",
+        "dataLibraryBytes": 736,
+        "builtInLibraryPayloadStringMatches": ["admob", "compat", "firebaseDB", "googleMap"],
+        "builtInLibraryActivationStates": "unknown; markers found in opaque decrypted payload",
+        "localLibraryCount": 0,
+        "admobUnitIdPatternMatches": 4,
+        "distinctAdmobUnitIdPatternMatches": 1,
+        "standardGoogleTestAdmobUnitIdMatches": 4,
+        "credentialHeuristicMatches": {
+          "googleApiKeyShape": 0,
+          "awsAccessIdShape": 0,
+          "privateKeyMarker": 0
+        },
+        "credentialReview": "Heuristic scan covered decoded text from project/data entries; no matched Google API key, AWS access-ID, or private-key marker. Four AdMob patterns all match one standard Google test unit ID. This is not a proof that no other secrets exist."
+      },
+      "projectSize": {
+        "compressedArchiveBytes": 225809,
+        "dataFilePayloadBytes": 320,
+        "viewPayloadBytes": 143056,
+        "logicPayloadBytes": 6496,
+        "resourceDataPayloadBytes": 320,
+        "builtInLibraryPayloadBytes": 736,
+        "javaPayloadBytes": 0,
+        "customBlockJsonBytes": 941,
+        "projectMetadataSketchwareVersion": 150,
+        "projectMinSdk": 21,
+        "projectTargetSdk": 33,
+        "projectJavaVersion": 11,
+        "projectDexer": "D8"
+      },
+      "classification": {
+        "value": "unclassified",
+        "justification": "The compressed input size and four custom blocks are known, but activity/view/logic counts, built-in dependency inventory, compiled class count, and D8/R8 workload cannot be decoded from the opaque payloads. Size alone is insufficient to label this small, medium, or large."
+      },
+      "requiredToolchainConfiguration": {
+        "importer": "Sketchware Pro BackupFactory SWB restore path; payload import not executed in this VM",
+        "androidApi": null,
+        "projectMinSdk": 21,
+        "projectTargetSdk": 33,
+        "projectJavaVersion": 11,
+        "projectDexer": "D8",
+        "appVersion": "Record the exact version used by each run",
+        "r8AndD8Versions": "Record the exact bundled versions used by each run",
+        "backendForComparableProductionRuns": "ART default",
+        "hotspot": "Experimental only; do not compare with ART runs",
+        "networkOrRuntimeExecution": "Not required for compilation; do not launch the generated application or call project services"
+      },
+      "validation": {
+        "sourceTreeAndBlobVerified": true,
+        "archiveStructureInspected": true,
+        "encryptedProjectMapDecodedWithoutRunningProjectCode": true,
+        "projectPayloadRecordsDecoded": false,
+        "deviceRestoreTested": false,
+        "compiled": false,
+        "baselineOrCandidateResults": false,
+        "binaryCommitted": false
+      },
+      "limitations": [
+        "The binary remains external-only; acquire it from the pinned URL and verify the recorded SHA-256 before use.",
+        "The repository-level AGPL-3.0 is explicit, but embedded image licensing was not independently reviewed; no binary is mirrored here.",
+        "All four AdMob-pattern matches were the same standard test ID; other library activation states and service configuration remain unknown.",
+        "The old project metadata version 150 may require importer migration; compatibility was not tested on an Android device.",
+        "Activity, view, logic, resource-reference, and built-in dependency inventory is opaque and must not be inferred from compressed file sizes.",
+        "The candidate is unclassified and cannot yet be used as a small/medium/large corpus result; no other licensed medium/large snapshot is registered."
+      ]
+    }
+  ],
+  "missingCorpusRequirements": {
+    "medium": "Supply a reproducible snapshot with multiple screens/resources and real dependencies, a pinned public origin and immutable revision, an explicit redistribution license for embedded assets, no credentials/private resources, and sufficient metadata to import without executing generated code.",
+    "large": "Supply an authorized substantial project with measured input/class/resource/dependency inventory that exercises D8/R8, a pinned immutable revision and SHA-256, clear asset redistribution rights, and no private credentials or unavailable libraries."
+  }
+}

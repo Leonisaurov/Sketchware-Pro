@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import uuid
+import zipfile
 from pathlib import Path, PurePosixPath
 
 
@@ -24,7 +25,8 @@ REQUIRED_OBSERVABILITY_FIELDS = {
     "schemaVersion", "buildIdentifier", "toolchainVersions", "backend",
     "projectClassification", "buildResult", "phaseTimings", "memory", "workers",
     "dependencyStatistics", "cacheStatistics", "dexInventory", "apkAabInventory",
-    "transactionTimings", "retryInformation",
+    "compilerInvocationCounts", "publishedArtifactHashes", "transactionTimings",
+    "retryInformation", "instrumentationOutputWriteFailures",
 }
 
 
@@ -144,13 +146,29 @@ def validate_manifest(manifest, snapshot):
 def validate_instrumentation(record):
     if not isinstance(record, dict) or not REQUIRED_OBSERVABILITY_FIELDS.issubset(record):
         return False
-    if record.get("schemaVersion") != OBSERVABILITY_VERSION:
+    if type(record.get("schemaVersion")) is not int \
+            or record["schemaVersion"] != OBSERVABILITY_VERSION:
+        return False
+    try:
+        build_identifier = record["buildIdentifier"]
+        if not isinstance(build_identifier, str) \
+                or str(uuid.UUID(build_identifier)) != build_identifier:
+            return False
+    except (AttributeError, TypeError, ValueError):
         return False
     result = record.get("buildResult")
     phases = record.get("phaseTimings")
     memory = record.get("memory")
+    object_fields = ("toolchainVersions", "workers", "dependencyStatistics",
+                     "cacheStatistics", "dexInventory", "apkAabInventory",
+                     "compilerInvocationCounts", "transactionTimings", "retryInformation")
+    write_failures = record.get("instrumentationOutputWriteFailures")
+    published_artifacts = record.get("publishedArtifactHashes")
     return (isinstance(result, dict)
             and result.get("status") in {"running", "success", "failed", "cancelled"}
+            and "failureCategory" in result
+            and (result["failureCategory"] is None
+                 or isinstance(result["failureCategory"], str))
             and isinstance(phases, dict)
             and isinstance(phases.get("compilerInvocations"), list)
             and isinstance(memory, dict)
@@ -158,17 +176,50 @@ def validate_instrumentation(record):
             and memory["parentProcess"].get("role") == "parent_application_process"
             and isinstance(memory.get("childCompilerProcess"), dict)
             and memory["childCompilerProcess"].get("role") == "child_compiler_process"
-            and isinstance(record.get("compilerInvocationCounts"), dict)
-            and isinstance(record.get("publishedArtifactHashes"), list))
+            and isinstance(memory.get("gc"), dict)
+            and all(isinstance(record.get(field), dict) for field in object_fields)
+            and isinstance(record.get("backend"), str)
+            and isinstance(record.get("projectClassification"), str)
+            and isinstance(published_artifacts, list)
+            and all(isinstance(item, dict)
+                    and item.get("role") in ARTIFACT_ROLES
+                    and isinstance(item.get("sizeBytes"), int)
+                    and not isinstance(item.get("sizeBytes"), bool)
+                    and item["sizeBytes"] >= 0
+                    and isinstance(item.get("sha256"), str)
+                    and SHA256_RE.fullmatch(item["sha256"])
+                    for item in published_artifacts)
+            and isinstance(write_failures, int) and not isinstance(write_failures, bool)
+            and write_failures >= 0)
+
+
+def archive_is_valid(path, role):
+    try:
+        with zipfile.ZipFile(path) as archive:
+            if archive.testzip() is not None:
+                return False
+            names = set(archive.namelist())
+    except (OSError, RuntimeError, zipfile.BadZipFile):
+        return False
+    if role == "apk":
+        return ("AndroidManifest.xml" in names
+                and any(re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", name)
+                        for name in names))
+    if role == "aab":
+        return ("BundleConfig.pb" in names
+                and "base/manifest/AndroidManifest.xml" in names)
+    return False
 
 
 def artifact_hash(path, role):
     if path.is_symlink() or not path.exists():
         return None
     if path.is_file():
-        if role == "apk" and path.suffix.lower() != ".apk":
+        if role == "apk" and (path.suffix.lower() != ".apk"
+                               or not archive_is_valid(path, role)):
             return None
-        if role == "aab" and path.suffix.lower() != ".aab":
+        if role == "aab" and (path.suffix.lower() != ".aab"
+                               or not archive_is_valid(path, role)):
             return None
         if role == "dex_set":
             return None
@@ -178,20 +229,46 @@ def artifact_hash(path, role):
     if role != "dex_set":
         return None
     entries = []
-    for child in sorted(path.rglob("*")):
+    dex_files = []
+    for child in sorted(path.rglob("*"), key=lambda item:
+                        item.relative_to(path).as_posix().encode("utf-16-be")):
         if child.is_symlink():
             return None
-        if child.is_file():
-            if not child.name.endswith(".dex"):
-                continue
-            entries.append({"path": child.relative_to(path).as_posix(), "kind": "file",
-                            "mode": stat.S_IMODE(child.stat().st_mode),
-                            "sizeBytes": child.stat().st_size,
-                            "sha256": sha256_file(child)})
-    if not entries:
+        if not child.is_file():
+            continue
+        entries.append(child)
+        if child.parent == path and re.fullmatch(
+                r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", child.name):
+            dex_files.append(child)
+    if not dex_files:
         return None
-    return {"sizeBytes": sum(item["sizeBytes"] for item in entries),
-            "sha256": inventory_digest(entries)}
+    digest = hashlib.sha256()
+    for child in entries:
+        relative = child.relative_to(path).as_posix().encode("utf-8")
+        size = child.stat().st_size
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(size.to_bytes(8, "big"))
+        with child.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+    return {"sizeBytes": sum(child.stat().st_size for child in dex_files),
+            "sha256": digest.hexdigest()}
+
+
+def published_artifact_hashes_match(published_artifacts, artifact_results):
+    unmatched = list(published_artifacts)
+    for artifact in artifact_results:
+        if not artifact["verified"]:
+            return False
+        match = next((index for index, published in enumerate(unmatched)
+                      if published["role"] == artifact["role"]
+                      and published["sizeBytes"] == artifact["sizeBytes"]
+                      and published["sha256"] == artifact["sha256"]), None)
+        if match is None:
+            return False
+        unmatched.pop(match)
+    return not unmatched
 
 
 def atomic_write_json(path, value):
@@ -270,6 +347,8 @@ def run_validation(manifest_path, snapshot, result_dir, run_role, comparison_gro
         artifact_results.append({"role": expected["role"], "verified": details is not None,
                                  "sizeBytes": details["sizeBytes"] if details else None,
                                  "sha256": details["sha256"] if details else None})
+    published_hashes_match = instrumentation_valid and published_artifact_hashes_match(
+        instrumentation["publishedArtifactHashes"], artifact_results)
 
     failure_categories = []
     if launch_error:
@@ -280,8 +359,12 @@ def run_validation(manifest_path, snapshot, result_dir, run_role, comparison_gro
         failure_categories.append("input_snapshot_modified")
     if not instrumentation_valid:
         failure_categories.append("instrumentation_missing_or_invalid")
+    elif instrumentation["buildResult"]["status"] != "success":
+        failure_categories.append("instrumentation_build_not_successful")
     if any(not artifact["verified"] for artifact in artifact_results):
         failure_categories.append("expected_artifact_missing")
+    if instrumentation_valid and not published_hashes_match:
+        failure_categories.append("published_artifact_hash_mismatch")
     result = {
         "schemaVersion": RESULT_VERSION,
         "buildIdentifier": str(uuid.uuid4()),
@@ -297,6 +380,7 @@ def run_validation(manifest_path, snapshot, result_dir, run_role, comparison_gro
         "buildResult": {"status": "success" if not failure_categories else "failure",
                          "exitCode": exit_code, "failureCategories": failure_categories},
         "artifacts": artifact_results,
+        "publishedArtifactHashesMatch": bool(published_hashes_match),
         "instrumentation": instrumentation if instrumentation_valid else None,
     }
     atomic_write_json(result_dir / "validation-result.json", result)

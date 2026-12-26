@@ -63,7 +63,10 @@ public final class BuildMemoryBudgetManager {
     }
 
     public static String describe(Context context) {
-        BuildMemoryBudgetPolicy.Budget budget = estimate(context);
+        return describe(estimate(context));
+    }
+
+    public static String describe(BuildMemoryBudgetPolicy.Budget budget) {
         return "R8 budget: pressure=" + budget.pressure
                 + " limit=" + budget.limitingFactor
                 + " available=" + budget.availableMemoryBytes

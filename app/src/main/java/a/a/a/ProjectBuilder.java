@@ -83,6 +83,7 @@ import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.BuildArtifactTransaction;
 import mod.pranav.build.BuildObservability;
 import mod.pranav.build.BuildMemoryBudgetManager;
+import mod.pranav.build.BuildMemoryBudgetPolicy;
 import mod.pranav.build.ApkZipTimestampNormalizer;
 import mod.pranav.build.CompilationFileStaging;
 import mod.pranav.build.CompilationRequest;
@@ -1556,10 +1557,6 @@ public class ProjectBuilder {
                 }
             }
             logShrinkerTelemetry("r8_start");
-            try {
-                LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
-            } catch (Throwable ignored) {
-            }
             LogUtil.d(TAG, "Running R8: " + jars.size() + " program jars, " + config.size()
                     + " config files, requestedThreads=" + proguard.getR8Threads()
                     + ", shrink=" + proguard.isShrinkEnabled()
@@ -1595,7 +1592,36 @@ public class ProjectBuilder {
         final String selectedBackend = r8Backend;
         withBuildObservability(observability -> observability.setBackend(selectedBackend));
         LogUtil.d(TAG, "R8 backend=" + r8Backend);
+        BuildMemoryBudgetPolicy.Budget inputPreparationBudget = null;
         try {
+            if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)) {
+                LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
+            } else {
+                long memoryBudgetStartedNanos = System.nanoTime();
+                try {
+                    inputPreparationBudget = BuildMemoryBudgetManager.estimate(context);
+                    LogUtil.d(TAG, BuildMemoryBudgetManager.describe(inputPreparationBudget));
+                } finally {
+                    recordBuildPhaseDuration("r8InputBudgetPreflight", memoryBudgetStartedNanos);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (inputPreparationBudget != null
+                    && !BuildMemoryBudgetPolicy.allowsCompilationToStart(inputPreparationBudget)) {
+                int requestedWorkers = request.getWorkerCount();
+                int configuredWorkers = BuildMemoryBudgetPolicy.limitWorkers(requestedWorkers,
+                        inputPreparationBudget.recommendedWorkers);
+                String message = "ART R8 was not started: system memory pressure="
+                        + inputPreparationBudget.pressure + ", available="
+                        + inputPreparationBudget.availableMemoryBytes + " bytes, recommended heap "
+                        + "ceiling=" + inputPreparationBudget.recommendedHeapCeilingBytes + " bytes";
+                BuildDiagnostics diagnostics = BuildDiagnostics.memoryBudgetExceeded(message)
+                        .withWorkerConfiguration(requestedWorkers, configuredWorkers);
+                lastR8Diagnostics = diagnostics;
+                throw new CompilerFailureException(diagnostics, null);
+            }
             long inputStartedNanos = startBuildPhase("inputPreparation");
             try {
                 JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));

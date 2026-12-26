@@ -75,6 +75,8 @@ result = json.loads(record_path.read_text(encoding="utf-8"))
 assert result["inputArchive"]["sha256"] == (
     "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e")
 assert result["buildStatus"] == "success"
+assert result["restore"]["durationMillis"] >= 0
+assert result["preparation"]["fromRestoreCompletionToRunClickMillis"] >= 0
 observability = result["observabilityRecord"]
 assert observability["buildResult"]["status"] == "success"
 assert observability["backend"] == expected_backend

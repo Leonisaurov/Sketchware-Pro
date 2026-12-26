@@ -103,6 +103,7 @@ public final class BillingProjectBuilderInstrumentationTest {
         String projectId = lC.b();
 
         // Exercise the same restore option selected by the local_libs confirmation dialog.
+        long restoreStartedMillis = SystemClock.elapsedRealtime();
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
                 new BackupRestoreManager(mainActivity, null)
                         .doRestore(archiveFile.getAbsolutePath(), true));
@@ -118,6 +119,8 @@ public final class BillingProjectBuilderInstrumentationTest {
                         && lC.b(projectId) != null
                         && new File(localLibrary, "classes.jar").isFile()
                         && new File(localLibrary, "classes.dex").isFile());
+        long restoreDurationMillis = SystemClock.elapsedRealtime() - restoreStartedMillis;
+        long preparationStartedMillis = SystemClock.elapsedRealtime();
 
         assertEquals("Restored project metadata did not use the allocated project id",
                 projectId, String.valueOf(lC.b(projectId).get("sc_id")));
@@ -215,6 +218,8 @@ public final class BillingProjectBuilderInstrumentationTest {
         assertFalse("Stale compile log was not cleared before the real build",
                 compileErrorSaver.logFileExists());
         InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
+        long preparationDurationMillis = SystemClock.elapsedRealtime()
+                - preparationStartedMillis;
 
         File observabilityFile = awaitTerminalObservability(observabilityDirectory,
                 previousObservabilityFiles, BUILD_TIMEOUT_MS);
@@ -233,10 +238,14 @@ public final class BillingProjectBuilderInstrumentationTest {
                 .put("sizeBytes", archiveFile.length()));
         result.put("restore", new JSONObject()
                 .put("status", "success")
+                .put("durationMillis", restoreDurationMillis)
                 .put("copyLocalLibraries", true)
                 .put("projectMetadataDecodedByApplication", true)
                 .put("viewAndLogicPayloadsRemainEncrypted", true)
                 .put("builtInLibraryPayloadInventory", JSONObject.NULL));
+        result.put("preparation", new JSONObject()
+                .put("fromRestoreCompletionToRunClickMillis", preparationDurationMillis)
+                .put("includes", "archive verification, project snapshot preparation, and DesignActivity setup"));
         result.put("sourceInventory", sourceInventory);
         result.put("observabilityRecord", observability);
         result.put("observabilityRecordSha256", sha256(observabilityFile));

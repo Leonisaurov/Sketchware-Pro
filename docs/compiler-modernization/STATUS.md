@@ -1441,17 +1441,18 @@ public-domain) notices are present for the PoC.
   the instrumentation runner as the app's decision. It requires the recorded app-process pre-JAR
   gate to reject R8, D8-only invocation, no generated `classes.jar`, rejection diagnostics, and a
   valid transaction/APK/install/launch path. The wrapper captures guest `/proc/meminfo` and refuses
-  the “1-GiB” label if guest `MemTotal` exceeds 1280 MiB.
+  the “1.5-GiB” label if guest `MemTotal` exceeds 1792 MiB; available memory is retained when the
+  guest exposes `MemAvailable`.
 - **Validation:** Shell syntax, the instrumentation-evidence wrapper tests, all 9 Billing APK
   analyzer tests, JSON parsing, workflow YAML parsing, and `git diff --check` pass. The local Android
   Gradle build remains unrun because this VM has no configured SDK and limited RAM/disk. This latest
   commit's Android build/unit tests, R8 worker instrumentation, and ART/HotSpot integration passed.
-  The API 35 and API 29 constrained steps both stopped before compilation: the former reported
-  `MemTotal=2532420 KiB`, and the latter `2040592 KiB`, despite requesting `ram-size: 1024M`.
-  Neither produced R8/D8 fallback evidence. The constrained-only workflow now uses API 26, the
-  app's minimum supported runtime, with the same strict guest-memory guard; existing API 35 Billing
-  baselines remain intact.
-- **Next:** Push the API 26 constrained run and verify guest `MemTotal`, the production pre-JAR gate,
-  and D8/APK smoke outcome. If API 26 also exceeds the 1280-MiB guard, find a supported lower-RAM
-  AVD rather than lowering policy thresholds. Then continue with child/cgroup sampling, sampler
-  overhead, and concurrency/reservation lifecycle evidence.
+  The API 35, API 29, and API 26 constrained steps stopped before compilation: guests raised a
+  1024-MiB request to 2560, 2048, and 1536 MiB respectively. None produced R8/D8 fallback evidence.
+  The constrained-only workflow now requests API 26's actual 1536-MiB minimum and accepts no guest
+  above 1792 MiB; it also records `MemAvailable`. Existing API 35 Billing baselines remain intact.
+- **Next:** Push the API 26 / 1536-MiB run and verify guest `MemTotal`, `MemAvailable`, the
+  production pre-JAR gate, and D8/APK smoke outcome. If API 26 exceeds the 1792-MiB guard or still
+  admits R8, find a supported lower-RAM AVD or gather a true constrained runtime experiment rather
+  than lowering policy thresholds. Then continue with child/cgroup sampling, sampler overhead, and
+  concurrency/reservation lifecycle evidence.

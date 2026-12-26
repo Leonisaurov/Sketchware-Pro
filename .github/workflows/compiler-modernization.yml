@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       run_billing_memory_fallback:
-        description: Run Billing on a verified 1-GiB API 26 emulator and require D8 fallback
+        description: Run Billing on a verified 1.5-GiB API 26 emulator and require D8 fallback
         required: false
         type: boolean
         default: false
@@ -569,7 +569,7 @@ jobs:
           api-level: 26
           target: google_apis
           arch: x86_64
-          ram-size: 1024M
+          ram-size: 1536M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/constrained-memory --expect-d8-fallback'

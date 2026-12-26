@@ -74,14 +74,21 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   adb shell cat /proc/meminfo > "$run_directory/guest-proc-meminfo.txt"
   guest_mem_total_kib=$(awk '$1 == "MemTotal:" { print $2; exit }' \
     "$run_directory/guest-proc-meminfo.txt")
+  guest_mem_available_kib=$(awk '$1 == "MemAvailable:" { print $2; exit }' \
+    "$run_directory/guest-proc-meminfo.txt")
   [[ "$guest_mem_total_kib" =~ ^[0-9]+$ ]] || {
     echo "Could not read the Android guest's /proc/meminfo MemTotal." >&2
     exit 1
   }
   guest_mem_total_bytes=$((guest_mem_total_kib * 1024))
+  if [[ "$guest_mem_available_kib" =~ ^[0-9]+$ ]]; then
+    guest_mem_available_bytes=$((guest_mem_available_kib * 1024))
+  else
+    guest_mem_available_bytes=null
+  fi
   if [[ "$expect_d8_fallback" == true ]] \
-      && ((guest_mem_total_bytes > 1280 * 1024 * 1024)); then
-    echo "Constrained fallback run requested a 1-GiB emulator, but guest MemTotal is " \
+      && ((guest_mem_total_bytes > 1792 * 1024 * 1024)); then
+    echo "Constrained fallback run requested a 1.5-GiB emulator, but guest MemTotal is " \
       "$guest_mem_total_kib KiB; refusing to label this a low-memory experiment." >&2
     exit 1
   fi
@@ -107,9 +114,10 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "cacheConfiguration": "$cache_configuration",
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
-  "requestedEmulatorMemoryMiB": $([[ "$expect_d8_fallback" == true ]] && printf 1024 || printf null),
+  "requestedEmulatorMemoryMiB": $([[ "$expect_d8_fallback" == true ]] && printf 1536 || printf null),
   "deviceApiLevel": $device_api_level,
   "guestMemTotalBytes": $guest_mem_total_bytes,
+  "guestMemAvailableBytes": $guest_mem_available_bytes,
   "workspacePolicy": "new project ID and project workspace for every execution",
   "snapshotSha256": "$expected_snapshot_sha256"
 }
@@ -175,9 +183,9 @@ if expected_d8_fallback:
     counts = observability["compilerInvocationCounts"]
     assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
     assert counts.get("hotspotR8", 0) == 0
-    assert metadata["requestedEmulatorMemoryMiB"] == 1024
+    assert metadata["requestedEmulatorMemoryMiB"] == 1536
     assert metadata["deviceApiLevel"] == 26
-    assert metadata["guestMemTotalBytes"] <= 1280 * 1024 * 1024
+    assert metadata["guestMemTotalBytes"] <= 1792 * 1024 * 1024
     pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]
         if decision["stage"] == "project_builder_r8_pre_jar")

@@ -123,7 +123,14 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
 }
 EOF
 
-  adb logcat -c
+  if ! adb logcat -c; then
+    if [[ "$expect_d8_fallback" == true && "$run_index" -eq 1 ]]; then
+      echo "Could not clear the fresh API $device_api_level emulator log buffer; continuing." >&2
+    else
+      echo "Could not clear emulator logs before a repeated baseline run." >&2
+      exit 1
+    fi
+  fi
   required_markers=(
     BILLING_IMPORT_RESTORED=SUCCESS
     BILLING_PROJECT_BUILDER_BUILD=SUCCESS

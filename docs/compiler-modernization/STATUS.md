@@ -1447,12 +1447,15 @@ public-domain) notices are present for the PoC.
   analyzer tests, JSON parsing, workflow YAML parsing, and `git diff --check` pass. The local Android
   Gradle build remains unrun because this VM has no configured SDK and limited RAM/disk. This latest
   commit's Android build/unit tests, R8 worker instrumentation, and ART/HotSpot integration passed.
-  The API 35, API 29, and API 26 constrained steps stopped before compilation: guests raised a
-  1024-MiB request to 2560, 2048, and 1536 MiB respectively. None produced R8/D8 fallback evidence.
-  The constrained-only workflow now requests API 26's actual 1536-MiB minimum and accepts no guest
-  above 1792 MiB; it also records `MemAvailable`. Existing API 35 Billing baselines remain intact.
-- **Next:** Push the API 26 / 1536-MiB run and verify guest `MemTotal`, `MemAvailable`, the
-  production pre-JAR gate, and D8/APK smoke outcome. If API 26 exceeds the 1792-MiB guard or still
-  admits R8, find a supported lower-RAM AVD or gather a true constrained runtime experiment rather
+  API 35 and 29 constrained attempts stopped at the strict RAM guard after their guests raised the
+  1024-MiB request to 2560 and 2048 MiB. API 26 booted at 1536 MiB, with `/proc/meminfo` reporting
+  `MemTotal=1530892 KiB` and `MemAvailable=971532 KiB`; the RAM guard passed, the app installed, and
+  the Billing archive staged. It then failed only at `adb logcat -c`, before instrumentation; no
+  R8/D8 fallback result is claimed. The single fresh-emulator constrained path now tolerates that
+  log-buffer reset failure; repeated baseline runs still require a successful reset. API 35 Billing
+  baselines remain intact.
+- **Next:** Push the API 26 / 1536-MiB log-reset correction and verify the production pre-JAR gate,
+  D8/APK smoke outcome, and reported app-process budget. If the measured process decision admits R8,
+  investigate safe ways to create genuine system pressure or another supported low-RAM target rather
   than lowering policy thresholds. Then continue with child/cgroup sampling, sampler overhead, and
   concurrency/reservation lifecycle evidence.

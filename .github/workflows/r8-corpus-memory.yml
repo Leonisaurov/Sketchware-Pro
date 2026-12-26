@@ -1,15 +1,6 @@
 name: R8 representative corpus memory
 
 on:
-  push:
-    branches:
-      - feat/compiler-modernization
-    paths:
-      - '.github/workflows/r8-corpus-memory.yml'
-      - 'tools/r8-memory-lab/run.sh'
-      - 'tools/r8-memory-lab/heap-sweep.sh'
-      - 'tools/r8-memory-lab/verify-corpus-output.py'
-      - 'tools/r8-memory-lab/corpus/**'
   workflow_dispatch:
     inputs:
       workload:

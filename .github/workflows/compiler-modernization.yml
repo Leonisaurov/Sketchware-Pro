@@ -220,7 +220,10 @@ jobs:
 
   android-instrumentation:
     name: R8 worker instrumentation (API 35)
-    if: github.event_name != 'workflow_dispatch' || inputs.run_optional_emulator_diagnostics
+    if: >-
+      (github.event_name != 'workflow_dispatch' &&
+       !contains(github.event.head_commit.message || '', '[billing-art-r8-profile]')) ||
+      inputs.run_optional_emulator_diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -283,7 +286,10 @@ jobs:
 
   hotspot-project-builder-instrumentation:
     name: Sketchware ProjectBuilder HotSpot integration (API 35)
-    if: github.event_name != 'workflow_dispatch' || inputs.run_optional_emulator_diagnostics
+    if: >-
+      (github.event_name != 'workflow_dispatch' &&
+       !contains(github.event.head_commit.message || '', '[billing-art-r8-profile]')) ||
+      inputs.run_optional_emulator_diagnostics
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -429,7 +435,9 @@ jobs:
     name: Import and build pinned Billing Sketchware project (API 35)
     if: >-
       github.ref == 'refs/heads/feat/compiler-modernization' &&
-      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[billing-real-project]')) ||
+      ((github.event_name == 'push' &&
+        (contains(github.event.head_commit.message, '[billing-real-project]') ||
+         contains(github.event.head_commit.message, '[billing-art-r8-profile]'))) ||
        (github.event_name == 'workflow_dispatch' &&
         (inputs.run_billing_real_project || inputs.profile_billing_art_r8_internal_timings)))
     runs-on: ubuntu-latest
@@ -511,7 +519,10 @@ jobs:
           fi
 
       - name: Run three isolated API 35 Billing builds on ART
-        if: github.event_name != 'workflow_dispatch' || inputs.run_billing_real_project
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-real-project]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -522,7 +533,10 @@ jobs:
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art'
 
       - name: Profile one cold and three warm API 35 Billing builds on ART
-        if: github.event_name == 'workflow_dispatch' && inputs.profile_billing_art_r8_internal_timings
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-art-r8-profile]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.profile_billing_art_r8_internal_timings)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -533,7 +547,10 @@ jobs:
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art-r8-profile --profile-r8'
 
       - name: Run three isolated API 35 Billing builds on experimental HotSpot
-        if: github.event_name != 'workflow_dispatch' || inputs.run_billing_real_project
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-real-project]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

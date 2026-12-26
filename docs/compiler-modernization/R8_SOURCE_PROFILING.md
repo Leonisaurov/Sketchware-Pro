@@ -90,6 +90,12 @@ The profile writes JSON/log-only CI artifacts and does not upload the `.swb`,
 APK, JAR, or DEX outputs. It is deliberately separate from the desktop source
 profiler and synthetic corpus studies below; Billing-device results must be
 reported from the captured API 35 runs rather than inferred from those studies.
+Because GitHub only dispatches workflow files present on the default branch, a
+branch-only profile can instead be selected by pushing a commit that touches
+one of this workflow's configured push paths and whose message contains
+`[billing-art-r8-profile]`. That marker runs only the four-run ART profile;
+`[billing-real-project]` remains the distinct six-run ART/HotSpot baseline
+trigger.
 
 Phase profiling was executed on the pinned source-classpath build. The isolated helpers are
 `tools/r8-memory-lab/R8PhaseProfiler.java`, `instrument-r8-source.py`,

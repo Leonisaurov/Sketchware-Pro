@@ -496,11 +496,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
-          script: |
-            bash .github/scripts/run-billing-real-project-baselines.sh \
-              in_process \
-              "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
-              .ci-artifacts/billing-real-project/art
+          script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art'
 
       - name: Run three isolated API 35 Billing builds on experimental HotSpot
         uses: reactivecircus/android-emulator-runner@v2
@@ -510,11 +506,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
-          script: |
-            bash .github/scripts/run-billing-real-project-baselines.sh \
-              embedded_hotspot \
-              "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" \
-              .ci-artifacts/billing-real-project/hotspot
+          script: 'bash .github/scripts/run-billing-real-project-baselines.sh embedded_hotspot "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/hotspot'
 
       - name: Upload import/build diagnostics only (no snapshot or generated APK)
         if: always()

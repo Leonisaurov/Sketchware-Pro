@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ "$#" -lt 3 || "$#" -gt 4 ]]; then
-  echo "Usage: $0 <in_process|embedded_hotspot> <frozen-swb> <output-directory> [--profile-r8]" >&2
+  echo "Usage: $0 <in_process|embedded_hotspot> <frozen-swb> <output-directory> [--profile-r8|--expect-d8-fallback]" >&2
   exit 2
 fi
 
@@ -10,9 +10,13 @@ backend="$1"
 snapshot="$2"
 output_root="$3"
 profile_r8=false
+expect_d8_fallback=false
 if [[ "$#" -eq 4 ]]; then
-  [[ "$4" == --profile-r8 ]] || { echo "Unsupported option: $4" >&2; exit 2; }
-  profile_r8=true
+  case "$4" in
+    --profile-r8) profile_r8=true ;;
+    --expect-d8-fallback) expect_d8_fallback=true ;;
+    *) echo "Unsupported option: $4" >&2; exit 2 ;;
+  esac
 fi
 expected_snapshot_sha256=8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e
 app_apk=app/build/outputs/apk/debug/app-debug.apk
@@ -36,6 +40,10 @@ if [[ "$profile_r8" == true && "$backend" != in_process ]]; then
   echo "Internal R8 timing profiles require the in-process ART backend." >&2
   exit 2
 fi
+if [[ "$expect_d8_fallback" == true && "$backend" != in_process ]]; then
+  echo "Memory-constrained D8 fallback requires the in-process ART backend." >&2
+  exit 2
+fi
 
 [[ -s "$snapshot" ]] || { echo "Frozen Billing snapshot is missing: $snapshot" >&2; exit 1; }
 printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check
@@ -48,12 +56,18 @@ adb push "$snapshot" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling
 run_count=3
 if [[ "$profile_r8" == true ]]; then
   run_count=4
+elif [[ "$expect_d8_fallback" == true ]]; then
+  run_count=1
 fi
 for ((run_index = 1; run_index <= run_count; run_index++)); do
   run_directory="$output_root/run-$run_index"
   mkdir -p "$run_directory"
   if [[ "$run_index" -eq 1 ]]; then
-    run_temperature=cold_fresh_emulator_and_project_workspace
+    if [[ "$expect_d8_fallback" == true ]]; then
+      run_temperature=constrained_memory_fresh_emulator_and_project_workspace
+    else
+      run_temperature=cold_fresh_emulator_and_project_workspace
+    fi
   else
     run_temperature=warm_same_emulator_new_project_workspace
   fi
@@ -69,6 +83,7 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "runTemperature": "$run_temperature",
   "cacheConfiguration": "$cache_configuration",
   "r8InternalTimingsEnabled": $profile_r8,
+  "expectedD8Fallback": $expect_d8_fallback,
   "workspacePolicy": "new project ID and project workspace for every execution",
   "snapshotSha256": "$expected_snapshot_sha256"
 }
@@ -88,6 +103,10 @@ EOF
     required_markers+=(BILLING_R8_INTERNAL_TIMINGS=ENABLED)
     instrumentation_args+=(--arg=r8_internal_timings=true)
   fi
+  if [[ "$expect_d8_fallback" == true ]]; then
+    required_markers+=(BILLING_D8_FALLBACK=VERIFIED)
+    instrumentation_args+=(--arg=expect_d8_fallback=true)
+  fi
   bash .github/scripts/run-android-instrumentation.sh \
     "$app_apk" "$test_apk" "$target" \
     "$run_directory/instrumentation.txt" pro.sketchware \
@@ -95,20 +114,24 @@ EOF
     "${instrumentation_args[@]}"
 
   record="$run_directory/real-project-build-result.json"
-  project_id=$(python3 - "$record" "$backend" "$run_directory/run-metadata.json" "$profile_r8" <<'PY'
+  project_id=$(python3 - "$record" "$backend" "$run_directory/run-metadata.json" \
+      "$profile_r8" "$expect_d8_fallback" <<'PY'
 import json
 import jsonschema
 import pathlib
 import sys
 
 record_path = pathlib.Path(sys.argv[1])
-expected_backend = sys.argv[2]
+requested_backend = sys.argv[2]
 metadata_path = pathlib.Path(sys.argv[3])
 expected_profile = sys.argv[4] == "true"
+expected_d8_fallback = sys.argv[5] == "true"
+expected_backend = "d8_fallback" if expected_d8_fallback else requested_backend
 result = json.loads(record_path.read_text(encoding="utf-8"))
 assert result["inputArchive"]["sha256"] == (
     "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e")
 assert result["buildStatus"] == "success"
+assert result["expectedD8Fallback"] is expected_d8_fallback
 assert result["r8InternalTimingsEnabled"] is expected_profile
 assert result["restore"]["durationMillis"] >= 0
 assert result["preparation"]["fromRestoreCompletionToRunClickMillis"] >= 0
@@ -121,23 +144,33 @@ jsonschema.Draft202012Validator(
 ).validate(observability)
 assert observability["buildResult"]["status"] == "success"
 assert observability["backend"] == expected_backend
+if expected_d8_fallback:
+    counts = observability["compilerInvocationCounts"]
+    assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
+    assert counts.get("hotspotR8", 0) == 0
+    budget = result["memoryBudgetBeforeBuild"]
+    assert budget["mayStartCompilation"] is False
+    assert result["memoryFallbackDiagnostics"]["admissionRejectionRecorded"] is True
+    assert result["memoryFallbackDiagnostics"]["inputJarGenerated"] is False
+    sampling = observability["memory"]["periodicSampling"]
+    assert sampling["sampleCount"] > 0 and sampling["samplingComplete"] is True
 assert observability["dexInventory"]["count"] == len(
     observability["dexInventory"]["files"])
 assert all(len(item["sha256"]) == 64
            for item in observability["dexInventory"]["files"])
-assert result["dexProvenance"]["currentProjectR8TransactionDexCount"] == (
+assert result["dexProvenance"]["currentProjectBuildTransactionDexCount"] == (
     observability["dexInventory"]["count"])
 assert result["apk"]["sha256"]
 assert result["projectWorkspace"]["created"]
 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-assert metadata["r8InternalTimingsEnabled"] is expected_profile
 metadata["projectId"] = result["projectId"]
+metadata["observedBackend"] = observability["backend"]
 metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 print(result["projectId"])
 PY
 )
 
-  if [[ "$profile_r8" == true ]]; then
+  if [[ "$profile_r8" == true || "$expect_d8_fallback" == true ]]; then
     if [[ -z "$apk_temp_directory" ]]; then
       apk_temp_directory=$(mktemp -d "$RUNNER_TEMP/billing-apk-analysis.XXXXXX")
     fi

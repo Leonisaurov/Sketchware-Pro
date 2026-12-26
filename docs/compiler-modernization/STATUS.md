@@ -1381,3 +1381,36 @@ public-domain) notices are present for the PoC.
   were not run: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and project `local.properties` are unset, and
   available memory was about 1.8 GiB, leaving under 0.8 GiB above the documented 1 GiB `tcr` reserve.
   No Android-device, CI, or real-project build evidence is claimed.
+
+## M4.14 — sampled build memory and constrained D8 fallback path (2026-12-26)
+
+- **Checkpoint and preservation:** Work started at `d9eac52a6106df69a4e5c26dd3cedd4145e78017` on
+  `feat/compiler-modernization`. Existing untracked `workspace/`, `hotspot-runtime/build/`, and
+  `tools/r8-memory-lab/corpus/build/` contents were preserved.
+- **Memory measurement:** `BuildObservability` now starts one shared, daemon-backed sampler after
+  the project artifact transaction is acquired and stops it during build finalization. At a nominal
+  one-second cadence it samples parent-process RSS/PSS, ART/JVM heap used, and allocated native
+  heap, retaining bounded scalar maxima, count, timestamps, and last build boundary rather than a
+  per-sample history. These are sampled maxima, not continuous peaks; brief spikes may be missed.
+  HotSpot child-process RSS/PSS/heap and cgroup counters remain unavailable, so ART and HotSpot
+  memory use still cannot be compared meaningfully from this instrumentation.
+- **Fallback assertions:** The existing API 35 Billing `ProjectBuilder` instrumentation now has an
+  opt-in constrained mode that checks the real emulator budget before the build, requires ART R8
+  admission rejection and D8-only execution, verifies the saved rejection diagnostic and absence of
+  `classes.jar`, checks sampler completion and transaction DEX contents, then uses the existing
+  APK install/launch/UI smoke path. The workflow adds a separate 1-GiB emulator run and preserves
+  the prior 6-GiB ART and HotSpot baselines. It has not yet been executed for this change.
+- **Artifact semantics:** Packaged DEX matched to the active build transaction is now labeled
+  compiler-neutrally as `project_build_transaction`; the observed compiler backend and invocation
+  counts distinguish R8 from D8 fallback. Legacy R8-specific V1 labels remain accepted for older
+  records. This prevents a successful D8 fallback from being misreported as R8 output.
+- **Validation:** Bash syntax, instrumentation-evidence wrapper tests, the nine Billing APK analyzer
+  tests, JSON parsing, workflow YAML parsing, and `git diff --check` passed. No Gradle test/build ran:
+  this VM has no configured Android SDK, about 1.3 GiB available memory, and about 996 MiB disk
+  space. The fork's latest Actions run for the starting SHA was successful (`52012958975`); a new
+  workflow run is pending the branch push.
+- **Prioritized continuation:** (1) execute and retain evidence from the 1-GiB end-to-end fallback
+  run; (2) add parent/child/cgroup peak counters where Android exposes them and measure the sampler's
+  overhead; (3) investigate shared reservations/overcommit for concurrent builds and add changing-
+  memory, cancellation, stale-staging, and reservation-release coverage; (4) tune worker or admission
+  policy only after matched device measurements. No worker count or admission threshold was relaxed.

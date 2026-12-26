@@ -354,11 +354,11 @@ def inspect_run(label, apk_path, result_path, apksigner):
         [{"name": item.get("transactionDexName"), "sizeBytes": item["sizeBytes"],
           "sha256": item["sha256"]}
          for item in packaged_dex
-         if item.get("origin") == "current_project_r8_transaction"],
+         if item.get("origin") == "current_project_build_transaction"],
         key=lambda item: item["name"])
     if packaged_transaction_dex != transaction_dex \
             or {item["name"] for item in packaged_transaction_dex} != transaction_names:
-        raise AnalysisError(f"{label} packaged R8 DEX entries do not match the transaction")
+        raise AnalysisError(f"{label} packaged project DEX entries do not match the transaction")
     mapping = observability.get("mappingInventory")
     if not mapping or not mapping.get("sha256"):
         raise AnalysisError(f"{label} V1 mapping artifact hash is missing")

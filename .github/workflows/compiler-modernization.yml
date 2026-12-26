@@ -36,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      run_billing_memory_fallback:
+        description: Run the Billing project under 1 GiB API 35 emulator memory and require D8 fallback
+        required: false
+        type: boolean
+        default: false
       profile_billing_art_r8_internal_timings:
         description: Profile one cold and three warm API 35 Billing builds on ART
         required: false
@@ -440,9 +445,11 @@ jobs:
       github.ref == 'refs/heads/feat/compiler-modernization' &&
       ((github.event_name == 'push' &&
         (contains(github.event.head_commit.message, '[billing-real-project]') ||
-         contains(github.event.head_commit.message, '[billing-art-r8-profile]'))) ||
+         contains(github.event.head_commit.message, '[billing-art-r8-profile]') ||
+         contains(github.event.head_commit.message, '[billing-memory-fallback]'))) ||
        (github.event_name == 'workflow_dispatch' &&
-        (inputs.run_billing_real_project || inputs.profile_billing_art_r8_internal_timings)))
+        (inputs.run_billing_real_project || inputs.profile_billing_art_r8_internal_timings ||
+         inputs.run_billing_memory_fallback)))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -516,9 +523,11 @@ jobs:
       - name: Build standard ART APKs for the ART-only profile
         if: >-
           ((github.event_name == 'push' &&
-            contains(github.event.head_commit.message, '[billing-art-r8-profile]')) ||
+            (contains(github.event.head_commit.message, '[billing-art-r8-profile]') ||
+             contains(github.event.head_commit.message, '[billing-memory-fallback]'))) ||
            (github.event_name == 'workflow_dispatch' &&
-            inputs.profile_billing_art_r8_internal_timings)) &&
+            (inputs.profile_billing_art_r8_internal_timings ||
+             inputs.run_billing_memory_fallback))) &&
           !((github.event_name == 'push' &&
              contains(github.event.head_commit.message, '[billing-real-project]')) ||
             (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project))
@@ -549,6 +558,20 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 6144 -cores 4
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/art'
+
+      - name: Run constrained API 35 Billing D8 fallback on ART
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-memory-fallback]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_memory_fallback)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 1024 -cores 2
+          disable-animations: true
+          script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/constrained-memory --expect-d8-fallback'
 
       - name: Profile one cold and three warm API 35 Billing builds on ART
         if: >-

@@ -177,14 +177,15 @@ public final class BuildObservabilityTest {
                 .get("name").getAsString());
         assertEquals("classes10.dex", entries.get(2).getAsJsonObject()
                 .get("name").getAsString());
-        assertEquals("not_in_r8_transaction", entries.get(0).getAsJsonObject()
+        assertEquals("not_in_project_build_transaction", entries.get(0).getAsJsonObject()
                 .get("provenance").getAsString());
         assertEquals(sha256("classes.dex"), entries.get(0).getAsJsonObject()
                 .get("sha256").getAsString());
     }
 
     @Test
-    public void recordsDexHashesAndMatchesPackagedOutputsToR8Transaction() throws Exception {
+    public void recordsDexHashesAndMatchesPackagedOutputsToProjectBuildTransaction()
+            throws Exception {
         File root = temporaryFolder.newFolder("dex-provenance");
         File dexDirectory = new File(root, "dex");
         assertTrue(dexDirectory.mkdirs());
@@ -217,11 +218,11 @@ public final class BuildObservabilityTest {
                 .get("sha256").getAsString());
         JsonArray packagedDexes = record.getAsJsonObject("apkAabInventory")
                 .getAsJsonArray("dexEntries");
-        assertEquals("r8_transaction", packagedDexes.get(0).getAsJsonObject()
+        assertEquals("project_build_transaction", packagedDexes.get(0).getAsJsonObject()
                 .get("provenance").getAsString());
         assertEquals("classes.dex", packagedDexes.get(0).getAsJsonObject()
                 .get("transactionDexName").getAsString());
-        assertEquals("not_in_r8_transaction", packagedDexes.get(1).getAsJsonObject()
+        assertEquals("not_in_project_build_transaction", packagedDexes.get(1).getAsJsonObject()
                 .get("provenance").getAsString());
         assertEquals(2, record.getAsJsonObject("dependencyStatistics")
                 .get("uniqueDependencyPathCount").getAsInt());
@@ -394,6 +395,46 @@ public final class BuildObservabilityTest {
         long finalSampleElapsed = samples.get(samples.size() - 1).getAsJsonObject()
                 .get("elapsedNanos").getAsLong();
         assertTrue(totalDuration >= finalSampleElapsed);
+    }
+
+    @Test
+    public void periodicMemorySamplingRecordsSampledMaximaAndStopsWithTheBuild()
+            throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("periodic-memory-samples"));
+        observability.recordMemoryBoundary("build_start");
+        observability.startMemorySampling();
+        observability.recordPeriodicMemorySample(100, 50, 300, 75);
+        observability.recordPeriodicMemorySample(90, 60, 200, 40);
+        observability.finish("success", null);
+
+        JsonObject sampling = readRecord(observability.getOutputFile())
+                .getAsJsonObject("memory").getAsJsonObject("periodicSampling");
+        assertEquals("sampled_maximum", sampling.get("mode").getAsString());
+        assertEquals(1_000, sampling.get("intervalMillis").getAsLong());
+        assertEquals(2, sampling.get("sampleCount").getAsInt());
+        assertTrue(sampling.get("samplingComplete").getAsBoolean());
+        assertEquals(100, sampling.get("maxSampledRssBytes").getAsLong());
+        assertEquals(60, sampling.get("maxSampledPssKb").getAsLong());
+        assertEquals(300, sampling.get("maxSampledHeapUsedBytes").getAsLong());
+        assertEquals(75, sampling.get("maxSampledNativeHeapAllocatedBytes").getAsLong());
+    }
+
+    @Test
+    public void activeBuildSamplerCollectsPeriodicSamples() throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("active-memory-sampler"));
+        observability.recordMemoryBoundary("build_start");
+        observability.startMemorySampling();
+        Thread.sleep(2_000);
+        observability.finish("success", null);
+
+        JsonObject sampling = readRecord(observability.getOutputFile())
+                .getAsJsonObject("memory").getAsJsonObject("periodicSampling");
+        assertTrue("No periodic process-memory sample was collected",
+                sampling.get("sampleCount").getAsInt() > 0);
+        assertTrue(sampling.get("samplingComplete").getAsBoolean());
+        assertTrue(sampling.get("maxSampledHeapUsedBytes").getAsLong() > 0);
     }
 
     @Test

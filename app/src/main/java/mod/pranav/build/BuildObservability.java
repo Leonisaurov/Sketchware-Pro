@@ -25,10 +25,14 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -37,6 +41,23 @@ public final class BuildObservability {
     public static final int SCHEMA_VERSION = 1;
     private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private static final long UNAVAILABLE = -1;
+    private static final long MEMORY_SAMPLE_INTERVAL_MILLIS = 1_000;
+    private static final Object MEMORY_SAMPLER_LOCK = new Object();
+    private static final Set<BuildObservability> ACTIVE_MEMORY_SAMPLERS =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final ScheduledThreadPoolExecutor MEMORY_SAMPLER_EXECUTOR =
+            new ScheduledThreadPoolExecutor(1, runnable -> {
+                Thread thread = new Thread(runnable, "sketchware-memory-sampler");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private static ScheduledFuture<?> memorySamplerTask;
+
+    static {
+        MEMORY_SAMPLER_EXECUTOR.setRemoveOnCancelPolicy(true);
+        MEMORY_SAMPLER_EXECUTOR.setKeepAliveTime(5, TimeUnit.SECONDS);
+        MEMORY_SAMPLER_EXECUTOR.allowCoreThreadTimeOut(true);
+    }
 
     private final String buildId = UUID.randomUUID().toString();
     private final long startedNanos = System.nanoTime();
@@ -56,6 +77,9 @@ public final class BuildObservability {
     private final JsonArray dexFiles = new JsonArray();
     private final JsonArray packagedDexFiles = new JsonArray();
     private final Map<String, Long> gcStart = new HashMap<>();
+    private String lastMemoryBoundary = "unknown";
+    private boolean memorySamplingStarted;
+    private boolean memorySamplingActive;
     private long maxObservedBoundaryRssBytes = UNAVAILABLE;
     private long maxObservedBoundaryHeapBytes = UNAVAILABLE;
     private long maxObservedBoundaryPssKb = UNAVAILABLE;
@@ -117,6 +141,21 @@ public final class BuildObservability {
         gc.add("timeMsDelta", JsonNull.INSTANCE);
         gc.addProperty("availability", "Android ART runtime statistics when exposed");
         memory.add("gc", gc);
+        JsonObject periodicSampling = new JsonObject();
+        periodicSampling.addProperty("mode", "sampled_maximum");
+        periodicSampling.addProperty("intervalMillis", MEMORY_SAMPLE_INTERVAL_MILLIS);
+        periodicSampling.addProperty("scope", "active_project_build");
+        periodicSampling.addProperty("sampleCount", 0);
+        periodicSampling.addProperty("samplingStarted", false);
+        periodicSampling.addProperty("samplingComplete", false);
+        periodicSampling.add("maxSampledRssBytes", JsonNull.INSTANCE);
+        periodicSampling.add("maxSampledPssKb", JsonNull.INSTANCE);
+        periodicSampling.add("maxSampledHeapUsedBytes", JsonNull.INSTANCE);
+        periodicSampling.add("maxSampledNativeHeapAllocatedBytes", JsonNull.INSTANCE);
+        periodicSampling.add("firstSampleElapsedNanos", JsonNull.INSTANCE);
+        periodicSampling.add("lastSampleElapsedNanos", JsonNull.INSTANCE);
+        periodicSampling.add("lastObservedBoundary", JsonNull.INSTANCE);
+        memory.add("periodicSampling", periodicSampling);
         record.add("memory", memory);
 
         workerMetrics.add("requested", JsonNull.INSTANCE);
@@ -396,7 +435,93 @@ public final class BuildObservability {
         addDuration(transaction, metric, durationNanos);
     }
 
+    public synchronized void startMemorySampling() {
+        if (memorySamplingStarted) return;
+        memorySamplingStarted = true;
+        memorySamplingActive = true;
+        memory.getAsJsonObject("periodicSampling").addProperty("samplingStarted", true);
+        synchronized (MEMORY_SAMPLER_LOCK) {
+            ACTIVE_MEMORY_SAMPLERS.add(this);
+            if (memorySamplerTask == null || memorySamplerTask.isCancelled()) {
+                memorySamplerTask = MEMORY_SAMPLER_EXECUTOR.scheduleWithFixedDelay(
+                        BuildObservability::sampleActiveBuilds,
+                        MEMORY_SAMPLE_INTERVAL_MILLIS, MEMORY_SAMPLE_INTERVAL_MILLIS,
+                        TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    private static void sampleActiveBuilds() {
+        List<BuildObservability> active;
+        synchronized (MEMORY_SAMPLER_LOCK) {
+            active = new ArrayList<>(ACTIVE_MEMORY_SAMPLERS);
+        }
+        for (BuildObservability observability : active) {
+            try {
+                observability.recordPeriodicMemorySample();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private synchronized void recordPeriodicMemorySample() {
+        if (!memorySamplingActive) return;
+        Runtime runtime = Runtime.getRuntime();
+        long heapUsed = runtime.totalMemory() - runtime.freeMemory();
+        long rssBytes = readSelfRssBytes();
+        long pssKb = UNAVAILABLE;
+        long nativeHeapAllocatedBytes = UNAVAILABLE;
+        try {
+            pssKb = Math.max(0, Debug.getPss());
+        } catch (Throwable ignored) {
+        }
+        try {
+            nativeHeapAllocatedBytes = Math.max(0, Debug.getNativeHeapAllocatedSize());
+        } catch (Throwable ignored) {
+        }
+        recordPeriodicMemorySample(rssBytes, pssKb, heapUsed, nativeHeapAllocatedBytes);
+    }
+
+    synchronized void recordPeriodicMemorySample(long rssBytes, long pssKb, long heapUsedBytes,
+            long nativeHeapAllocatedBytes) {
+        if (!memorySamplingActive) return;
+        JsonObject sampling = memory.getAsJsonObject("periodicSampling");
+        int sampleCount = sampling.get("sampleCount").getAsInt();
+        long elapsedNanos = Math.max(0, System.nanoTime() - startedNanos);
+        if (sampleCount == 0) sampling.addProperty("firstSampleElapsedNanos", elapsedNanos);
+        sampling.addProperty("lastSampleElapsedNanos", elapsedNanos);
+        sampling.addProperty("sampleCount", sampleCount + 1);
+        sampling.addProperty("lastObservedBoundary", lastMemoryBoundary);
+        updateSampledMaximum(sampling, "maxSampledRssBytes", rssBytes);
+        updateSampledMaximum(sampling, "maxSampledPssKb", pssKb);
+        updateSampledMaximum(sampling, "maxSampledHeapUsedBytes", heapUsedBytes);
+        updateSampledMaximum(sampling, "maxSampledNativeHeapAllocatedBytes",
+                nativeHeapAllocatedBytes);
+    }
+
+    private static void updateSampledMaximum(JsonObject sampling, String key, long value) {
+        if (value < 0) return;
+        JsonElement previous = sampling.get(key);
+        if (previous == null || previous.isJsonNull() || value > previous.getAsLong()) {
+            sampling.addProperty(key, value);
+        }
+    }
+
+    private void stopMemorySampling() {
+        if (!memorySamplingStarted) return;
+        memorySamplingActive = false;
+        memory.getAsJsonObject("periodicSampling").addProperty("samplingComplete", true);
+        synchronized (MEMORY_SAMPLER_LOCK) {
+            ACTIVE_MEMORY_SAMPLERS.remove(this);
+            if (ACTIVE_MEMORY_SAMPLERS.isEmpty() && memorySamplerTask != null) {
+                memorySamplerTask.cancel(false);
+                memorySamplerTask = null;
+            }
+        }
+    }
+
     public synchronized void recordMemoryBoundary(String label) {
+        lastMemoryBoundary = safeValue(label);
         Runtime runtime = Runtime.getRuntime();
         long heapUsed = runtime.totalMemory() - runtime.freeMemory();
         long heapMax = runtime.maxMemory();
@@ -508,6 +633,7 @@ public final class BuildObservability {
     }
 
     public synchronized void finish(String status, String failureCategory) {
+        stopMemorySampling();
         JsonObject result = record.getAsJsonObject("buildResult");
         result.addProperty("status", safeValue(status));
         putNullable(result, "failureCategory", failureCategory);
@@ -619,7 +745,7 @@ public final class BuildObservability {
                     remainingTransactionDexes.remove(digest);
                 }
                 item.addProperty("provenance", transactionDexName == null
-                        ? "not_in_r8_transaction" : "r8_transaction");
+                        ? "not_in_project_build_transaction" : "project_build_transaction");
                 if (transactionDexName != null) {
                     item.addProperty("transactionDexName", transactionDexName);
                 }

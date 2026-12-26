@@ -86,9 +86,22 @@ public final class BillingProjectBuilderInstrumentationTest {
         assertNotNull("App-specific external files directory is unavailable", externalFiles);
         String requestedBackend = InstrumentationRegistry.getArguments().getString("r8_backend",
                 R8BackendFactory.ORIGINAL_ART);
+        boolean expectD8Fallback = Boolean.parseBoolean(InstrumentationRegistry.getArguments()
+                .getString("expect_d8_fallback", "false"));
         assertTrue("Unsupported Billing backend: " + requestedBackend,
                 R8BackendFactory.ORIGINAL_ART.equals(requestedBackend)
                         || R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend));
+        assertFalse("Memory-constrained fallback validation requires the ART backend",
+                expectD8Fallback && !R8BackendFactory.ORIGINAL_ART.equals(requestedBackend));
+        BuildMemoryBudgetPolicy.Budget memoryBudgetBeforeBuild = null;
+        if (expectD8Fallback) {
+            memoryBudgetBeforeBuild = BuildMemoryBudgetManager.estimate(context);
+            Log.i(TAG, "BILLING_MEMORY_BUDGET_BEFORE_BUILD="
+                    + BuildMemoryBudgetManager.describe(memoryBudgetBeforeBuild));
+            assertFalse("The emulator is not under the configured ART admission limit: "
+                    + BuildMemoryBudgetManager.describe(memoryBudgetBeforeBuild),
+                    memoryBudgetBeforeBuild.mayStartCompilation);
+        }
         Assume.assumeTrue("HotSpot integration requires the runtime-enabled CI variant",
                 !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
                         || pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
@@ -233,13 +246,31 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject observability = new JSONObject(new String(
                 Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
         String buildStatus = observability.getJSONObject("buildResult").getString("status");
-        assertEquals("ProjectBuilder used a different R8 backend than requested",
-                requestedBackend, observability.getString("backend"));
+        String expectedBackend = expectD8Fallback ? "d8_fallback" : requestedBackend;
+        assertEquals("ProjectBuilder used an unexpected compiler path",
+                expectedBackend, observability.getString("backend"));
         JSONObject result = new JSONObject();
         result.put("schemaVersion", 1);
         result.put("projectClassification", "small");
         result.put("r8InternalTimingsEnabled", r8InternalTimings);
+        result.put("expectedD8Fallback", expectD8Fallback);
         result.put("projectId", projectId);
+        if (memoryBudgetBeforeBuild != null) {
+            result.put("memoryBudgetBeforeBuild", new JSONObject()
+                    .put("pressure", memoryBudgetBeforeBuild.pressure.name())
+                    .put("limitingFactor", memoryBudgetBeforeBuild.limitingFactor.name())
+                    .put("totalMemoryBytes", memoryBudgetBeforeBuild.totalMemoryBytes)
+                    .put("availableMemoryBytes", memoryBudgetBeforeBuild.availableMemoryBytes)
+                    .put("systemReserveBytes", memoryBudgetBeforeBuild.systemReserveBytes)
+                    .put("outsideHeapEstimateBytes",
+                            memoryBudgetBeforeBuild.outsideHeapEstimateBytes)
+                    .put("physicalHeapBudgetBytes",
+                            memoryBudgetBeforeBuild.physicalHeapBudgetBytes)
+                    .put("recommendedHeapCeilingBytes",
+                            memoryBudgetBeforeBuild.recommendedHeapCeilingBytes)
+                    .put("recommendedWorkers", memoryBudgetBeforeBuild.recommendedWorkers)
+                    .put("mayStartCompilation", memoryBudgetBeforeBuild.mayStartCompilation));
+        }
         result.put("inputArchive", new JSONObject()
                 .put("name", ARCHIVE_NAME)
                 .put("sha256", archiveDigest)
@@ -301,10 +332,39 @@ public final class BillingProjectBuilderInstrumentationTest {
                     new File(project.androidManifestPath).isFile());
             JSONObject compilerInvocationCounts =
                     observability.getJSONObject("compilerInvocationCounts");
-            assertTrue("ProjectBuilder D8/R8 invocation was not observed",
-                    compilerInvocationCounts.optInt("d8") > 0
-                            || compilerInvocationCounts.optInt("r8") > 0
-                            || compilerInvocationCounts.optInt("hotspotR8") > 0);
+            if (expectD8Fallback) {
+                assertTrue("Memory rejection did not run D8",
+                        compilerInvocationCounts.optInt("d8") > 0);
+                assertEquals("R8 ran despite memory admission rejection", 0,
+                        compilerInvocationCounts.optInt("r8"));
+                assertEquals("HotSpot R8 must not run in this ART fallback scenario", 0,
+                        compilerInvocationCounts.optInt("hotspotR8"));
+                JSONObject sampling = observability.getJSONObject("memory")
+                        .getJSONObject("periodicSampling");
+                assertTrue("ProjectBuilder did not periodically sample process memory",
+                        sampling.getInt("sampleCount") > 0);
+                assertTrue("ProjectBuilder memory sampler did not stop at finalization",
+                        sampling.getBoolean("samplingComplete"));
+                File shrinkerFailureLog = new File(storage,
+                        ".sketchware/data/" + projectId + "/shrinker_error.log");
+                assertTrue("Memory admission failure diagnostics were not saved",
+                        shrinkerFailureLog.isFile());
+                String failureDetails = new String(Files.readAllBytes(
+                        shrinkerFailureLog.toPath()), StandardCharsets.UTF_8);
+                assertTrue("Failure diagnostics do not identify R8 admission rejection",
+                        failureDetails.contains("ART R8 was not started"));
+                File r8InputJar = new File(project.compiledClassesPath + ".jar");
+                assertFalse("R8 input JAR was generated after admission rejection",
+                        r8InputJar.exists());
+                result.put("memoryFallbackDiagnostics", new JSONObject()
+                        .put("admissionRejectionRecorded", true)
+                        .put("inputJarGenerated", false));
+            } else {
+                assertTrue("ProjectBuilder D8/R8 invocation was not observed",
+                        compilerInvocationCounts.optInt("d8") > 0
+                                || compilerInvocationCounts.optInt("r8") > 0
+                                || compilerInvocationCounts.optInt("hotspotR8") > 0);
+            }
             String committedApkSha256 = publishedArtifactSha256(observability, "apk");
             assertEquals("APK inventory does not match its committed digest",
                     committedApkSha256,
@@ -314,17 +374,17 @@ public final class BillingProjectBuilderInstrumentationTest {
             JSONArray packagedDexFiles = apkInventory.getJSONArray("dexFiles");
             int committedDexCount = observability.getJSONObject("dexInventory")
                     .getInt("count");
-            assertTrue("Project R8 DEX count exceeds the APK DEX count",
+            assertTrue("Project transaction DEX count exceeds the APK DEX count",
                     committedDexCount <= packagedDexFiles.length());
             int transactionDexCount = 0;
             int libraryDexCount = 0;
             for (int index = 0; index < packagedDexFiles.length(); index++) {
                 JSONObject dex = packagedDexFiles.getJSONObject(index);
-                boolean transactionDex = "current_project_r8_transaction"
+                boolean transactionDex = "current_project_build_transaction"
                         .equals(dex.getString("origin"));
                 boolean expectedTransactionDex = index
                         >= packagedDexFiles.length() - committedDexCount;
-                assertEquals("Project R8 DEXes are not the trailing APK DEX entries",
+                assertEquals("Project transaction DEXes are not the trailing APK DEX entries",
                         expectedTransactionDex, transactionDex);
                 if (transactionDex) {
                     transactionDexCount++;
@@ -332,17 +392,18 @@ public final class BillingProjectBuilderInstrumentationTest {
                     libraryDexCount++;
                 }
             }
-            assertEquals("Not every committed R8 DEX was packaged byte-for-byte",
+            assertEquals("Not every committed project DEX was packaged byte-for-byte",
                     committedDexCount, transactionDexCount);
             result.put("apk", apkInventory);
             result.put("dexProvenance", new JSONObject()
                     .put("matching", "SHA-256 of uncompressed DEX contents")
-                    .put("currentProjectR8TransactionDexCount", transactionDexCount)
+                    .put("currentProjectBuildTransactionDexCount", transactionDexCount)
                     .put("dependencyLibraryPackagingDexCount", libraryDexCount));
             result.put("transactionDexSetSha256", committedDexSetSha256);
             result.put("apkPathRelativeToProject", "bin/" + apk.getName());
             Log.i(TAG, "BILLING_PROJECT_BUILDER_BUILD=SUCCESS projectId=" + projectId
                     + " apkSha256=" + committedApkSha256);
+            if (expectD8Fallback) Log.i(TAG, "BILLING_D8_FALLBACK=VERIFIED");
         } catch (Exception | AssertionError failure) {
             result.put("verificationFailure", failure.getMessage());
             Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -427,7 +488,7 @@ public final class BillingProjectBuilderInstrumentationTest {
                 if (transactionDexName == null) {
                     dex.put("origin", "dependency_library_packaging");
                 } else {
-                    dex.put("origin", "current_project_r8_transaction")
+                    dex.put("origin", "current_project_build_transaction")
                             .put("transactionDexName", transactionDexName);
                 }
                 dexFiles.put(dex);

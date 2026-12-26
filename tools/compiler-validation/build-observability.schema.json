@@ -31,7 +31,32 @@
       "properties": {
         "parentProcess": {"type": "object"},
         "childCompilerProcess": {"type": "object"},
-        "gc": {"type": "object"}
+        "gc": {"type": "object"},
+        "periodicSampling": {
+          "type": "object",
+          "required": [
+            "mode", "intervalMillis", "scope", "sampleCount", "samplingStarted",
+            "samplingComplete", "maxSampledRssBytes", "maxSampledPssKb",
+            "maxSampledHeapUsedBytes", "maxSampledNativeHeapAllocatedBytes"
+          ],
+          "properties": {
+            "mode": {"const": "sampled_maximum"},
+            "intervalMillis": {"type": "integer", "minimum": 1},
+            "scope": {"type": "string"},
+            "sampleCount": {"type": "integer", "minimum": 0},
+            "samplingStarted": {"type": "boolean"},
+            "samplingComplete": {"type": "boolean"},
+            "maxSampledRssBytes": {"type": ["integer", "null"], "minimum": 0},
+            "maxSampledPssKb": {"type": ["integer", "null"], "minimum": 0},
+            "maxSampledHeapUsedBytes": {"type": ["integer", "null"], "minimum": 0},
+            "maxSampledNativeHeapAllocatedBytes": {
+              "type": ["integer", "null"], "minimum": 0
+            },
+            "firstSampleElapsedNanos": {"type": ["integer", "null"], "minimum": 0},
+            "lastSampleElapsedNanos": {"type": ["integer", "null"], "minimum": 0},
+            "lastObservedBoundary": {"type": ["string", "null"]}
+          }
+        }
       }
     },
     "workers": {"type": "object"},
@@ -73,7 +98,12 @@
               "name": {"type": "string"},
               "sizeBytes": {"type": "integer", "minimum": 0},
               "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-              "provenance": {"enum": ["r8_transaction", "not_in_r8_transaction"]},
+              "provenance": {
+                "enum": [
+                  "r8_transaction", "not_in_r8_transaction",
+                  "project_build_transaction", "not_in_project_build_transaction"
+                ]
+              },
               "transactionDexName": {"type": "string"}
             }
           }

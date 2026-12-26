@@ -215,6 +215,7 @@ public class ProjectBuilder {
                 ? null : buildObservability::recordTransactionMetric;
         buildArtifactTransaction = BuildArtifactTransaction.begin(
                 new File(yq.projectMyscPath), outputs, cancellationRequested, metricsListener);
+        withBuildObservability(BuildObservability::startMemorySampling);
     }
 
     /** Holds the artifact lock while a temporary workspace is cleared and then restores outputs. */

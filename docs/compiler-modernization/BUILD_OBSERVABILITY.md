@@ -55,7 +55,9 @@ the later ProjectBuilder artifact-publication phase is distinct. The R8 9.4.26
 `com.android.tools.r8.printtimes` report is emitted to captured instrumentation logs
 only when the dedicated Billing diagnostic argument is enabled; it is not inferred
 from total elapsed time or folded into V1 phase records. The request/classpath scopes
-overlap by design and must not be summed.
+overlap by design and must not be summed. The API 35 Billing profile in workflow
+run `51996099017` confirmed that this R8 9.4.26 report contains only the aggregate
+compiler duration; it does not expose internal phase breakdowns.
 
 ### Missing measurements retained as null
 

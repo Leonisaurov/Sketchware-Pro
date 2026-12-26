@@ -84,7 +84,10 @@ logs contain R8's internal report; each V1 observability record separately
 contains Sketchware request/classpath, input-JAR, staging, command-construction,
 `R8.run`, and DEX-publication intervals. Internal timers and caller timers have
 different boundaries; do not subtract or sum them unless the report identifies
-non-overlapping scopes. No cache or R8 semantic/worker setting is changed.
+non-overlapping scopes. The completed API 35 run `51996099017` showed that R8
+9.4.26's report is one aggregate `R8 9.4.26: <elapsed>ms` line per run, with no
+internal subphase durations; its measured values and limits are recorded in
+`REAL_PROJECT_BASELINE.md`. No cache or R8 semantic/worker setting is changed.
 
 The profile writes JSON/log-only CI artifacts and does not upload the `.swb`,
 APK, JAR, or DEX outputs. It is deliberately separate from the desktop source

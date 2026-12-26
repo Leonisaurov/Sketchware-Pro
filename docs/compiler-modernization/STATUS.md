@@ -1447,10 +1447,11 @@ public-domain) notices are present for the PoC.
   Gradle build remains unrun because this VM has no configured SDK and limited RAM/disk. This latest
   commit's Android build/unit tests, R8 worker instrumentation, and ART/HotSpot integration passed.
   The constrained step stopped before the build because guest `/proc/meminfo` reported
-  `MemTotal=2532416 KiB`; the emulator log showed its default AVD raised `-memory 1024` to
-  `2560MB`. No R8/D8 result is claimed for that run. The workflow now sets the runner's dedicated
-  `ram-size: 1024M` AVD input instead of the ineffective launch flag; it needs another CI run.
-- **Next:** Push the AVD configuration correction and verify guest `MemTotal` before interpreting
-  the build decision. If the guest still exceeds the guard, fix the AVD setup rather than lowering
-  policy thresholds. Then continue with child/cgroup sampling, sampler overhead, and
-  concurrency/reservation lifecycle evidence.
+  `MemTotal=2532420 KiB`; API 35 raised the requested AVD RAM to `2560MB` even after using the
+  dedicated `ram-size` input. No R8/D8 result is claimed for that run. The constrained-only workflow
+  is now moved to API 29 (within the app's `minSdk 26`), while existing API 35 Billing baselines
+  remain intact; it records and guards the guest API and RAM before building.
+- **Next:** Push the API 29 constrained run and verify guest `MemTotal`, the production pre-JAR gate,
+  and D8/APK smoke outcome. If API 29 still exceeds the 1280-MiB guard, find a supported lower-RAM
+  AVD rather than lowering policy thresholds. Then continue with child/cgroup sampling, sampler
+  overhead, and concurrency/reservation lifecycle evidence.

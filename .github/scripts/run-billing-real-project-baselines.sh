@@ -49,7 +49,16 @@ fi
 printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check
 
 adb install -r -g "$app_apk"
-adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
+device_api_level=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+[[ "$device_api_level" =~ ^[0-9]+$ ]] || {
+  echo "Could not read the Android guest API level." >&2
+  exit 1
+}
+if ((device_api_level >= 30)); then
+  adb shell appops set pro.sketchware MANAGE_EXTERNAL_STORAGE allow
+else
+  echo "Using legacy external-storage permissions on API $device_api_level."
+fi
 adb shell mkdir -p /sdcard/Android/data/pro.sketchware/files
 adb push "$snapshot" /sdcard/Android/data/pro.sketchware/files/GooglePlayBilling-v1.0.swb
 
@@ -99,6 +108,7 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
   "requestedEmulatorMemoryMiB": $([[ "$expect_d8_fallback" == true ]] && printf 1024 || printf null),
+  "deviceApiLevel": $device_api_level,
   "guestMemTotalBytes": $guest_mem_total_bytes,
   "workspacePolicy": "new project ID and project workspace for every execution",
   "snapshotSha256": "$expected_snapshot_sha256"
@@ -166,6 +176,7 @@ if expected_d8_fallback:
     assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
     assert counts.get("hotspotR8", 0) == 0
     assert metadata["requestedEmulatorMemoryMiB"] == 1024
+    assert metadata["deviceApiLevel"] == 29
     assert metadata["guestMemTotalBytes"] <= 1280 * 1024 * 1024
     pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]

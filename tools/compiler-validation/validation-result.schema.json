@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sketchware-pro.example/schema/snapshot-validation-result-v1.json",
+  "title": "Frozen project baseline/candidate validation result",
+  "type": "object",
+  "required": [
+    "schemaVersion", "buildIdentifier", "comparisonGroup", "runRole",
+    "projectClassification", "inputManifestSha256", "inputHashes", "snapshotUnchanged",
+    "buildResult", "artifacts", "instrumentation"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "buildIdentifier": {"type": "string", "format": "uuid"},
+    "comparisonGroup": {"type": "string"},
+    "runRole": {"enum": ["baseline", "candidate"]},
+    "projectClassification": {"enum": ["small", "medium", "large", "synthetic"]},
+    "inputManifestSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "inputHashes": {"type": "array"},
+    "snapshotUnchanged": {"type": "boolean"},
+    "buildResult": {
+      "type": "object",
+      "required": ["status", "exitCode", "failureCategories"],
+      "properties": {
+        "status": {"enum": ["success", "failure"]},
+        "exitCode": {"type": ["integer", "null"]},
+        "failureCategories": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "artifacts": {"type": "array"},
+    "instrumentation": {"type": ["object", "null"]}
+  },
+  "additionalProperties": false
+}

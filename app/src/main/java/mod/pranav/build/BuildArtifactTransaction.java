@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 
 /** Serializes readers and writers of a project's published build artifacts. */
 public final class BuildArtifactTransaction implements AutoCloseable {
@@ -38,6 +39,11 @@ public final class BuildArtifactTransaction implements AutoCloseable {
         T read() throws IOException;
     }
 
+    @FunctionalInterface
+    public interface MetricsListener {
+        void onTiming(String metric, long durationNanos);
+    }
+
     private final File workspace;
     private final File controlDirectory;
     private final File manifestFile;
@@ -46,19 +52,22 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     private final String transactionId;
     private final BooleanSupplier cancellationRequested;
     private final BuildArtifactLock.Lease lock;
+    private final MetricsListener metricsListener;
     private final List<TrackedArtifact> artifacts = new ArrayList<>();
     private int journalVersion = -1;
     private boolean committed;
     private boolean closed;
 
     private BuildArtifactTransaction(File workspace, File controlDirectory,
-            BooleanSupplier cancellationRequested, BuildArtifactLock.Lease lock) {
+            BooleanSupplier cancellationRequested, BuildArtifactLock.Lease lock,
+            MetricsListener metricsListener) {
         this.workspace = workspace;
         this.controlDirectory = controlDirectory;
         this.manifestFile = new File(controlDirectory, MANIFEST_NAME);
         this.activeFile = new File(controlDirectory, ACTIVE_NAME);
         this.cancellationRequested = cancellationRequested;
         this.lock = lock;
+        this.metricsListener = metricsListener;
         transactionId = UUID.randomUUID().toString();
         transactionDirectory = new File(controlDirectory, "transaction-" + transactionId);
     }
@@ -70,6 +79,12 @@ public final class BuildArtifactTransaction implements AutoCloseable {
 
     public static BuildArtifactTransaction begin(File workspace, List<File> outputPaths,
             BooleanSupplier cancellationRequested) throws IOException {
+        return begin(workspace, outputPaths, cancellationRequested, null);
+    }
+
+    public static BuildArtifactTransaction begin(File workspace, List<File> outputPaths,
+            BooleanSupplier cancellationRequested, MetricsListener metricsListener)
+            throws IOException {
         if (workspace == null || outputPaths == null || cancellationRequested == null) {
             throw new IllegalArgumentException("Workspace, outputs, and cancellation check are required");
         }
@@ -85,22 +100,41 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                     + controlDirectory);
         }
 
-        BuildArtifactLock.Lease lock = BuildArtifactLock.acquire(
-                new File(controlDirectory, "publication.lock"), cancellationRequested);
+        long lockStartNanos = System.nanoTime();
+        BuildArtifactLock.Lease lock;
+        try {
+            lock = BuildArtifactLock.acquire(new File(controlDirectory, "publication.lock"),
+                    cancellationRequested, () -> { },
+                    waitedNanos -> recordTiming(metricsListener, "lockWaitNanos", waitedNanos));
+        } catch (IOException error) {
+            recordTiming(metricsListener, "lockAcquisitionNanos",
+                    System.nanoTime() - lockStartNanos);
+            throw error;
+        }
+        recordTiming(metricsListener, "lockAcquisitionNanos", System.nanoTime() - lockStartNanos);
         if (lock.isNested()) {
             lock.close();
             throw new IOException("Nested build artifact transactions are not supported");
         }
         BuildArtifactTransaction transaction = new BuildArtifactTransaction(canonicalWorkspace,
-                controlDirectory, cancellationRequested, lock);
+                controlDirectory, cancellationRequested, lock, metricsListener);
         try {
-            recoverLocked(canonicalWorkspace, controlDirectory);
+            long recoveryStartNanos = System.nanoTime();
+            try {
+                recoverLocked(canonicalWorkspace, controlDirectory);
+            } finally {
+                transaction.recordTiming("recoveryNanos",
+                        System.nanoTime() - recoveryStartNanos);
+            }
             if (!transaction.transactionDirectory.mkdirs()) {
                 throw new IOException("Could not create build transaction directory: "
                         + transaction.transactionDirectory);
             }
+            long snapshotStartNanos = System.nanoTime();
             transaction.snapshotPreviousManifest();
             for (File outputPath : outputPaths) transaction.addTrackedArtifact(outputPath);
+            transaction.recordTiming("snapshotCreationNanos",
+                    System.nanoTime() - snapshotStartNanos);
             transaction.writeJournal();
             writeActivePointer(transaction.activeFile, transaction.transactionId,
                     transaction.journalVersion, transaction.currentJournalFile());
@@ -123,11 +157,21 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     /** Runs a published-output read under the same interprocess lock used by builds. */
     public static <T> T withCommittedOutputs(File workspace, OutputReader<T> reader)
             throws IOException {
-        return withCommittedOutputs(workspace, reader, () -> { });
+        return withCommittedOutputs(workspace, reader, () -> { }, null);
     }
 
     static <T> T withCommittedOutputs(File workspace, OutputReader<T> reader,
             Runnable waitingForLock) throws IOException {
+        return withCommittedOutputs(workspace, reader, waitingForLock, null);
+    }
+
+    public static <T> T withCommittedOutputs(File workspace, OutputReader<T> reader,
+            MetricsListener metricsListener) throws IOException {
+        return withCommittedOutputs(workspace, reader, () -> { }, metricsListener);
+    }
+
+    static <T> T withCommittedOutputs(File workspace, OutputReader<T> reader,
+            Runnable waitingForLock, MetricsListener metricsListener) throws IOException {
         if (workspace == null || reader == null) {
             throw new IllegalArgumentException("Workspace and output reader are required");
         }
@@ -144,13 +188,20 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                     + controlDirectory);
         }
         BuildArtifactLock.Lease lock = BuildArtifactLock.acquire(
-                new File(controlDirectory, "publication.lock"), () -> false, waitingForLock);
+                new File(controlDirectory, "publication.lock"), () -> false, waitingForLock,
+                waitedNanos -> recordTiming(metricsListener, "readerWaitNanos", waitedNanos));
         if (lock.isNested()) {
             lock.close();
             throw new IOException("Committed outputs cannot be read inside a build transaction");
         }
         try {
-            recoverLocked(canonicalWorkspace, controlDirectory);
+            long recoveryStartNanos = System.nanoTime();
+            try {
+                recoverLocked(canonicalWorkspace, controlDirectory);
+            } finally {
+                recordTiming(metricsListener, "recoveryNanos",
+                        System.nanoTime() - recoveryStartNanos);
+            }
             return reader.read();
         } finally {
             lock.close();
@@ -160,7 +211,13 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     /** Copies a committed file to an immutable consumer-owned path while holding the read lock. */
     public static File snapshotCommittedFile(File workspace, File source, File destination)
             throws IOException {
+        return snapshotCommittedFile(workspace, source, destination, null);
+    }
+
+    public static File snapshotCommittedFile(File workspace, File source, File destination,
+            MetricsListener metricsListener) throws IOException {
         return withCommittedOutputs(workspace, () -> {
+            long snapshotStartNanos = System.nanoTime();
             File committedSource = source.getCanonicalFile();
             File snapshot = destination.getCanonicalFile();
             if (!committedSource.isFile()) {
@@ -177,9 +234,11 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                 moveAtomically(staged, snapshot);
             } finally {
                 deleteRecursively(staged);
+                recordTiming(metricsListener, "snapshotCreationNanos",
+                        System.nanoTime() - snapshotStartNanos);
             }
             return snapshot;
-        });
+        }, metricsListener);
     }
 
     /** Returns the immutable transaction-specific path used to prepare a file artifact. */
@@ -210,7 +269,13 @@ public final class BuildArtifactTransaction implements AutoCloseable {
             throw new IOException("File was not staged by this build transaction: " + staged);
         }
         if (!staged.isFile()) throw new IOException("Prepared build artifact is missing: " + staged);
-        moveAtomically(staged, output);
+        long publicationStartNanos = System.nanoTime();
+        try {
+            moveAtomically(staged, output);
+        } finally {
+            recordTiming(metricsListener, "artifactPublicationNanos",
+                    System.nanoTime() - publicationStartNanos);
+        }
     }
 
     /** Commits the generation after all required public artifacts have been validated. */
@@ -223,6 +288,7 @@ public final class BuildArtifactTransaction implements AutoCloseable {
         if (closed || !lock.isHeldByCurrentThread()) {
             throw new IOException("Build artifact transaction is no longer active");
         }
+        long commitStartNanos = System.nanoTime();
         try {
             checkCancellation();
             if (requiredOutputs == null || requiredOutputs.isEmpty()) {
@@ -263,6 +329,7 @@ public final class BuildArtifactTransaction implements AutoCloseable {
             }
             throw error;
         } finally {
+            recordTiming(metricsListener, "commitNanos", System.nanoTime() - commitStartNanos);
             if (closed) lock.close();
         }
     }
@@ -297,6 +364,12 @@ public final class BuildArtifactTransaction implements AutoCloseable {
 
     public boolean isActive() {
         return !closed && lock.isHeldByCurrentThread();
+    }
+
+    public String getCommittedOutputSha256(File outputPath) throws IOException {
+        if (!committed || outputPath == null) return null;
+        TrackedArtifact artifact = findArtifact(outputPath.getCanonicalFile());
+        return artifact == null ? null : artifact.rawSha256;
     }
 
     public static File getCommitManifestPath(File workspace) throws IOException {
@@ -347,33 +420,39 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     }
 
     private void writeJournal() throws IOException {
-        Properties journal = new Properties();
-        journal.setProperty("format", Integer.toString(FORMAT_VERSION));
-        journal.setProperty("generation", transactionId);
-        journal.setProperty("artifact.count", Integer.toString(artifacts.size()));
-        Properties previousManifest = readManifestIfPresent(manifestFile);
-        journal.setProperty("previous.generation", previousManifest == null ? ""
-                : previousManifest.getProperty("generation", ""));
-        File previousManifestFile = new File(transactionDirectory,
-                "previous-manifest.properties");
-        journal.setProperty("previous.manifest.present",
-                Boolean.toString(previousManifestFile.isFile()));
-        journal.setProperty("previous.manifest.sha256", previousManifestFile.isFile()
-                ? digestFile(previousManifestFile) : "");
-        for (TrackedArtifact artifact : artifacts) {
-            String prefix = "artifact." + artifact.index + ".";
-            journal.setProperty(prefix + "path", encode(artifact.output.getAbsolutePath()));
-            journal.setProperty(prefix + "present", Boolean.toString(artifact.present));
-            journal.setProperty(prefix + "sha256", artifact.digest == null ? "" : artifact.digest);
-            journal.setProperty(prefix + "pending", artifact.stagingFile == null ? ""
-                    : encode(artifact.stagingFile.getAbsolutePath()));
-        }
-        int nextVersion = journalVersion + 1;
-        File versionedJournal = journalFile(transactionDirectory, nextVersion);
-        writePropertiesAtomically(journal, versionedJournal);
-        journalVersion = nextVersion;
-        if (activeFile.exists()) {
-            writeActivePointer(activeFile, transactionId, journalVersion, versionedJournal);
+        long startedNanos = System.nanoTime();
+        try {
+            Properties journal = new Properties();
+            journal.setProperty("format", Integer.toString(FORMAT_VERSION));
+            journal.setProperty("generation", transactionId);
+            journal.setProperty("artifact.count", Integer.toString(artifacts.size()));
+            Properties previousManifest = readManifestIfPresent(manifestFile);
+            journal.setProperty("previous.generation", previousManifest == null ? ""
+                    : previousManifest.getProperty("generation", ""));
+            File previousManifestFile = new File(transactionDirectory,
+                    "previous-manifest.properties");
+            journal.setProperty("previous.manifest.present",
+                    Boolean.toString(previousManifestFile.isFile()));
+            journal.setProperty("previous.manifest.sha256", previousManifestFile.isFile()
+                    ? digestFile(previousManifestFile) : "");
+            for (TrackedArtifact artifact : artifacts) {
+                String prefix = "artifact." + artifact.index + ".";
+                journal.setProperty(prefix + "path", encode(artifact.output.getAbsolutePath()));
+                journal.setProperty(prefix + "present", Boolean.toString(artifact.present));
+                journal.setProperty(prefix + "sha256",
+                        artifact.digest == null ? "" : artifact.digest);
+                journal.setProperty(prefix + "pending", artifact.stagingFile == null ? ""
+                        : encode(artifact.stagingFile.getAbsolutePath()));
+            }
+            int nextVersion = journalVersion + 1;
+            File versionedJournal = journalFile(transactionDirectory, nextVersion);
+            writePropertiesAtomically(journal, versionedJournal);
+            journalVersion = nextVersion;
+            if (activeFile.exists()) {
+                writeActivePointer(activeFile, transactionId, journalVersion, versionedJournal);
+            }
+        } finally {
+            recordTiming(metricsListener, "journalOperationNanos", System.nanoTime() - startedNanos);
         }
     }
 
@@ -382,24 +461,32 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     }
 
     private void writeManifest() throws IOException {
-        Properties manifest = new Properties();
-        manifest.setProperty("format", Integer.toString(FORMAT_VERSION));
-        manifest.setProperty("generation", transactionId);
-        List<TrackedArtifact> existing = new ArrayList<>();
-        for (TrackedArtifact artifact : artifacts) {
-            if (artifact.output.exists()) existing.add(artifact);
+        long startedNanos = System.nanoTime();
+        try {
+            Properties manifest = new Properties();
+            manifest.setProperty("format", Integer.toString(FORMAT_VERSION));
+            manifest.setProperty("generation", transactionId);
+            List<TrackedArtifact> existing = new ArrayList<>();
+            for (TrackedArtifact artifact : artifacts) {
+                if (artifact.output.exists()) existing.add(artifact);
+            }
+            manifest.setProperty("artifact.count", Integer.toString(existing.size()));
+            for (int i = 0; i < existing.size(); i++) {
+                TrackedArtifact artifact = existing.get(i);
+                String prefix = "artifact." + i + ".";
+                manifest.setProperty(prefix + "path", encode(artifact.output.getAbsolutePath()));
+                manifest.setProperty(prefix + "kind",
+                        artifact.output.isDirectory() ? "directory" : "file");
+                artifact.digest = digestArtifact(artifact.output, artifact);
+                manifest.setProperty(prefix + "sha256", artifact.digest);
+            }
+            validateManifest(manifest, manifestFile);
+            writePropertiesAtomically(manifest,
+                    new File(controlDirectory, MANIFEST_NAME + ".tmp-" + transactionId));
+        } finally {
+            recordTiming(metricsListener, "manifestPreparationNanos",
+                    System.nanoTime() - startedNanos);
         }
-        manifest.setProperty("artifact.count", Integer.toString(existing.size()));
-        for (int i = 0; i < existing.size(); i++) {
-            TrackedArtifact artifact = existing.get(i);
-            String prefix = "artifact." + i + ".";
-            manifest.setProperty(prefix + "path", encode(artifact.output.getAbsolutePath()));
-            manifest.setProperty(prefix + "kind", artifact.output.isDirectory() ? "directory" : "file");
-            manifest.setProperty(prefix + "sha256", digestArtifact(artifact.output));
-        }
-        validateManifest(manifest, manifestFile);
-        writePropertiesAtomically(manifest,
-                new File(controlDirectory, MANIFEST_NAME + ".tmp-" + transactionId));
     }
 
     private void checkCancellation() throws IOException {
@@ -815,6 +902,11 @@ public final class BuildArtifactTransaction implements AutoCloseable {
     }
 
     private static String digestArtifact(File artifact) throws IOException {
+        return digestArtifact(artifact, null);
+    }
+
+    private static String digestArtifact(File artifact, TrackedArtifact tracked)
+            throws IOException {
         MessageDigest digest = sha256();
         if (artifact.isDirectory()) {
             List<File> files = new ArrayList<>();
@@ -827,11 +919,23 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                 updateFileDigest(digest, file);
             }
         } else if (artifact.isFile()) {
-            updateFileDigest(digest, artifact);
+            MessageDigest contentDigest = sha256();
+            updateLength(digest, artifact.length());
+            try (FileInputStream input = new FileInputStream(artifact)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                    contentDigest.update(buffer, 0, read);
+                }
+            }
+            if (tracked != null) tracked.rawSha256 = toHex(contentDigest.digest());
         } else {
             throw new IOException("Build artifact does not exist: " + artifact);
         }
-        return toHex(digest.digest());
+        String artifactDigest = toHex(digest.digest());
+        if (artifact.isDirectory() && tracked != null) tracked.rawSha256 = artifactDigest;
+        return artifactDigest;
     }
 
     private static String digestFile(File file) throws IOException {
@@ -899,11 +1003,25 @@ public final class BuildArtifactTransaction implements AutoCloseable {
                 StandardCopyOption.REPLACE_EXISTING);
     }
 
+    private static void recordTiming(MetricsListener listener, String metric,
+            long durationNanos) {
+        if (listener == null) return;
+        try {
+            listener.onTiming(metric, Math.max(0, durationNanos));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void recordTiming(String metric, long durationNanos) {
+        recordTiming(metricsListener, metric, durationNanos);
+    }
+
     private static final class TrackedArtifact {
         private final File output;
         private final int index;
         private boolean present;
         private String digest;
+        private String rawSha256;
         private File stagingFile;
 
         private TrackedArtifact(File output, int index) {
@@ -923,11 +1041,11 @@ public final class BuildArtifactTransaction implements AutoCloseable {
 
         private static Lease acquire(File lockFile, BooleanSupplier cancellationRequested)
                 throws IOException {
-            return acquire(lockFile, cancellationRequested, () -> { });
+            return acquire(lockFile, cancellationRequested, () -> { }, ignored -> { });
         }
 
         private static Lease acquire(File lockFile, BooleanSupplier cancellationRequested,
-                Runnable waitingForLock) throws IOException {
+                Runnable waitingForLock, LongConsumer recordWaitNanos) throws IOException {
             String key;
             try {
                 key = lockFile.getCanonicalPath();
@@ -936,10 +1054,24 @@ public final class BuildArtifactTransaction implements AutoCloseable {
             }
             ReentrantLock processLock = PROCESS_LOCKS.computeIfAbsent(key,
                     ignored -> new ReentrantLock(true));
+            long processWaitStartNanos = -1;
             try {
-                while (!processLock.tryLock(50, TimeUnit.MILLISECONDS)) {
-                    checkWaitCancellation(cancellationRequested);
+                while (true) {
+                    long attemptStartNanos = System.nanoTime();
+                    if (processLock.tryLock(50, TimeUnit.MILLISECONDS)) {
+                        if (processWaitStartNanos >= 0) {
+                            recordWaitNanos.accept(System.nanoTime() - processWaitStartNanos);
+                        }
+                        break;
+                    }
+                    if (processWaitStartNanos < 0) processWaitStartNanos = attemptStartNanos;
                     waitingForLock.run();
+                    try {
+                        checkWaitCancellation(cancellationRequested);
+                    } catch (IOException cancelled) {
+                        recordWaitNanos.accept(System.nanoTime() - processWaitStartNanos);
+                        throw cancelled;
+                    }
                 }
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
@@ -956,14 +1088,29 @@ public final class BuildArtifactTransaction implements AutoCloseable {
             try {
                 file = new RandomAccessFile(lockFile, "rw");
                 FileChannel channel = file.getChannel();
+                long fileWaitStartNanos = -1;
                 while (true) {
-                    checkWaitCancellation(cancellationRequested);
+                    long attemptStartNanos = System.nanoTime();
+                    try {
+                        checkWaitCancellation(cancellationRequested);
+                    } catch (IOException cancelled) {
+                        if (fileWaitStartNanos >= 0) {
+                            recordWaitNanos.accept(System.nanoTime() - fileWaitStartNanos);
+                        }
+                        throw cancelled;
+                    }
                     FileLock lock = null;
                     try {
                         lock = channel.tryLock();
                     } catch (OverlappingFileLockException ignored) {
                     }
-                    if (lock != null) return new Lease(processLock, file, lock, false);
+                    if (lock != null) {
+                        if (fileWaitStartNanos >= 0) {
+                            recordWaitNanos.accept(System.nanoTime() - fileWaitStartNanos);
+                        }
+                        return new Lease(processLock, file, lock, false);
+                    }
+                    if (fileWaitStartNanos < 0) fileWaitStartNanos = attemptStartNanos;
                     waitingForLock.run();
                     try {
                         Thread.sleep(25);

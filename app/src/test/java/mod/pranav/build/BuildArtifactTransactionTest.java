@@ -10,10 +10,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -265,6 +268,7 @@ public final class BuildArtifactTransactionTest {
         CountDownLatch readerWaitingForLock = new CountDownLatch(1);
         CountDownLatch commitMarkerPublished = new CountDownLatch(1);
         CountDownLatch finishCommit = new CountDownLatch(1);
+        Map<String, Long> readerTimings = new ConcurrentHashMap<>();
         try {
             try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
                     workspace, outputs.all())) {
@@ -272,7 +276,9 @@ public final class BuildArtifactTransactionTest {
                 Future<List<String>> reader = executor.submit(() ->
                         BuildArtifactTransaction.withCommittedOutputs(workspace, () -> List.of(
                                 read(new File(outputs.dex, "classes.dex")), read(outputs.mapping),
-                                read(outputs.apk)), readerWaitingForLock::countDown));
+                                read(outputs.apk)), readerWaitingForLock::countDown,
+                                (metric, durationNanos) -> readerTimings.merge(metric,
+                                        durationNanos, Long::sum)));
                 assertTrue(readerWaitingForLock.await(5, TimeUnit.SECONDS));
 
                 File stagedApk = transaction.getStagingFile(outputs.apk);
@@ -302,9 +308,70 @@ public final class BuildArtifactTransactionTest {
 
                 assertEquals(List.of("new-dex-primary", "new-mapping", "new-apk-generation"),
                         reader.get(5, TimeUnit.SECONDS));
+                assertTrue("Reader lock wait was not measured",
+                        readerTimings.getOrDefault("readerWaitNanos", 0L) > 0);
             }
         } finally {
             executor.shutdownNow();
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void transactionTimingsAndCommittedArtifactHashAreObservedWithoutChangingOutput()
+            throws Exception {
+        File root = Files.createTempDirectory("build-artifact-metrics").toFile();
+        File workspace = new File(root, "project");
+        Outputs outputs = createOldOutputs(workspace);
+        Map<String, Long> timings = new ConcurrentHashMap<>();
+        try {
+            try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                    workspace, outputs.all(), () -> false,
+                    (metric, durationNanos) -> timings.merge(metric, durationNanos, Long::sum))) {
+                replaceWorkspaceWithNewOutputs(workspace, outputs);
+                File stagedApk = transaction.getStagingFile(outputs.apk);
+                write(stagedApk, "instrumented-apk");
+                transaction.publishStagedFile(stagedApk, outputs.apk);
+                transaction.commit(outputs.all());
+
+                assertEquals(sha256("instrumented-apk"),
+                        transaction.getCommittedOutputSha256(outputs.apk));
+            }
+
+            assertEquals("instrumented-apk", read(outputs.apk));
+            assertTrue(timings.getOrDefault("lockAcquisitionNanos", 0L) >= 0);
+            assertTrue(timings.getOrDefault("snapshotCreationNanos", 0L) > 0);
+            assertTrue(timings.getOrDefault("journalOperationNanos", 0L) > 0);
+            assertTrue(timings.getOrDefault("manifestPreparationNanos", 0L) > 0);
+            assertTrue(timings.getOrDefault("artifactPublicationNanos", 0L) > 0);
+            assertTrue(timings.getOrDefault("commitNanos", 0L) > 0);
+        } finally {
+            deleteRecursively(root);
+        }
+    }
+
+    @Test
+    public void workspaceMaintenanceRollbackRestoresCommittedArtifactsAndManifest()
+            throws Exception {
+        File root = Files.createTempDirectory("build-artifact-maintenance").toFile();
+        File workspace = new File(root, "project");
+        Outputs outputs = createOldOutputs(workspace);
+        try {
+            try (BuildArtifactTransaction transaction = BuildArtifactTransaction.begin(
+                    workspace, outputs.all())) {
+                deleteRecursively(workspace);
+                assertTrue(workspace.mkdirs());
+                write(new File(workspace, "source-export-temp.txt"), "source workspace");
+                transaction.abort();
+            }
+
+            assertEquals("old-dex-primary", BuildArtifactTransaction.withCommittedOutputs(
+                    workspace, () -> read(new File(outputs.dex, "classes.dex"))));
+            assertEquals("old-mapping", BuildArtifactTransaction.withCommittedOutputs(
+                    workspace, () -> read(outputs.mapping)));
+            assertEquals("old-apk", BuildArtifactTransaction.withCommittedOutputs(
+                    workspace, () -> read(outputs.apk)));
+        } finally {
             deleteRecursively(root);
         }
     }
@@ -500,6 +567,14 @@ public final class BuildArtifactTransactionTest {
 
     private static String read(File file) throws IOException {
         return Files.readString(file.toPath(), StandardCharsets.UTF_8);
+    }
+
+    private static String sha256(String value) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder result = new StringBuilder(64);
+        for (byte item : digest) result.append(String.format("%02x", item & 0xff));
+        return result.toString();
     }
 
     private static void deleteRecursively(File file) throws IOException {

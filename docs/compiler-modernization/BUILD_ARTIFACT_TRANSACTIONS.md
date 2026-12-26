@@ -23,7 +23,13 @@ reader of those paths must use `BuildArtifactTransaction.withCommittedOutputs`
 for the complete read, or use `snapshotCommittedFile` for asynchronous
 consumers. The debug installer and signature viewer use immutable snapshots;
 R8/D8, mapping, HotSpot cache, and bundle consumers execute inside the build
-transaction. Readers that bypass this API are outside the consistency contract.
+transaction. The snapshot API accepts an optional timing observer; the installer
+and signature viewer attach their wait/copy timings to the corresponding
+successful build record. Source export and the hidden temp-workspace cleanup use
+a maintenance transaction and roll back after the workspace operation, so a
+recursive delete cannot remove the prior committed artifacts. File-existence
+checks do not read artifact contents. Readers that bypass the content-read API
+are outside the consistency contract.
 
 ## Commit and recovery
 
@@ -69,3 +75,15 @@ publication-lock test. The actual APK test uses the app-pinned D8 and existing
 exact entry bytes. The Android-capable
 `.github/workflows/compiler-modernization.yml` workflow already runs
 `:app:testDebugUnitTest`.
+
+## Transaction timing data
+
+Build records optionally include measured writer lock acquisition/wait,
+snapshot creation, journal writes, manifest preparation, staged-file
+publication, commit, and recovery durations. Reader wait and snapshot-copy
+durations are recorded only when the reader supplies a timing observer; the
+in-app APK snapshot consumer does so. A null value means that an operation did
+not occur or the caller had no observer, while zero is a measured zero-duration
+total. These metrics do not change lock scope, rollback, hashing, atomic rename,
+or recovery behavior. See `BUILD_OBSERVABILITY.md` for the versioned schema and
+the frozen-project harness.

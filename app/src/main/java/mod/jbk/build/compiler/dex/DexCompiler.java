@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.LinkedList;
+import java.util.List;
 
 import a.a.a.ProjectBuilder;
 import mod.hey.studios.project.ProjectSettings;
@@ -33,10 +34,14 @@ public class DexCompiler {
         }
 
         Collection<Path> programFiles = new LinkedList<>();
+        Integer programClassCount = null;
         if (builder.proguard.isShrinkingEnabled() && !builder.shrinkerSkipped) {
             programFiles.add(Paths.get(builder.yq.proguardClassesPath));
         } else {
-            for (File file : FileUtil.listFilesRecursively(new File(builder.yq.compiledClassesPath), ".class")) {
+            List<File> classFiles = FileUtil.listFilesRecursively(
+                    new File(builder.yq.compiledClassesPath), ".class");
+            programClassCount = classFiles.size();
+            for (File file : classFiles) {
                 programFiles.add(file.toPath());
             }
         }
@@ -46,13 +51,25 @@ public class DexCompiler {
             libraryFiles.add(Paths.get(jarPath));
         }
 
-        D8.run(D8Command.builder()
-                .setMode(CompilationMode.RELEASE)
-                .setIntermediate(true)
-                .setMinApiLevel(minApiLevel)
-                .addLibraryFiles(libraryFiles)
-                .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
-                .addProgramFiles(programFiles)
-                .build());
+        builder.recordCompilerStarted("d8");
+        long startedNanos = System.nanoTime();
+        String failureCategory = null;
+        try {
+            D8.run(D8Command.builder()
+                    .setMode(CompilationMode.RELEASE)
+                    .setIntermediate(true)
+                    .setMinApiLevel(minApiLevel)
+                    .addLibraryFiles(libraryFiles)
+                    .setOutput(outputDirectory.toPath(), OutputMode.DexIndexed)
+                    .addProgramFiles(programFiles)
+                    .build());
+        } catch (CompilationFailedException error) {
+            failureCategory = "d8_compilation_failed";
+            throw error;
+        } finally {
+            builder.recordD8Invocation("d8-class-compilation", System.nanoTime() - startedNanos,
+                    programFiles.size(), programClassCount, libraryFiles.size(), outputDirectory,
+                    failureCategory);
+        }
     }
 }

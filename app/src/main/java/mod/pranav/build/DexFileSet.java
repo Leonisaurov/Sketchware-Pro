@@ -31,15 +31,21 @@ public final class DexFileSet {
 
     /** Lists a complete, validated indexed DEX set in numeric order. */
     public static List<File> listValidatedDexFiles(File directory) throws IOException {
-        return listDexFiles(directory, true);
+        return listDexFiles(directory, true, true);
     }
 
     /** Lists indexed DEX files in a mixed build directory, ignoring non-DEX entries. */
     public static List<File> listNamedDexFiles(File directory) throws IOException {
-        return listDexFiles(directory, false);
+        return listDexFiles(directory, false, true);
     }
 
-    private static List<File> listDexFiles(File directory, boolean rejectUnexpectedEntries)
+    /** Lists indexed DEX filenames and sizes without parsing contents for telemetry. */
+    public static List<File> listNamedDexFilesForMetrics(File directory) throws IOException {
+        return listDexFiles(directory, false, false);
+    }
+
+    private static List<File> listDexFiles(File directory, boolean rejectUnexpectedEntries,
+            boolean validateContents)
             throws IOException {
         if (!directory.exists()) return new ArrayList<>();
         if (!directory.isDirectory()) {
@@ -63,7 +69,7 @@ public final class DexFileSet {
                 }
                 continue;
             }
-            validateDexFile(entry);
+            if (validateContents) validateDexFile(entry);
             dexFiles.add(new IndexedDex(entry, dexNumber));
         }
         dexFiles.sort(Comparator.comparingInt(indexedDex -> indexedDex.number));

@@ -61,6 +61,8 @@ public class AppBundleCompiler {
     }
 
     public void buildBundle() throws zy {
+        long phaseStartedNanos = builder.startBuildPhase("aabPackaging");
+        try {
         long savedTimeMillis = System.currentTimeMillis();
 
         LogUtil.d(TAG, "About to run BuildBundleCommand");
@@ -100,6 +102,9 @@ public class AppBundleCompiler {
             throw new zy("Failed to build bundle: " + e.getMessage());
         }
         LogUtil.d(TAG, "Building app bundle took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+        } finally {
+            builder.finishBuildPhase("aabPackaging", phaseStartedNanos);
+        }
     }
 
     /**

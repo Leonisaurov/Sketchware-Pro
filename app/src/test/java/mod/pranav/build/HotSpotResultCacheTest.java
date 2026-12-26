@@ -189,7 +189,8 @@ public final class HotSpotResultCacheTest {
         Files.writeString(new File(stagedDirectory, "stale.dex").toPath(), "stale");
         Files.writeString(stagedMapping.toPath(), "stale mapping");
 
-        assertFalse(cache.restore(key, stagedDirectory, stagedMapping));
+        assertEquals(HotSpotResultCache.LookupResult.INVALIDATED,
+                cache.restoreWithStatus(key, stagedDirectory, stagedMapping));
         assertFalse(cachedEntry.exists());
         assertNotNull(stagedDirectory.list());
         assertEquals(0, stagedDirectory.list().length);

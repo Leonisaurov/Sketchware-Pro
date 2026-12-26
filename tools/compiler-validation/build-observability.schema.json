@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sketchware-pro.example/schema/build-observability-v1.json",
+  "title": "Sketchware compiler build observability record",
+  "type": "object",
+  "required": [
+    "schemaVersion", "buildIdentifier", "toolchainVersions", "backend",
+    "projectClassification", "buildResult", "phaseTimings", "memory", "workers",
+    "dependencyStatistics", "cacheStatistics", "dexInventory", "apkAabInventory",
+    "compilerInvocationCounts", "publishedArtifactHashes", "transactionTimings",
+    "retryInformation", "instrumentationOutputWriteFailures"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "buildIdentifier": {"type": "string", "format": "uuid"},
+    "toolchainVersions": {"type": "object"},
+    "backend": {"type": "string"},
+    "projectClassification": {"type": "string"},
+    "buildResult": {
+      "type": "object",
+      "required": ["status", "failureCategory"],
+      "properties": {
+        "status": {"enum": ["running", "success", "failed", "cancelled"]},
+        "failureCategory": {"type": ["string", "null"]}
+      }
+    },
+    "phaseTimings": {"type": "object"},
+    "memory": {
+      "type": "object",
+      "required": ["parentProcess", "childCompilerProcess", "gc"],
+      "properties": {
+        "parentProcess": {"type": "object"},
+        "childCompilerProcess": {"type": "object"},
+        "gc": {"type": "object"}
+      }
+    },
+    "workers": {"type": "object"},
+    "dependencyStatistics": {"type": "object"},
+    "cacheStatistics": {"type": "object"},
+    "dexInventory": {"type": "object"},
+    "apkAabInventory": {"type": "object"},
+    "compilerInvocationCounts": {"type": "object"},
+    "publishedArtifactHashes": {"type": "array"},
+    "transactionTimings": {"type": "object"},
+    "retryInformation": {"type": "object"},
+    "instrumentationOutputWriteFailures": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": true
+}

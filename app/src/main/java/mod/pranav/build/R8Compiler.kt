@@ -10,9 +10,13 @@ import com.android.tools.r8.origin.Origin
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.io.File
 import java.nio.file.Paths
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class R8Compiler(context: Context) : CompilerBackend {
     private val context = context.applicationContext
@@ -28,6 +32,9 @@ class R8Compiler(context: Context) : CompilerBackend {
         val budget = BuildMemoryBudgetManager.estimate(context)
         val threads = BuildMemoryBudgetPolicy.limitWorkers(requestedThreads,
                 budget.recommendedWorkers)
+        val activeTasks = AtomicInteger()
+        val maximumConcurrentTasks = AtomicInteger()
+        var invocationStartedNanos = 0L
         fun telemetry(stage: String) {
             try {
                 val runtime = Runtime.getRuntime()
@@ -71,14 +78,65 @@ class R8Compiler(context: Context) : CompilerBackend {
             telemetry("r8_run_start")
             notifyProgress(listener, "R8 is running with $threads worker(s)"
                     + " (requested=$requestedThreads, pressure=${budget.pressure})")
-            executor = Executors.newFixedThreadPool(threads) { runnable ->
+            executor = object : ThreadPoolExecutor(threads, threads, 0L,
+                    TimeUnit.MILLISECONDS, LinkedBlockingQueue<Runnable>(), ThreadFactory { runnable ->
                 Thread {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                     runnable.run()
                 }
+            }) {
+                override fun beforeExecute(thread: Thread, runnable: Runnable) {
+                    super.beforeExecute(thread, runnable)
+                    val active = activeTasks.incrementAndGet()
+                    var previous = maximumConcurrentTasks.get()
+                    while (active > previous) {
+                        if (maximumConcurrentTasks.compareAndSet(previous, active)) break
+                        previous = maximumConcurrentTasks.get()
+                    }
+                }
+
+                override fun afterExecute(runnable: Runnable, error: Throwable?) {
+                    try {
+                        super.afterExecute(runnable, error)
+                    } finally {
+                        activeTasks.decrementAndGet()
+                    }
+                }
             }
             activeExecutor = executor
-            R8.run(command, executor)
+            invocationStartedNanos = System.nanoTime()
+            try {
+                listener?.onCompilerStarted("r8")
+            } catch (_: Throwable) {
+            }
+            var invocationFailureCategory: String? = null
+            try {
+                R8.run(command, executor)
+            } catch (error: Throwable) {
+                invocationFailureCategory = when {
+                    cancelled.get() -> BuildDiagnostics.CANCELLED
+                    error is OutOfMemoryError -> BuildDiagnostics.OUT_OF_MEMORY
+                    else -> "r8_compilation_failed"
+                }
+                throw error
+            } finally {
+                val durationNanos = System.nanoTime() - invocationStartedNanos
+                val dexFiles = try {
+                    DexFileSet.listNamedDexFilesForMetrics(staging.stagedOutputDirectory)
+                } catch (_: Throwable) {
+                    null
+                }
+                val outputDexBytes = dexFiles?.fold(0L) { total, file -> total + file.length() }
+                try {
+                    listener?.onCompilerInvocation(CompilerInvocationMetrics(
+                        "r8", durationNanos, request.inputFiles.size, null,
+                        request.libraryFiles.size, dexFiles?.size, outputDexBytes,
+                        requestedThreads, threads, maximumConcurrentTasks.get(),
+                        null, 0, null, null, com.android.tools.r8.Version.LABEL, null,
+                        null, null, invocationFailureCategory))
+                } catch (_: Throwable) {
+                }
+            }
             if (cancelled.get()) {
                 return CompilationResult.failure(
                     BuildDiagnostics.fromThrowable(InterruptedException("Compilation cancelled"), true)

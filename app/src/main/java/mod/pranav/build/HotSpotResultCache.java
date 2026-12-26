@@ -43,6 +43,12 @@ final class HotSpotResultCache {
     private final File directory;
     private final long maxBytes;
 
+    enum LookupResult {
+        HIT,
+        MISS,
+        INVALIDATED
+    }
+
     HotSpotResultCache(File directory) {
         this(directory, DEFAULT_MAX_BYTES);
     }
@@ -82,21 +88,27 @@ final class HotSpotResultCache {
     }
 
     boolean restore(String key, File stagedDexDirectory, File stagedMappingFile) {
+        return restoreWithStatus(key, stagedDexDirectory, stagedMappingFile) == LookupResult.HIT;
+    }
+
+    LookupResult restoreWithStatus(String key, File stagedDexDirectory,
+            File stagedMappingFile) {
         synchronized (CACHE_LOCK) {
             return restoreLocked(key, stagedDexDirectory, stagedMappingFile);
         }
     }
 
-    private boolean restoreLocked(String key, File stagedDexDirectory, File stagedMappingFile) {
-        if (!isValidKey(key)) return false;
+    private LookupResult restoreLocked(String key, File stagedDexDirectory,
+            File stagedMappingFile) {
+        if (!isValidKey(key)) return LookupResult.MISS;
         prune();
         File entryFile = entryFile(key);
-        if (!entryFile.isFile() || entryFile.length() > maxBytes) return false;
+        if (!entryFile.isFile() || entryFile.length() > maxBytes) return LookupResult.MISS;
         try {
             restoreEntry(key, entryFile, stagedDexDirectory, stagedMappingFile);
             entryFile.setLastModified(System.currentTimeMillis());
             prune();
-            return true;
+            return LookupResult.HIT;
         } catch (IOException | RuntimeException error) {
             try {
                 clearDirectory(stagedDexDirectory);
@@ -104,7 +116,7 @@ final class HotSpotResultCache {
                 Files.deleteIfExists(entryFile.toPath());
             } catch (IOException ignored) {
             }
-            return false;
+            return LookupResult.INVALIDATED;
         }
     }
 

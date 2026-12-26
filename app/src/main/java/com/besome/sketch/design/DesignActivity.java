@@ -113,6 +113,7 @@ import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.Helper;
 import mod.pranav.build.BuildArtifactTransaction;
+import mod.pranav.build.BuildObservability;
 import mod.hey.studios.util.SystemLogPrinter;
 import mod.hilal.saif.activities.android_manifest.AndroidManifestInjection;
 import mod.hilal.saif.activities.tools.ConfigActivity;
@@ -214,6 +215,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
     });
     private BuildTask currentBuildTask;
+    private volatile BuildObservability lastSuccessfulBuildObservability;
+    private volatile String lastSuccessfulBuildWorkspace;
     private final BroadcastReceiver buildCancelReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -393,12 +396,28 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         }
         String workspacePath = q.projectMyscPath;
         String committedApkPath = q.finalToInstallApkPath;
+        BuildObservability observability = lastSuccessfulBuildObservability;
+        BuildArtifactTransaction.MetricsListener metricsListener = null;
+        if (observability != null) {
+            try {
+                if (new File(workspacePath).getCanonicalPath()
+                        .equals(lastSuccessfulBuildWorkspace)) {
+                    metricsListener = (metric, durationNanos) -> {
+                        observability.recordTransactionMetric(metric, durationNanos);
+                        observability.flush();
+                    };
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        BuildArtifactTransaction.MetricsListener snapshotMetricsListener = metricsListener;
         File destination = new File(externalCache,
                 "build-apk-" + UUID.randomUUID() + ".apk");
         new Thread(() -> {
             try {
                 File snapshot = BuildArtifactTransaction.snapshotCommittedFile(
-                        new File(workspacePath), new File(committedApkPath), destination);
+                        new File(workspacePath), new File(committedApkPath), destination,
+                        snapshotMetricsListener);
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) onSnapshot.accept(snapshot);
                 });
@@ -595,9 +614,23 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {
             new Thread(() -> {
-                FileUtil.deleteFile(q.projectMyscPath);
-                updateBottomMenu();
-                runOnUiThread(() -> SketchwareUtil.toast(Helper.getResString(R.string.design_done_cleaning_temp_files)));
+                ProjectBuilder maintenanceBuilder = new ProjectBuilder(
+                        getApplicationContext(), q);
+                try {
+                    maintenanceBuilder.beginArtifactMaintenanceTransaction();
+                    try {
+                        FileUtil.deleteFile(q.projectMyscPath);
+                    } finally {
+                        maintenanceBuilder.abortBuildArtifactTransaction();
+                    }
+                    updateBottomMenu();
+                    runOnUiThread(() -> SketchwareUtil.toast(
+                            Helper.getResString(R.string.design_done_cleaning_temp_files)));
+                } catch (Exception error) {
+                    Log.e(ProjectBuilder.TAG, "Failed to clean project build workspace", error);
+                    runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(
+                            this, Log.getStackTraceString(error)));
+                }
             }).start();
             return true;
         });
@@ -1245,6 +1278,8 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
             DesignActivity activity = getActivity();
             if (activity == null) return;
             FileUtil.buildInFlight = true;
+            Throwable buildFailure = null;
+            long preparationStartedNanos = -1;
 
             try {
                 var q = activity.q;
@@ -1253,6 +1288,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                         activity.getApplicationContext(), q);
                 activeProjectBuilder = builder;
                 builder.beginBuildArtifactTransaction(() -> canceled);
+                preparationStartedNanos = builder.startBuildPhase("buildPreparation");
                 onProgress(Helper.getResString(R.string.design_progress_deleting_temp_files), 1);
                 FileUtil.deleteFile(q.projectMyscPath);
 
@@ -1285,9 +1321,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 var fileManager = jC.b(sc_id);
                 var dataManager = jC.a(sc_id);
                 var libraryManager = jC.c(sc_id);
-                q.a(libraryManager, fileManager, dataManager);
-                builder.buildBuiltInLibraryInformation();
-                q.b(fileManager, dataManager, libraryManager, builder.getBuiltInLibraryManager());
+                long dependencyStartedNanos = builder.startBuildPhase("dependencyResolution");
+                try {
+                    q.a(libraryManager, fileManager, dataManager);
+                    builder.buildBuiltInLibraryInformation();
+                    q.b(fileManager, dataManager, libraryManager,
+                            builder.getBuiltInLibraryManager());
+                } finally {
+                    builder.finishBuildPhase("dependencyResolution", dependencyStartedNanos);
+                }
                 q.f();
                 q.e();
 
@@ -1297,7 +1339,14 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
 
                 onProgress(Helper.getResString(R.string.design_progress_extracting_builtin_libs), 3);
-                BuiltInLibraries.extractCompileAssets(this);
+                dependencyStartedNanos = builder.startBuildPhase("dependencyResolution");
+                try {
+                    BuiltInLibraries.extractCompileAssets(this);
+                } finally {
+                    builder.finishBuildPhase("dependencyResolution", dependencyStartedNanos);
+                }
+                builder.finishBuildPhase("buildPreparation", preparationStartedNanos);
+                preparationStartedNanos = -1;
                 if (canceled) {
                     return;
                 }
@@ -1314,7 +1363,12 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     return;
                 }
 
-                KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
+                long kotlinStartedNanos = builder.startBuildPhase("kotlinCompilation");
+                try {
+                    KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
+                } finally {
+                    builder.finishBuildPhase("kotlinCompilation", kotlinStartedNanos);
+                }
                 if (canceled) {
                     return;
                 }
@@ -1371,6 +1425,17 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 try {
                     builder.commitBuildArtifactTransaction(
                             new File(activity.q.finalToInstallApkPath));
+                    BuildObservability observability = builder.getBuildObservability();
+                    if (observability != null && observability.isSuccessful()) {
+                        try {
+                            activity.lastSuccessfulBuildWorkspace = new File(
+                                    activity.q.projectMyscPath).getCanonicalPath();
+                            activity.lastSuccessfulBuildObservability = observability;
+                        } catch (IOException ignored) {
+                            activity.lastSuccessfulBuildWorkspace = null;
+                            activity.lastSuccessfulBuildObservability = null;
+                        }
+                    }
                 } catch (IOException error) {
                     if (canceled) return;
                     throw error;
@@ -1386,6 +1451,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 }
                 isBuildFinished = true;
             } catch (MissingFileException e) {
+                buildFailure = e;
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
                 activity.runOnUiThread(() -> {
@@ -1409,11 +1475,13 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                     if (!activity.isFinishing() && !activity.isDestroyed()) dialog.show();
                 });
             } catch (zy zy) {
+                buildFailure = zy;
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
                 activity.saveCompileLog(zy.getMessage());
                 activity.runOnUiThread(activity::showCompileErrorSnackbar);
             } catch (Throwable tr) {
+                buildFailure = tr;
                 activity.runOnUiThread(() -> AnalyticsHelper.logExportProject(activity, "debug_apk", activity.sc_id, false));
                 isBuildFinished = true;
                 LogUtil.e("DesignActivity$BuildTask", "Failed to build project", tr);
@@ -1423,7 +1491,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
                 ProjectBuilder builder = activeProjectBuilder;
                 if (builder != null) {
                     try {
-                        builder.abortBuildArtifactTransaction();
+                        if (preparationStartedNanos >= 0) {
+                            builder.finishBuildPhase("buildPreparation", preparationStartedNanos);
+                        }
+                        builder.abortBuildArtifactTransaction(canceled, buildFailure);
                     } catch (IOException cleanupError) {
                         LogUtil.e("DesignActivity$BuildTask",
                                 "Failed to roll back build artifact transaction", cleanupError);

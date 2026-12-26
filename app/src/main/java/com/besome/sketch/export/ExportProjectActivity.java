@@ -302,7 +302,12 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
     }
 
     private void exportSrc() {
+        ProjectBuilder builder = null;
+        boolean transactionStarted = false;
         try {
+            builder = new ProjectBuilder(this, project_metadata);
+            builder.beginArtifactMaintenanceTransaction();
+            transactionStarted = true;
             FileUtil.deleteFile(project_metadata.projectMyscPath);
 
             hC hCVar = new hC(sc_id);
@@ -319,7 +324,6 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             project_metadata.a(getApplicationContext(), wq.e("600"));
 
             /* Start generating project files */
-            ProjectBuilder builder = new ProjectBuilder(this, project_metadata);
             project_metadata.a(iCVar, hCVar, eCVar, yq.ExportType.ANDROID_STUDIO);
             builder.buildBuiltInLibraryInformation();
             project_metadata.b(hCVar, eCVar, iCVar, builder.getBuiltInLibraryManager());
@@ -382,6 +386,8 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
              * must remain in the exported source or the app crashes at launch. */
             new KB().a(exportedSourcesZipPath, toCompress, new ArrayList<>());
             project_metadata.e();
+            builder.abortBuildArtifactTransaction();
+            transactionStarted = false;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 initializeAfterExportedSourceViews(exportedFilename);
@@ -396,6 +402,15 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 export_source_loading_anim.setVisibility(View.GONE);
                 export_source_button.setVisibility(View.VISIBLE);
             });
+        } finally {
+            if (transactionStarted && builder != null) {
+                try {
+                    builder.abortBuildArtifactTransaction();
+                } catch (Exception restoreError) {
+                    Log.e("ProjectExporter", "Could not restore committed build artifacts",
+                            restoreError);
+                }
+            }
         }
     }
 
@@ -600,11 +615,14 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
 
             String sc_id = activity.get().sc_id;
             File buildResultFile = getBuildResultFile();
+            Throwable buildFailure = null;
+            long preparationStartedNanos = -1;
 
             try {
                 builder = new ProjectBuilder(this, a, project_metadata);
                 builder.setBuildAppBundle(buildingAppBundle);
                 builder.beginBuildArtifactTransaction(() -> canceled, buildResultFile);
+                preparationStartedNanos = builder.startBuildPhase("buildPreparation");
 
                 publishProgress(Helper.getResString(R.string.design_progress_deleting_temp_files));
                 FileUtil.deleteFile(project_metadata.projectMyscPath);
@@ -616,54 +634,59 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                     /* Doesn't exist yet, let's create it */
                     oBVar.f(wq.o());
                 }
-                hC hCVar = new hC(sc_id);
-                kC kCVar = new kC(sc_id);
-                eC eCVar = new eC(sc_id);
-                iC iCVar = new iC(sc_id);
-                hCVar.i();
-                kCVar.s();
-                eCVar.g();
-                eCVar.e();
-                iCVar.i();
-                if (canceled) {
-                    cancel(true);
-                    return;
-                }
-                project_metadata.c(a);
-                if (canceled) {
-                    cancel(true);
-                    return;
-                }
-                project_metadata.a(a, wq.e("600"));
-                if (canceled) {
-                    cancel(true);
-                    return;
-                }
-                if (MapUtils.a(lC.b(sc_id), "custom_icon")) {
-                    project_metadata.aa(wq.e() + File.separator + sc_id + File.separator + "mipmaps");
-                    if (MapUtils.a(lC.b(sc_id), "isIconAdaptive", false)) {
-                        project_metadata.createLauncherIconXml("""
+                long dependencyStartedNanos = builder.startBuildPhase("dependencyResolution");
+                try {
+                    hC hCVar = new hC(sc_id);
+                    kC kCVar = new kC(sc_id);
+                    eC eCVar = new eC(sc_id);
+                    iC iCVar = new iC(sc_id);
+                    hCVar.i();
+                    kCVar.s();
+                    eCVar.g();
+                    eCVar.e();
+                    iCVar.i();
+                    if (canceled) {
+                        cancel(true);
+                        return;
+                    }
+                    project_metadata.c(a);
+                    if (canceled) {
+                        cancel(true);
+                        return;
+                    }
+                    project_metadata.a(a, wq.e("600"));
+                    if (canceled) {
+                        cancel(true);
+                        return;
+                    }
+                    if (MapUtils.a(lC.b(sc_id), "custom_icon")) {
+                        project_metadata.aa(wq.e() + File.separator + sc_id + File.separator + "mipmaps");
+                        if (MapUtils.a(lC.b(sc_id), "isIconAdaptive", false)) {
+                            project_metadata.createLauncherIconXml("""
                                 <?xml version="1.0" encoding="utf-8"?>
                                 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android" >
                                 <background android:drawable="@mipmap/ic_launcher_background"/>
                                 <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
                                 <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>
                                 </adaptive-icon>""");
-                    } else {
-                        project_metadata.a(wq.e() + File.separator + sc_id + File.separator + "icon.png");
+                        } else {
+                            project_metadata.a(wq.e() + File.separator + sc_id + File.separator + "icon.png");
+                        }
                     }
-                }
-                project_metadata.a();
-                kCVar.b(project_metadata.resDirectoryPath + File.separator + "drawable-xhdpi");
-                kCVar.c(project_metadata.resDirectoryPath + File.separator + "raw");
-                kCVar.a(project_metadata.assetsPath + File.separator + "fonts");
+                    project_metadata.a();
+                    kCVar.b(project_metadata.resDirectoryPath + File.separator + "drawable-xhdpi");
+                    kCVar.c(project_metadata.resDirectoryPath + File.separator + "raw");
+                    kCVar.a(project_metadata.assetsPath + File.separator + "fonts");
 
-                project_metadata.a(iCVar, hCVar, eCVar, exportType);
-                builder.buildBuiltInLibraryInformation();
-                project_metadata.b(hCVar, eCVar, iCVar, builder.getBuiltInLibraryManager());
-                if (canceled) {
-                    cancel(true);
-                    return;
+                    project_metadata.a(iCVar, hCVar, eCVar, exportType);
+                    builder.buildBuiltInLibraryInformation();
+                    project_metadata.b(hCVar, eCVar, iCVar, builder.getBuiltInLibraryManager());
+                    if (canceled) {
+                        cancel(true);
+                        return;
+                    }
+                } finally {
+                    builder.finishBuildPhase("dependencyResolution", dependencyStartedNanos);
                 }
 
                 /* Check AAPT/AAPT2 */
@@ -684,6 +707,9 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
 
                 builder.buildBuiltInLibraryInformation();
 
+                builder.finishBuildPhase("buildPreparation", preparationStartedNanos);
+                preparationStartedNanos = -1;
+
                 publishProgress(Helper.getResString(R.string.design_progress_aapt2_running));
                 builder.compileResources();
                 if (canceled) {
@@ -691,7 +717,12 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                     return;
                 }
 
-                KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
+                long kotlinStartedNanos = builder.startBuildPhase("kotlinCompilation");
+                try {
+                    KotlinCompilerBridge.compileKotlinCodeIfPossible(this, builder);
+                } finally {
+                    builder.finishBuildPhase("kotlinCompilation", kotlinStartedNanos);
+                }
                 if (canceled) {
                     cancel(true);
                     return;
@@ -739,12 +770,19 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 if (buildingAppBundle) {
                     AppBundleCompiler compiler = new AppBundleCompiler(builder);
                     publishProgress(Helper.getResString(R.string.export_project_progress_creating_app_module));
-                    compiler.createModuleMainArchive();
+                    long moduleStartedNanos = builder.startBuildPhase("aabModulePreparation");
+                    try {
+                        compiler.createModuleMainArchive();
+                    } finally {
+                        builder.finishBuildPhase("aabModulePreparation", moduleStartedNanos);
+                    }
                     publishProgress(Helper.getResString(R.string.export_project_progress_building_app_bundle));
                     compiler.buildBundle();
 
                     /* Sign the generated .aab file */
                     publishProgress(Helper.getResString(R.string.export_project_progress_signing_app_bundle));
+                    long signingStartedNanos = builder.startBuildPhase("signing");
+                    try {
 
                     String createdBundlePath = AppBundleCompiler.getDefaultAppBundleOutputFile(project_metadata).getAbsolutePath();
                     String signedAppBundleDirectoryPath = FileUtil.getExternalStorageDir()
@@ -779,6 +817,9 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                         builder.copyBuildArtifact(new File(createdBundlePath), output);
                         builder.validateAppBundleOutput(output);
                     }
+                    } finally {
+                        builder.finishBuildPhase("signing", signingStartedNanos);
+                    }
                 } else {
                     publishProgress(Helper.getResString(R.string.design_progress_building_apk));
                     builder.buildApk();
@@ -796,6 +837,8 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
 
                     publishProgress(Helper.getResString(R.string.design_progress_signing_apk));
                     File outputLocation = buildResultFile;
+                    long signingStartedNanos = builder.startBuildPhase("signing");
+                    try {
                     if (signWithTestkey) {
                         File stagedOutput = builder.getStagedBuildArtifact(outputLocation);
                         TestkeySignBridge.signWithTestkey(builder.yq.unsignedAlignedApkPath,
@@ -821,6 +864,9 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                         builder.copyBuildArtifact(
                                 new File(builder.yq.unsignedAlignedApkPath), outputLocation);
                     }
+                    } finally {
+                        builder.finishBuildPhase("signing", signingStartedNanos);
+                    }
                 }
                 if (canceled) {
                     cancel(true);
@@ -828,6 +874,7 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
                 }
                 builder.commitBuildArtifactTransaction(buildResultFile);
             } catch (Throwable throwable) {
+                buildFailure = throwable;
                 if (throwable instanceof LoadKeystoreException &&
                         "Incorrect password, or integrity check failed.".equals(throwable.getMessage())) {
                     activity.get().runOnUiThread(() -> SketchwareUtil.showAnErrorOccurredDialog(activity.get(),
@@ -842,7 +889,10 @@ public class ExportProjectActivity extends BaseAppCompatActivity {
             } finally {
                 if (builder != null) {
                     try {
-                        builder.abortBuildArtifactTransaction();
+                        if (preparationStartedNanos >= 0) {
+                            builder.finishBuildPhase("buildPreparation", preparationStartedNanos);
+                        }
+                        builder.abortBuildArtifactTransaction(canceled, buildFailure);
                     } catch (java.io.IOException cleanupError) {
                         Log.e("AppExporter", "Failed to roll back build artifact transaction",
                                 cleanupError);

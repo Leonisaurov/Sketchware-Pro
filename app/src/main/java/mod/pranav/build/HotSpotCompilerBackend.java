@@ -49,6 +49,11 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         File runDirectory = null;
         HotSpotRuntimeInstaller.RuntimeFiles runtime = null;
         boolean published = false;
+        long cachePreparationNanos = 0;
+        long cacheLookupNanos = 0;
+        boolean cacheLookupAttempted = false;
+        Boolean cacheHitMetric = null;
+        Boolean cacheInvalidated = null;
         long heapBytes = -1;
         int childPid = -1;
         int requestedWorkerCount = Math.max(1, request.getWorkerCount());
@@ -87,18 +92,35 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             staging.prepare();
             boolean cacheHit = false;
             if (pro.sketchware.BuildConfig.HOTSPOT_RESULT_CACHE_ENABLED) {
+                cacheLookupAttempted = true;
+                long cachePreparationStart = System.nanoTime();
                 resultCache = new HotSpotResultCache(
                         new File(context.getCacheDir(), "hotspot-r8-results-v1"),
                         RESULT_CACHE_MAX_BYTES);
+                cachePreparationNanos = System.nanoTime() - cachePreparationStart;
                 try {
+                    long cacheLookupStart = System.nanoTime();
                     cacheKey = HotSpotResultCache.keyFor(effectiveRequest,
                             runtime.r8Version, runtime.r8Jar,
                             runtime.runtimeRelease, runtime.runtimeSha256, runtime.abi);
-                    cacheHit = resultCache.restore(cacheKey, staging.getStagedOutputDirectory(),
+                    HotSpotResultCache.LookupResult lookupResult = resultCache.restoreWithStatus(
+                            cacheKey, staging.getStagedOutputDirectory(),
                             staging.getStagedMappingFile());
+                    cacheLookupNanos = System.nanoTime() - cacheLookupStart;
+                    cacheHit = lookupResult == HotSpotResultCache.LookupResult.HIT;
+                    cacheHitMetric = cacheHit;
+                    cacheInvalidated = lookupResult == HotSpotResultCache.LookupResult.INVALIDATED;
                 } catch (IOException | RuntimeException cacheError) {
+                    if (cacheLookupNanos == 0) {
+                        cacheLookupNanos = System.nanoTime() - cachePreparationStart
+                                - cachePreparationNanos;
+                    }
                     cacheKey = null;
                     notifyProgress(listener, "HotSpot R8 result cache unavailable; compiling normally");
+                }
+                if (cacheLookupAttempted) {
+                    notifyCacheLookup(listener, cacheHitMetric, cachePreparationNanos,
+                            cacheLookupNanos, -1, cacheInvalidated);
                 }
             }
             if (cacheHit) {
@@ -139,33 +161,58 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             int[] attemptsStarted = {0};
             HotSpotRetryExecutor.Outcome retryOutcome = HotSpotRetryExecutor.execute(
                     effectiveRequest, staging, cancellationRequested::get, currentRequest -> {
-                        List<String> arguments = buildArguments(currentRequest, compilationRuntime,
-                                staging, inlineRules, heapMiB);
-                        notifyProgress(listener, "Running R8 " + compilationRuntime.r8Version
-                                + (attemptsStarted[0] > 0
-                                ? " with the one-worker heap-pressure retry" : "")
-                                + " in the HotSpot child process");
-                        HotSpotProcessRunner runner = new HotSpotProcessRunner();
-                        activeRunner = runner;
-                        if (cancellationRequested.get()) runner.cancel();
-                        HotSpotProcessRunner.Result processResult = runner.run(
-                                compilationRuntime, arguments, compilationRunDirectory,
-                                PROCESS_TIMEOUT_MINUTES,
-                                new HotSpotProcessRunner.Listener() {
-                                    @Override
-                                    public void onProgress(String message) {
-                                        notifyProgress(listener, message);
-                                    }
+                            List<String> arguments = buildArguments(currentRequest,
+                                    compilationRuntime, staging, inlineRules, heapMiB);
+                            notifyProgress(listener, "Running R8 " + compilationRuntime.r8Version
+                                    + (attemptsStarted[0] > 0
+                                    ? " with the one-worker heap-pressure retry" : "")
+                                    + " in the HotSpot child process");
+                            HotSpotProcessRunner runner = new HotSpotProcessRunner();
+                            activeRunner = runner;
+                            if (cancellationRequested.get()) runner.cancel();
+                            notifyCompilerStarted(listener, "hotspot-r8");
+                            long childStartedNanos = System.nanoTime();
+                            HotSpotProcessRunner.Result processResult;
+                            try {
+                                processResult = runner.run(compilationRuntime, arguments,
+                                        compilationRunDirectory, PROCESS_TIMEOUT_MINUTES,
+                                        new HotSpotProcessRunner.Listener() {
+                                            @Override
+                                            public void onProgress(String message) {
+                                                notifyProgress(listener, message);
+                                            }
 
-                                    @Override
-                                    public void onChildStarted(long pid) {
-                                        notifyProgress(listener, "R8 HotSpot PID=" + pid);
-                                    }
-                                });
-                        attemptsStarted[0]++;
-                        return new HotSpotRetryExecutor.ChildResult(processResult.exitCode,
-                                processResult.processId, processResult.cancelled,
-                                processResult.output);
+                                            @Override
+                                            public void onChildStarted(long pid) {
+                                                notifyProgress(listener, "R8 HotSpot PID=" + pid);
+                                            }
+                                        });
+                            } catch (IOException | InterruptedException error) {
+                                notifyCompilerInvocation(listener,
+                                        createHotSpotMetrics(currentRequest, compilationRuntime,
+                                                staging, requestedWorkerCount, attemptsStarted[0],
+                                                System.nanoTime() - childStartedNanos, null,
+                                                (long) heapMiB * MIB,
+                                                error instanceof InterruptedException
+                                                        ? BuildDiagnostics.CANCELLED
+                                                        : "child_process_error"));
+                                throw error;
+                            }
+                            long childElapsedNanos = System.nanoTime() - childStartedNanos;
+                            String invocationFailureCategory = processResult.cancelled
+                                    ? BuildDiagnostics.CANCELLED
+                                    : processResult.exitCode == 0 ? null
+                                    : HotSpotRetryPolicy.isOutOfMemoryFailure(
+                                            processResult.exitCode, processResult.output)
+                                    ? BuildDiagnostics.OUT_OF_MEMORY : "child_exit_nonzero";
+                            notifyCompilerInvocation(listener, createHotSpotMetrics(currentRequest,
+                                    compilationRuntime, staging, requestedWorkerCount,
+                                    attemptsStarted[0], childElapsedNanos, processResult.exitCode,
+                                    (long) heapMiB * MIB, invocationFailureCategory));
+                            attemptsStarted[0]++;
+                            return new HotSpotRetryExecutor.ChildResult(processResult.exitCode,
+                                    processResult.processId, processResult.cancelled,
+                                    processResult.output);
                     }, retryFromWorkerCount -> notifyProgress(listener,
                             "Retrying R8 once with one worker after Java heap exhaustion at "
                                     + retryFromWorkerCount + " workers"));
@@ -307,6 +354,58 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         List<String> paths = new ArrayList<>(files.size());
         for (File file : files) paths.add(file.getAbsolutePath());
         return paths;
+    }
+
+    private static CompilerInvocationMetrics createHotSpotMetrics(CompilationRequest request,
+            HotSpotRuntimeInstaller.RuntimeFiles runtime, CompilationFileStaging staging,
+            int requestedWorkers, int retryCount, long durationNanos, Integer childExitCode,
+            long childHeapConfiguredBytes, String failureCategory) {
+        Integer outputDexCount = null;
+        Long outputDexBytes = null;
+        try {
+            List<File> dexFiles = DexFileSet.listNamedDexFilesForMetrics(
+                    staging.getStagedOutputDirectory());
+            long totalBytes = 0;
+            for (File dexFile : dexFiles) totalBytes += dexFile.length();
+            outputDexCount = dexFiles.size();
+            outputDexBytes = totalBytes;
+        } catch (Throwable ignored) {
+        }
+        return new CompilerInvocationMetrics("hotspot-r8", durationNanos,
+                request.getInputFiles().length, null, request.getLibraryFiles().length,
+                outputDexCount, outputDexBytes, requestedWorkers,
+                Math.max(1, request.getWorkerCount()), null, false, retryCount,
+                childExitCode, durationNanos / 1_000_000L, runtime.r8Version,
+                shouldEnableCompactObjectHeaders(runtime.runtimeRelease),
+                runtime.runtimeRelease, childHeapConfiguredBytes, failureCategory);
+    }
+
+    private static void notifyCompilerStarted(ProgressListener listener, String compiler) {
+        if (listener == null) return;
+        try {
+            listener.onCompilerStarted(compiler);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyCompilerInvocation(ProgressListener listener,
+            CompilerInvocationMetrics metrics) {
+        if (listener == null) return;
+        try {
+            listener.onCompilerInvocation(metrics);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyCacheLookup(ProgressListener listener, Boolean hit,
+            long preparationNanos, long lookupNanos, long unreusedProcessingNanos,
+            Boolean invalidated) {
+        if (listener == null) return;
+        try {
+            listener.onCacheLookup(hit, preparationNanos, lookupNanos,
+                    unreusedProcessingNanos, invalidated);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

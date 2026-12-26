@@ -1285,3 +1285,47 @@ public-domain) notices are present for the PoC.
 - **Remaining blockers:** `adb` is unavailable and no emulator or authorized device is connected;
   Android instrumentation and generated APK installation/launch remain unverified. The previously
   documented effective GitHub Actions policy block remains unresolved; no new dispatch was attempted.
+
+## M4.12 — compiler observability and frozen-project harness (2026-12-26)
+
+- **Checkpoint and preservation:** Work started at `3c3eafc121c4c7106ad6570f7e5154d7411986eb` on
+  `feat/compiler-modernization`, matching the reported checkpoint. Existing untracked
+  `hotspot-runtime/build/`, `tools/r8-memory-lab/corpus/build/`, and `workspace/` were preserved.
+- **Published-output consumers:** Debug APK installation and signature inspection both use
+  `DesignActivity.snapshotCommittedApk()`, which now records reader-wait and snapshot timings against
+  the last successful build. D8/R8/HotSpot, mapping use during bundle assembly, and APK/AAB packaging
+  run while the build transaction is held. Source export and hidden workspace cleanup now take a
+  maintenance transaction before recursive deletion and restore the prior committed generation;
+  no remaining raw published-artifact content reader was found. Existence-only checks do not read
+  artifact contents.
+- **Instrumentation:** Added best-effort per-build JSON records with schema version 1, build UUID,
+  toolchain/backend/result metadata, lifecycle and compiler invocation durations/counts, parent
+  process RSS/PSS/heap/ART-GC boundary samples, D8/R8 input/dependency/output counts where exposed,
+  observed R8 executor concurrency, HotSpot requested/effective workers, heap budget, retry and child
+  exit data, cache hit/miss/reuse/invalidation timings, transaction lock/wait/snapshot/journal/
+  manifest/publication/commit/recovery timings, project D8/R8 DEX output inventory, packaged APK/AAB
+  DEX-entry inventory, and APK/AAB/mapping/DEX-set hashes.
+  D8 internal worker count, R8 class count, HotSpot compact-header activation, child JVM RSS/PSS/heap,
+  and unsampled peak memory remain explicitly null. Android-only PSS/ART GC values degrade to null
+  when the runtime API does not expose them. No credentials, source contents, or absolute paths are
+  written.
+- **Validation harness:** Added the externally supplied frozen-project manifest and runner under
+  `tools/compiler-validation/`. It verifies input SHA-256 values, rejects traversal/symlinks, checks
+  snapshot fingerprints before/after, executes a caller-provided build wrapper, validates the
+  instrumentation schema, and records artifact hashes. Baseline/candidate runs share a manifest
+  digest and comparison-group label. Four harness tests use only explicitly `synthetic` fixtures;
+  no real Sketchware project snapshots are present or claimed.
+- **Fresh host validation:** Gradle `9.8.2` / host JDK `21.0.12.1` command
+  `ANDROID_HOME=/data/workspace/android-sdk ANDROID_SDK_ROOT=/data/workspace/android-sdk tcr -c 3 -m 2G -r 256M ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs='-Xmx768m -XX:MaxMetaspaceSize=384m' -Dkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest --tests 'mod.pranav.build.*Test'`
+  passed **72 tests, 0 failures, 0 errors, 0 skipped** across ten suites. The HotSpot
+  `HotSpotCompilerBackendTest`, `HotSpotResultCacheTest`, and
+  `HotSpotRetryLifecycleIntegrationTest` subset passed again after the final HotSpot timing change.
+  The harness command
+  `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/compiler-validation -p 'test_*.py' -v`
+  passed **4 tests**; all three JSON schema files parsed successfully and `git diff --check` passed.
+- **Device, CI, and performance evidence:** The one device check found `adb` unavailable; no Android
+  device/instrumentation run was possible. No GitHub Actions dispatch was attempted. There are no
+  real-project baseline/candidate results, no quantitative production instrumentation-overhead
+  comparison, and no performance improvement claim. Next bottleneck priorities remain actual D8/R8
+  phase costs and worker use, child/parent memory pressure, cache reuse, dependency work, and
+  transaction/packaging costs from matched real-project snapshots on an authorized ARM64 device.

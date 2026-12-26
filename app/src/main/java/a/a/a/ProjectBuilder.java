@@ -58,6 +58,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -80,11 +81,13 @@ import mod.jbk.util.LogUtil;
 import mod.jbk.util.TestkeySignBridge;
 import mod.pranav.build.BuildDiagnostics;
 import mod.pranav.build.BuildArtifactTransaction;
+import mod.pranav.build.BuildObservability;
 import mod.pranav.build.BuildMemoryBudgetManager;
 import mod.pranav.build.CompilationFileStaging;
 import mod.pranav.build.CompilationRequest;
 import mod.pranav.build.CompilationResult;
 import mod.pranav.build.CompilerBackend;
+import mod.pranav.build.CompilerInvocationMetrics;
 import mod.pranav.build.CompilerFailureException;
 import mod.pranav.build.DexFileSet;
 import mod.pranav.build.IsolatedProcessCompilerBackend;
@@ -125,6 +128,9 @@ public class ProjectBuilder {
     private boolean buildAppBundle = false;
     private ArrayList<File> dexesToAddButNotMerge = new ArrayList<>();
     private BuildArtifactTransaction buildArtifactTransaction;
+    private BuildObservability buildObservability;
+    private boolean buildObservabilityFinished;
+    private boolean r8InvocationAttempted;
     private List<DexFileSet.ApkEntry> apkDexEntries = new ArrayList<>();
 
     /**
@@ -186,6 +192,42 @@ public class ProjectBuilder {
         if (buildArtifactTransaction != null) {
             throw new IllegalStateException("A build artifact transaction is already active");
         }
+        List<File> outputs = getBuildArtifactOutputs(additionalOutputs);
+        try {
+            buildObservability = new BuildObservability(
+                    new File(context.getFilesDir(), "compiler-observability"));
+        } catch (Throwable ignored) {
+            buildObservability = null;
+        }
+        buildObservabilityFinished = false;
+        withBuildObservability(observability -> {
+            observability.setToolchainVersion("app", pro.sketchware.BuildConfig.VERSION_NAME);
+            observability.setToolchainVersion("androidApi", Integer.toString(Build.VERSION.SDK_INT));
+            observability.setToolchainVersion("parentJavaRuntime",
+                    System.getProperty("java.runtime.version"));
+            observability.setToolchainVersion("parentVm", System.getProperty("java.vm.version"));
+            observability.setToolchainVersion("r8", com.android.tools.r8.Version.LABEL);
+            observability.recordMemoryBoundary("build_start");
+            observability.flush();
+        });
+        BuildArtifactTransaction.MetricsListener metricsListener = buildObservability == null
+                ? null : buildObservability::recordTransactionMetric;
+        buildArtifactTransaction = BuildArtifactTransaction.begin(
+                new File(yq.projectMyscPath), outputs, cancellationRequested, metricsListener);
+    }
+
+    /** Holds the artifact lock while a temporary workspace is cleared and then restores outputs. */
+    public void beginArtifactMaintenanceTransaction() throws IOException {
+        if (buildArtifactTransaction != null) {
+            throw new IllegalStateException("A build artifact transaction is already active");
+        }
+        buildObservability = null;
+        buildObservabilityFinished = true;
+        buildArtifactTransaction = BuildArtifactTransaction.begin(
+                new File(yq.projectMyscPath), getBuildArtifactOutputs(), () -> false, null);
+    }
+
+    private List<File> getBuildArtifactOutputs(File... additionalOutputs) {
         File binDirectory = new File(yq.binDirectoryPath);
         List<File> outputs = new ArrayList<>();
         outputs.add(new File(binDirectory, "dex"));
@@ -207,8 +249,123 @@ public class ProjectBuilder {
                 if (output != null) outputs.add(output);
             }
         }
-        buildArtifactTransaction = BuildArtifactTransaction.begin(
-                new File(yq.projectMyscPath), outputs, cancellationRequested);
+        return outputs;
+    }
+
+    public BuildObservability getBuildObservability() {
+        return buildObservability;
+    }
+
+    public void setProjectClassification(String classification) {
+        withBuildObservability(observability -> observability.setProjectClassification(classification));
+    }
+
+    public long startBuildPhase(String phase) {
+        withBuildObservability(observability -> observability.recordMemoryBoundary(phase + "_start"));
+        return System.nanoTime();
+    }
+
+    public void finishBuildPhase(String phase, long startedNanos) {
+        withBuildObservability(observability -> {
+            observability.recordPhase(phase, System.nanoTime() - startedNanos);
+            observability.recordMemoryBoundary(phase + "_end");
+            observability.flush();
+        });
+    }
+
+    public void recordCompilerStarted(String compiler) {
+        withBuildObservability(observability -> {
+            observability.recordMemoryBoundary(compiler + "_start");
+            observability.flush();
+        });
+    }
+
+    public void recordD8Invocation(String compiler, long durationNanos, int programInputCount,
+            Integer programClassCount, Integer dependencyCount, File outputDirectory) {
+        recordD8Invocation(compiler, durationNanos, programInputCount, programClassCount,
+                dependencyCount, outputDirectory, null);
+    }
+
+    public void recordD8Invocation(String compiler, long durationNanos, int programInputCount,
+            Integer programClassCount, Integer dependencyCount, File outputDirectory,
+            String failureCategory) {
+        Integer dexCount = null;
+        Long dexBytes = null;
+        try {
+            File[] files = outputDirectory == null ? null : outputDirectory.listFiles();
+            if (files != null) {
+                int count = 0;
+                long bytes = 0;
+                for (File file : files) {
+                    if (file.isFile()
+                            && file.getName().matches("classes(?:[2-9]|[1-9][0-9]+)?\\.dex")) {
+                        count++;
+                        bytes += file.length();
+                    }
+                }
+                dexCount = count;
+                dexBytes = bytes;
+            }
+        } catch (Throwable ignored) {
+        }
+        final Integer observedDexCount = dexCount;
+        final Long observedDexBytes = dexBytes;
+        withBuildObservability(observability -> {
+            observability.recordCompilerInvocation(new CompilerInvocationMetrics(compiler,
+                    durationNanos, programInputCount, programClassCount, dependencyCount,
+                    observedDexCount, observedDexBytes, null, null, null, null, 0, null, null,
+                    com.android.tools.r8.Version.LABEL, null, null, null, failureCategory));
+            if ("d8-class-compilation".equals(compiler) && r8InvocationAttempted
+                    && shrinkerSkipped) {
+                observability.setBackend("d8_fallback");
+            }
+            observability.recordMemoryBoundary(compiler + "_end");
+            observability.flush();
+        });
+    }
+
+    private CompilerBackend.ProgressListener createCompilerListener() {
+        return new CompilerBackend.ProgressListener() {
+            @Override
+            public void onProgress(String message) {
+                if (progressReceiver != null) progressReceiver.onProgress("R8: " + message, 15);
+            }
+
+            @Override
+            public void onCompilerStarted(String compiler) {
+                recordCompilerStarted(compiler);
+            }
+
+            @Override
+            public void onCompilerInvocation(CompilerInvocationMetrics metrics) {
+                withBuildObservability(observability -> {
+                    observability.recordCompilerInvocation(metrics);
+                    observability.recordWorkerConfiguration(metrics.requestedWorkers,
+                            metrics.effectiveWorkers, metrics.observedMaximumConcurrentWorkers);
+                    observability.recordMemoryBoundary(metrics.compiler + "_end");
+                    observability.flush();
+                });
+            }
+
+            @Override
+            public void onCacheLookup(Boolean hit, long preparationNanos, long lookupNanos,
+                    long unreusedProcessingNanos, Boolean invalidated) {
+                withBuildObservability(observability -> {
+                    observability.recordCacheLookup(hit, preparationNanos, lookupNanos,
+                            unreusedProcessingNanos, invalidated);
+                    observability.flush();
+                });
+            }
+        };
+    }
+
+    private void withBuildObservability(Consumer<BuildObservability> operation) {
+        BuildObservability observability = buildObservability;
+        if (observability == null || operation == null) return;
+        try {
+            operation.accept(observability);
+        } catch (Throwable ignored) {
+        }
     }
 
     public File getStagedBuildArtifact(File output) throws IOException {
@@ -261,9 +418,40 @@ public class ProjectBuilder {
         BuildArtifactTransaction transaction = buildArtifactTransaction;
         if (transaction == null) return;
         try {
-            if (product.getName().endsWith(".apk")) validateApkOutput(product);
-            else if (product.getName().endsWith(".aab")) validateAppBundleOutput(product);
-            transaction.commit(Arrays.asList(product));
+            long validationStartedNanos = startBuildPhase("artifactValidation");
+            try {
+                if (product.getName().endsWith(".apk")) validateApkOutput(product);
+                else if (product.getName().endsWith(".aab")) validateAppBundleOutput(product);
+            } finally {
+                finishBuildPhase("artifactValidation", validationStartedNanos);
+            }
+            long publicationStartedNanos = startBuildPhase("publication");
+            try {
+                transaction.commit(Arrays.asList(product));
+            } finally {
+                finishBuildPhase("publication", publicationStartedNanos);
+            }
+            if (transaction.isCommitted()) {
+                long inventoryStartedNanos = startBuildPhase("artifactInventory");
+                try {
+                    File dexDirectory = new File(yq.binDirectoryPath, "dex");
+                    File mapping = new File(yq.proguardMappingPath);
+                    String dexDigest = committedSha256(transaction, dexDirectory);
+                    String mappingDigest = committedSha256(transaction, mapping);
+                    String productDigest = committedSha256(transaction, product);
+                    withBuildObservability(observability -> {
+                        observability.recordDexInventory(dexDirectory, dexDigest);
+                        observability.recordMappingArtifact(mapping, mappingDigest);
+                        String format = product.getName().toLowerCase(Locale.ROOT)
+                                .endsWith(".aab") ? "aab" : "apk";
+                        observability.recordFinalArtifact(product, format, productDigest);
+                    });
+                } catch (Throwable ignored) {
+                } finally {
+                    finishBuildPhase("artifactInventory", inventoryStartedNanos);
+                }
+                finishBuildOutcome("success", null);
+            }
         } finally {
             if (transaction.isCommitted() || !transaction.isActive()) {
                 buildArtifactTransaction = null;
@@ -272,9 +460,47 @@ public class ProjectBuilder {
     }
 
     public void abortBuildArtifactTransaction() throws IOException {
+        abortBuildArtifactTransaction(false, null);
+    }
+
+    public void abortBuildArtifactTransaction(boolean cancelled, Throwable failure)
+            throws IOException {
         BuildArtifactTransaction transaction = buildArtifactTransaction;
         buildArtifactTransaction = null;
-        if (transaction != null) transaction.abort();
+        IOException abortFailure = null;
+        if (transaction != null) {
+            try {
+                transaction.abort();
+            } catch (IOException error) {
+                abortFailure = error;
+            }
+        }
+        if (failure == null) failure = abortFailure;
+        finishBuildOutcome(cancelled ? "cancelled" : "failed",
+                buildFailureCategory(failure, cancelled));
+        if (abortFailure != null) throw abortFailure;
+    }
+
+    private void finishBuildOutcome(String status, String failureCategory) {
+        if (buildObservabilityFinished) return;
+        buildObservabilityFinished = true;
+        withBuildObservability(observability -> observability.finish(status, failureCategory));
+    }
+
+    private static String buildFailureCategory(Throwable failure, boolean cancelled) {
+        if (cancelled || failure instanceof InterruptedException) return BuildDiagnostics.CANCELLED;
+        if (failure == null) return null;
+        if (failure instanceof OutOfMemoryError) return BuildDiagnostics.OUT_OF_MEMORY;
+        if (failure instanceof IOException) return "io_error";
+        return "build_failure";
+    }
+
+    private static String committedSha256(BuildArtifactTransaction transaction, File output) {
+        try {
+            return transaction.getCommittedOutputSha256(output);
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
 
@@ -315,6 +541,8 @@ public class ProjectBuilder {
      * @throws Exception Thrown when anything goes wrong while compiling resources
      */
     public void compileResources() throws Exception {
+        long phaseStartedNanos = startBuildPhase("resourceCompilation");
+        try {
         timestampResourceCompilationStarted = System.currentTimeMillis();
         ResourceCompiler compiler = new ResourceCompiler(
                 this,
@@ -323,6 +551,9 @@ public class ProjectBuilder {
                 progressReceiver);
         compiler.compile();
         LogUtil.d(TAG, "Compiling resources took " + (System.currentTimeMillis() - timestampResourceCompilationStarted) + " ms");
+        } finally {
+            finishBuildPhase("resourceCompilation", phaseStartedNanos);
+        }
     }
 
     public void generateViewBinding() {
@@ -330,6 +561,8 @@ public class ProjectBuilder {
                 .equals(ProjectSettings.SETTING_GENERIC_VALUE_FALSE)) {
             return;
         }
+        long phaseStartedNanos = startBuildPhase("inputPreparation");
+        try {
         File outputDirectory = new File(yq.javaFilesPath + File.separator + yq.packageName.replace(".", File.separator) + File.separator + "databinding");
         outputDirectory.mkdirs();
 
@@ -340,6 +573,9 @@ public class ProjectBuilder {
         ViewBindingBuilder builder = new ViewBindingBuilder(layouts, outputDirectory, yq.packageName);
 
         builder.generateBindings();
+        } finally {
+            finishBuildPhase("inputPreparation", phaseStartedNanos);
+        }
     }
 
     public boolean isD8Enabled() {
@@ -358,6 +594,7 @@ public class ProjectBuilder {
     public void createDexFilesFromClasses() throws Exception {
         if (!shrinkerSkipped && proguard.isShrinkingEnabled() && proguard.isR8Enabled()) return;
 
+        long phaseStartedNanos = startBuildPhase("dexStaging");
         long savedTimeMillis = System.currentTimeMillis();
         File dexOutputDirectory = new File(yq.binDirectoryPath, "dex");
         CompilationRequest stagingRequest = new CompilationRequest(
@@ -391,6 +628,7 @@ public class ProjectBuilder {
                     LogUtil.e(TAG, "Failed to clean D8 output staging", cleanupError);
                 }
             }
+            finishBuildPhase("dexStaging", phaseStartedNanos);
         }
     }
 
@@ -531,13 +769,29 @@ public class ProjectBuilder {
 
         File mappingFile = new File(outputDirectory.getParentFile(),
                 "." + outputDirectory.getName() + "-mapping");
-        return StagedDexCompilation.compile(outputDirectory, mappingFile, stagedOutputDirectory ->
-                D8.run(D8Command.builder()
-                        .setMode(CompilationMode.RELEASE)
-                        .setMinApiLevel(mergeMinApiLevel)
-                        .addProgramFiles(dexPaths)
-                        .setOutput(stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
-                        .build()));
+        long phaseStartedNanos = startBuildPhase("dexMerging");
+        try {
+            return StagedDexCompilation.compile(outputDirectory, mappingFile,
+                    stagedOutputDirectory -> {
+                        D8Command command = D8Command.builder()
+                                .setMode(CompilationMode.RELEASE)
+                                .setMinApiLevel(mergeMinApiLevel)
+                                .addProgramFiles(dexPaths)
+                                .setOutput(stagedOutputDirectory.toPath(), OutputMode.DexIndexed)
+                                .build();
+                        recordCompilerStarted("d8_dex_merge");
+                        long startedNanos = System.nanoTime();
+                        try {
+                            D8.run(command);
+                        } finally {
+                            recordD8Invocation("d8-dex-merge",
+                                    System.nanoTime() - startedNanos, dexPaths.size(), null,
+                                    null, stagedOutputDirectory);
+                        }
+                    });
+        } finally {
+            finishBuildPhase("dexMerging", phaseStartedNanos);
+        }
     }
 
     /**
@@ -557,6 +811,8 @@ public class ProjectBuilder {
      * Run Eclipse Compiler to compile Java files.
      */
     public void compileJavaCode() throws zy, IOException {
+        long phaseStartedNanos = startBuildPhase("javaCompilation");
+        try {
         long savedTimeMillis = System.currentTimeMillis();
 
         if (new StringfogHandler(yq.sc_id).isStringfogEnabled()) {
@@ -648,9 +904,13 @@ public class ProjectBuilder {
                 throw new zy(errOutputStream.getOut());
             }
         }
+        } finally {
+            finishBuildPhase("javaCompilation", phaseStartedNanos);
+        }
     }
 
     public void buildApk() throws By {
+        long phaseStartedNanos = startBuildPhase("apkPackaging");
         boolean hasExplicitDexInputs = !dexesToAddButNotMerge.isEmpty();
         try {
             List<File> dexInputs = hasExplicitDexInputs
@@ -706,6 +966,8 @@ public class ProjectBuilder {
             message += "File2: " + e.getFile2() + " \r\n";
             message += "Archive path: " + e.getArchivePath();
             throw new By(message);
+        } finally {
+            finishBuildPhase("apkPackaging", phaseStartedNanos);
         }
         LogUtil.d(TAG, "Time passed since starting to compile resources until building the unsigned APK: " +
                 (System.currentTimeMillis() - timestampResourceCompilationStarted) + " ms");
@@ -882,12 +1144,17 @@ public class ProjectBuilder {
      * This method uses apksigner, but kellinwood's zipsigner as fallback.
      */
     public void signDebugApk() throws GeneralSecurityException, IOException, ClassNotFoundException, IllegalAccessException, InstantiationException {
+        long phaseStartedNanos = startBuildPhase("signing");
+        try {
         File finalApk = new File(yq.finalToInstallApkPath);
         File stagedApk = getStagedBuildArtifact(finalApk);
         TestkeySignBridge.signWithTestkey(yq.unsignedUnalignedApkPath,
                 stagedApk.getAbsolutePath());
         validateApkOutput(stagedApk);
         publishBuildArtifact(stagedApk, finalApk);
+        } finally {
+            finishBuildPhase("signing", phaseStartedNanos);
+        }
     }
 
 
@@ -1297,14 +1564,18 @@ public class ProjectBuilder {
         CompilerBackend backend = R8BackendFactory.create(context, r8Backend,
                 proguard.getHotSpotHeapLimitBytes());
         activeR8Backend = backend;
+        final String selectedBackend = r8Backend;
+        withBuildObservability(observability -> observability.setBackend(selectedBackend));
         LogUtil.d(TAG, "R8 backend=" + r8Backend);
         try {
-            JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
-            CompilationResult result = backend.compile(request, message -> {
-                if (progressReceiver != null) {
-                    progressReceiver.onProgress("R8: " + message, 15);
-                }
-            });
+            long inputStartedNanos = startBuildPhase("inputPreparation");
+            try {
+                JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
+            } finally {
+                finishBuildPhase("inputPreparation", inputStartedNanos);
+            }
+            r8InvocationAttempted = true;
+            CompilationResult result = backend.compile(request, createCompilerListener());
             BuildDiagnostics diagnostics = result.getDiagnostics();
             lastR8Diagnostics = diagnostics;
             LogUtil.d(TAG, "R8 result: backend=" + r8Backend
@@ -1467,6 +1738,8 @@ public class ProjectBuilder {
     }
 
     public void runZipalign(String inPath, String outPath) throws By {
+        long phaseStartedNanos = startBuildPhase("zipalign");
+        try {
         LogUtil.d(TAG, "About to zipalign " + inPath + " to " + outPath);
         long savedTimeMillis = System.currentTimeMillis();
 
@@ -1495,6 +1768,9 @@ public class ProjectBuilder {
         }
 
         LogUtil.d(TAG, "zipalign took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+        } finally {
+            finishBuildPhase("zipalign", phaseStartedNanos);
+        }
     }
 
     public void setBuildAppBundle(boolean buildAppBundle) {

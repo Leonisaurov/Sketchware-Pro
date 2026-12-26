@@ -12,9 +12,11 @@ and must not launch the generated application or call project services.
 Current status: two external snapshots are pinned. OpenCore remains
 **unclassified** because its project records and embedded asset rights are
 unresolved. The Billing sample is conservatively **small** from its visible
-inventory and has a hash-pinned manifest, but neither snapshot has been
-restored or compiled: this VM has no attached Android device and no emulator.
-No real-project performance baseline is available.
+inventory and has now passed the real BackupRestoreManager/DesignActivity/
+ProjectBuilder path on an API 35 emulator. One initial ART baseline and three
+additional ART plus three experimental HotSpot runs are recorded in
+[`REAL_PROJECT_BASELINE.md`](../../docs/compiler-modernization/REAL_PROJECT_BASELINE.md).
+No eligible medium-sized public project has been verified.
 
 ## Candidate: OpenCore 1.0.2
 
@@ -152,10 +154,12 @@ Static inventory (no project code executed):
 - The archive shape is compatible with the visible `BackupFactory.restore()`
   path (`project`, `data`, `resources`, and `local_libs` entries).
   `BackupRestoreManager` detects `local_libs` and offers an explicit copy choice;
-  choose copy to restore the bundled Billing library. Device restore and
-  migration were not tested. A dedicated API 35 emulator job now stages the
-  pinned archive externally and runs the normal `DesignActivity` build path;
-  that job has not yet executed.
+  the real API 35 emulator test selected copy and verified the restored Billing
+  JAR/DEX hashes, project inventory, and normal `DesignActivity` Run action.
+  Restore, ProjectBuilder, R8, transactional DEX publication, APK integrity,
+  and V1 observability are verified. The generated APK was not executed, and no
+  physical-device behavior is claimed. See the baseline report for per-run
+  timings, hashes, DEX provenance, and missing metrics.
 
 ## Search results and remaining corpus
 
@@ -165,6 +169,17 @@ Static inventory (no project code executed):
   there. Its README says it is a Sketchware project; the artifacts were not
   downloaded or used because redistribution and embedded-asset rights are
   unverified.
+- `AttoDev77/Sketchware-Pro-Projects` at commit
+  `7b9c087d66af82493b0b57802f63986b82a5ca84` contains three `.swb` files and
+  describes itself as an open-source project collection, but GitHub reports no
+  repository license and no `LICENSE` file is present. The description alone
+  is not a redistribution grant; none of its archives was downloaded. The tree
+  names an iOS-dialog sample, an admin video-publishing sample, and a user
+  video-publishing sample, but their contents/complexity were not inspected and
+  file sizes alone are not used to classify them.
+- `jataian/sketchware` at commit
+  `182d159665b959889a9c9f537c3dc8cb6a219ce8` declares GPL-3.0 but has no `.swb`
+  file in its tree, so it is not an importable project candidate.
 - Search results for the official Sketchware Pro repository and its forks were
   application source/documentation, not an inspected project snapshot. The
   Billing sample is the only additional candidate here with an explicit root
@@ -181,10 +196,10 @@ Static inventory (no project code executed):
 - The searches did not verify an importable `project.json` or an authorized
   generic source ZIP. The checked-in importer accepts SWB backups, not generic
   JSON files.
-- The search was not exhaustive. No medium or large public snapshot with
-  complete redistribution terms, dependency closure, immutable revision, and
-  no private resources was verified. Do not manufacture a workload from the
-  synthetic 67,660-class fixture.
+- The search was not exhaustive. No next medium or large public snapshot with
+  a verifiable `.swb`, explicit project/asset redistribution terms, dependency
+  clarity, immutable revision, and no private resources was verified. Do not
+  manufacture a workload from the synthetic 67,660-class fixture.
 
 Medium/large submissions need an owner-authorized or clearly licensed snapshot,
 an immutable origin/revision and SHA-256, import format and importer version,

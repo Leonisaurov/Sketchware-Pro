@@ -1,0 +1,88 @@
+# Real Sketchware project baseline
+
+## Reproducible input and environment
+
+- First successful workflow: [run 51934316243](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/51934316243), source commit `0ebb398cdec325954f0db53ab841f2c55a782138`.
+- Repeat matrix: [run 51964373418](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/51964373418), source commit `e8935f60fdd8b2adf5eb614fdb0a950095f111aa`.
+- Project: Google Play Billing v1.0, package `com.torun.hero`, classified **small**; source `torunbd/sketchware-pro-google-play-billing-v9.1` at immutable commit `2af606490f77daa40763504b251179dcf9b4741a`. The archive Git blob is `9ebcf8189bd6836c5c347735b0fd9186af640bba`. That repository declares MIT. The bundled Billing 9.1.0 library has its own SDK/third-party notices; complete transitive license closure was not established, so neither the snapshot nor dependency binaries are redistributed here.
+- Frozen `.swb`: 790,976 bytes, SHA-256 `8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e`. Every execution rechecked this digest; the archive was not modified or included in workflow artifacts.
+- First restored inventory: 42 files, 1,899,467 bytes, SHA-256 `21b17185f76857a4a03a4c902ef2a8c56133fe5820d2168d298d4815f1ce40dc`. The project restore allocated ID `601`. Later IDs `602` and `603` produce inventory digests `c82dec30f8b46cf9b0167088281ab74117f3a81b937a31cef530ad67fd8c5ecb` and `3e5d736a317c9066555f157d5937863c87edb696064d661a3a659ad300fb303b`; this expected difference is the rewritten project ID in restored metadata, not a changed frozen input.
+- CI toolchain: app `v7.1.0`, parent runtime `0.9`, parent VM `2.1.0`, R8 `9.4.26`; GitHub-hosted Ubuntu runner with JDK 17, Android platform/build-tools 37, and API 35 `google_apis` x86_64 emulator (configured 6 GiB / 4 cores). The test invokes the normal DesignActivity Run action and ProjectBuilder; it inspects the generated APK but does not execute it.
+
+## First ART baseline
+
+Workflow 51934316243 completed successfully through restore, local Billing library copy, ProjectBuilder, R8, transactional publication, APK verification, and schema-version-1 export. The instrumentation suite reported `OK (8 tests)` with the HotSpot-specific case assumption-skipped in this runtime-disabled variant; there were no test failures. This run predates per-file DEX hashes and explicit dependency-path counts, which were added for the repeat matrix.
+
+| Measurement | First run |
+| --- | ---: |
+| ProjectBuilder total | 100.172 s |
+| R8 `R8.run` invocation | 59.748 s (59.6% of total) |
+| Build preparation / dependency resolution / R8 input preparation | 8.450 / 8.067 / 1.725 s |
+| Resource / Java compilation | 8.307 / 13.290 s |
+| APK packaging / signing / artifact inventory | 2.633 / 0.669 / 0.024 s |
+| Requested / configured / observed R8 workers | 4 / 2 / 2 |
+| Program inputs / library classpath entries / program class count | 1 / 56 / unavailable |
+
+The 56 count is `CompilationRequest.libraryFiles.size`, not 56 project program inputs or 56 resolved Maven artifacts. `ProjectBuilder.getProguardClasspath()` builds this list from the Android platform JAR, enabled built-in libraries, local-library JARs, optional Java/lambda and HTTP-legacy entries, and configured/project classpaths, excluding the compiled project program JAR. The V1 record intentionally contains no paths or per-entry class counts, so the exact 56-way category breakdown and class distribution are unavailable. The Billing library is one restored local dependency. Repeat records found 56 unique lexically normalized paths and 0 duplicate paths; content-identical files at distinct paths were not tested.
+
+### First-run hashes and transaction
+
+| Output | Size | SHA-256 |
+| --- | ---: | --- |
+| Published R8 DEX set | 2,922,492 B | `3989e6c0f2d8c07f1fe2325bfdd09efda52a731f0e4555aa7fce6823fb4f6721` |
+| Mapping | 446,436 B | `df05e577ec5a47873ba9695cdcd6a14d341f9553c9e03300d5a38da2a7313278` |
+| APK | 6,577,380 B | `feb495fa8992e04644543adf30181f4d9b7833889f436626de1e2082f50728d3` |
+
+The APK inventory contained 57 sequential DEX entries totaling 14,281,000 uncompressed bytes. The 3-file committed R8 set had sizes 1,090,540, 1,090,748, and 741,204 bytes. The initial V1 transaction inventory did not serialize individual transaction-file hashes, so the first artifact alone could not prove the relationship from hashes; the build's transactional APK/DEX validation passed, and the repeat matrix below added and verified byte hashes.
+
+Baseline transaction timings: lock wait 0; lock acquisition 3.273 ms; snapshot creation 63.895 ms; journal operations 64.487 ms; manifest preparation 99.730 ms; commit 103.736 ms; artifact publication 1.255 ms; recovery 125.068 ms. These intervals are nested and must not be summed as independent overhead.
+
+## DEX provenance and repeat matrix
+
+The repeat instrumentation hashes each committed transaction DEX and each uncompressed APK DEX entry, then consumes matches by SHA-256. All six builds proved that the final three APK entries, `classes55.dex`–`classes57.dex`, are the three committed ProjectBuilder R8 outputs. The preceding 54 entries are the existing dependency/library packaging set; `classes54.dex` is independently identified as the bundled Billing DEX (457,084 B, SHA-256 `641390819eb78f77e4ccbb0d1b771b9657519f3126c15dd21910e7a6c7e779e8`). Individual identities for the other 53 pre-existing DEX entries are not available in the path-free V1 inventory.
+
+| R8 output | Size | ART SHA-256 (all 3 runs) | HotSpot SHA-256 (all 3 runs) |
+| --- | ---: | --- | --- |
+| `classes.dex` → APK `classes55.dex` | 1,090,540 B | `4ca911b45c4759ac69691fac7d0b9c9918c587c5d38082257823e5062985b419` | same |
+| `classes2.dex` → APK `classes56.dex` | 1,090,748 B | `c3e4f1ee9102409d5af607a7e9966a6f22ebed4660cf3c56782d2a1b1e84007a` | same |
+| `classes3.dex` → APK `classes57.dex` | 741,204 B | `367a546212816ad5929b0b8348b3498158179873e513941be328d7a8561b3c01` | `07cf1c5259f97a84e5cd12e390dd63be24f601cdd4fb0d4754aba1944bf4f34d` |
+
+The mapping SHA-256 is `df05e577ec5a47873ba9695cdcd6a14d341f9553c9e03300d5a38da2a7313278` for the first baseline and all six repeats. ART's DEX-set hash matches the initial baseline and all ART runs (`3989e6c0…f6721`); HotSpot's set is internally stable but differs (`2e8efe6ba26ff39c514a91cdcc5e450e9690fea6045542c634791cb53d2fbd65`) because `classes3.dex` differs. Both backends produce valid indexed DEX sets, and each packaged entry matches its own transaction by content. The equal mapping and DEX sizes do not prove semantic equivalence; the generated app was not run, as required.
+
+| Backend/run | Temperature | ProjectBuilder | R8 | Restore | Post-restore preparation |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ART 1 | cold emulator/workspace | 85.914 s | 51.802 s | 1.841 s | 3.459 s |
+| ART 2 | warm emulator, new project ID | 60.312 s | 45.648 s | 0.544 s | 1.815 s |
+| ART 3 | warm emulator, new project ID | 60.307 s | 45.710 s | 0.825 s | 1.479 s |
+| HotSpot 1 | cold emulator/workspace | 77.935 s | 16.441 s | 1.067 s | 3.737 s |
+| HotSpot 2 | warm emulator, new project ID | 31.529 s | 16.340 s | 0.674 s | 1.783 s |
+| HotSpot 3 | warm emulator, new project ID | 31.600 s | 16.656 s | 0.804 s | 1.571 s |
+
+Warm statistics use only runs 2–3 and are not averaged with cold runs. For ART, warm total median/range/sample-CV is 60.310 s / 60.307–60.312 s / 0.0055%; warm R8 is 45.679 s / 45.648–45.710 s / 0.097%. For HotSpot, warm total is 31.564 s / 31.529–31.600 s / 0.158%; warm R8 is 16.498 s / 16.340–16.656 s / 1.36%. Each warm sample has only two observations; the CV is descriptive, not a stable variance estimate. Cold has one observation per backend, so no cold variability estimate is possible.
+
+The cold-to-warm drop includes non-R8 work: ART dependency resolution was 6.927 s cold versus a 0.352 s warm median, and resource/Java compilation was 6.231/10.070 s cold versus 3.276/4.227 s warm medians. HotSpot's corresponding cold dependency/resource/Java times were 7.607/7.341/9.651 s, versus warm medians 0.287/3.149/4.210 s. R8 result-cache state was null/not applicable for ART. HotSpot's result cache was enabled, but every run recorded 0 hits and 1 miss; therefore warm HotSpot results are not cache reuses. The same project dependency snapshot was restored each time; Android SDK and built-in JARs were shared, but per-dependency reuse is not separately instrumented.
+
+Each APK was 6,577,380 B with 57 DEX entries (14,281,000 B). APK SHA-256 values, in run order, were:
+
+- ART: `f057bffcaef45d3d51eb98209ee0ee0b8e70d6d0024771fb7f0a8f0be6e86bdf`, `a0b9646334d523221527df4559809633e278a1d5a21b945a43406564d8106029`, `61304e14258d8cae75c08e5aad06411504d86961cac15132e7076cb79065b631`.
+- HotSpot: `387e45cf6ccff4bccf89c5cbd0b154d16e558c85b2ebb9a62949f76250a35812`, `77b34871fc7743867010edb64c03ad12a9194edcf1c15eb3ad6d17abb113df74`, `15fbb917c11bd60b1dc0c399acd66ba61d535611b757d4a551b8a5a2b84e5d3d`.
+
+DEX and mapping reproducibility is thus distinct from APK reproducibility. APK size is stable but its hash varies across runs; the records do not isolate whether ZIP metadata, signing, or another packaging input caused that variation. Restored inventory hashes vary only with the allocated project ID, while the `.swb` hash remains constant. APKs and snapshots were not uploaded or committed; the workflow artifact contains JSON, instrumentation/logcat, and run metadata only.
+
+## Workers, memory, transactions, and limits
+
+The first baseline reports NORMAL pressure, 4 requested / 2 configured / 2 observed R8 workers, and a 603,979,776-byte ART heap ceiling (576 MiB). The first ART repeat's `R8Compiler` budget log makes the limiter explicit: 4 available processors; 4,105,265,152 B available system memory; 2,956,766,161 B physical heap budget; 603,979,776 B runtime heap limit and recommended ceiling; 402,350,496 B outside-heap estimate; 746,148,495 B system reserve; `limit=RUNTIME_HEAP`; recommended workers 2. The cap is the memory policy's runtime-heap tier, not evidence of low free system memory. No worker increase or scheduler change is justified by these measurements. HotSpot was configured for 4 workers, but observed concurrency is unavailable.
+
+`memory.*` boundary data is not a continuous sampler. The first run's maximum **boundary-sampled** parent RSS/PSS was 825,073,664 B / 658,626 KiB, with 255,116,016 B maximum boundary heap use and a 603,979,776 B heap limit. Repeat ART parent boundary RSS ranged 784,048,128–822,886,400 B and PSS 609,478–656,446 KiB; HotSpot's ART parent ranged 614,936,576–638,922,752 B and 456,868–480,889 KiB. These are boundary maxima, not peak RSS; HotSpot child-JVM RSS/PSS/heap remain null, so the lower HotSpot parent readings are not a compiler-memory comparison. Parent ART GC deltas were 78/43,275 ms in the initial run, 72–75/30,947–36,646 ms in repeat ART runs, and 29–34/1,911–3,958 ms in HotSpot runs; HotSpot child GC is not observed.
+
+Repeat transaction commit medians were 109.759 ms (ART, range 109.130–114.127 ms) and 109.797 ms (HotSpot, 107.488–110.013 ms); lock wait remained zero. Publication medians were 1.064 ms (ART) and 0.880 ms (HotSpot). Snapshot, journal, and manifest timings are separately reported but nested; they must not be added to commit time.
+
+Remaining limits: class counts are null; the exact names/content hashes of the 56 library inputs and byte-identical duplicates at different paths are not recorded; child-compiler memory/GC and HotSpot observed concurrency are unavailable; original-run per-file transaction DEX hashes did not exist; APK hash variation is not attributed to one package/signing field; and no application behavior or physical-device performance is claimed.
+
+## Workflow, validation, and next investigation
+
+- The expensive Billing emulator job now runs only for a push whose commit message contains `[billing-real-project]` or an explicit `workflow_dispatch` boolean (default false). The essential compiler modernization workflow remains active. GitHub's Actions workflow page says `android.yml` does not exist and the API returns 404; the YAML remains intact because there is no enabled workflow record/control to disable.
+- Public corpus search found no eligible next medium project: `AttoDev77/Sketchware-Pro-Projects` and `djgamingvip/Sketchware-Projects` contain `.swb` files but have no declared repository license; `jataian/sketchware` declares GPL-3.0 but has no `.swb` at its pinned tree. No unauthorized snapshot was downloaded.
+- Local checks: instrumentation-helper evidence-gate tests passed; shell syntax, JSON parsing, V1 JSON Schema validation against the repeat record, and `git diff --check` passed. Two superseded attempts were corrected: run 51959488860 stopped before compilation because the emulator action dropped multiline helper arguments; run 51960538467 compiled on HotSpot but its test assertion omitted the `hotspotR8` counter. Run 51962134571 and final run 51964373418 succeeded; the final run also records restore/preparation durations and completed the Android build/unit-test job plus all six API 35 ProjectBuilder runs.
+- Validation scope: code/CI implementation and Android emulator validation completed. Desktop UI validation and real physical-device validation were not performed. The generated APK was never executed.
+- Evidence-backed next step: profile the warm ART R8 invocation (45.7 s) by program input and library-classpath work, adding safe input/class counts or tracing before changing options or worker policy. There are 56 unique classpath paths and no duplicate paths, so path deduplication is not a supported optimization; HotSpot's faster R8 result remains experimental because its third DEX hash differs and app behavior was not run.

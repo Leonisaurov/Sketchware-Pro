@@ -106,7 +106,7 @@
     },
     {
       "projectId": "google-play-billing-v9.1-small",
-      "status": "external_small_candidate_pending_device_restore_and_build",
+      "status": "external_small_real_project_baseline_verified",
       "sourceUrl": "https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1/blob/2af606490f77daa40763504b251179dcf9b4741a/SWB/GooglePlayBilling%20v1.0%20%28com.torun.hero%2C%201%29%202026-11-12T202109.swb",
       "repository": "https://github.com/torunbd/sketchware-pro-google-play-billing-v9.1",
       "revision": {
@@ -138,6 +138,12 @@
       },
       "sourceInventory": {
         "activityViewLogicInventory": "One data/view_root entry (main.xml); data/view and data/logic remain encrypted; one readable MainActivity.java source file.",
+        "restoredProjectInventory": {
+          "fileCount": 42,
+          "totalBytes": 1899467,
+          "sha256": "21b17185f76857a4a03a4c902ef2a8c56133fe5820d2168d298d4815f1ce40dc",
+          "projectId": "601"
+        },
         "viewRootCount": 1,
         "sourceJavaFileCount": 1,
         "sourceJavaBytes": 36241,
@@ -179,26 +185,32 @@
         "justification": "One listed view root, one Java source asset, one bundled local library, and five drawable XML files are visible. Encrypted view/logic records prevent component and generated-class counts; this is not classified medium or large."
       },
       "requiredToolchainConfiguration": {
-        "importer": "Sketchware Pro BackupFactory SWB restore path; device restore not executed",
-        "androidApi": null,
+        "importer": "Sketchware Pro BackupFactory/BackupRestoreManager restore path; API 35 emulator verified",
+        "androidApi": 35,
         "projectMinSdk": null,
         "projectTargetSdk": null,
         "projectJavaVersion": 11,
         "projectDexer": "D8",
-        "appVersion": "Record exact version for an actual run",
-        "r8AndD8Versions": "Record exact versions for an actual run",
-        "backendForComparableProductionRuns": "ART default",
-        "hotspot": "Experimental only",
-        "networkOrRuntimeExecution": "Build should use bundled library; do not launch the app or invoke Play services"
+        "appVersion": "v7.1.0",
+        "r8AndD8Versions": "R8 9.4.26; D8 merge invocation not recorded",
+        "backendForComparableProductionRuns": "ART default (in_process); three repeat runs verified",
+        "hotspot": "Experimental embedded_hotspot; three real Billing ProjectBuilder runs verified, not production-default",
+        "networkOrRuntimeExecution": "Compilation and APK inspection only; generated app and Play services were not executed"
       },
       "validation": {
         "sourceTreeAndBlobVerified": true,
         "archiveStructureInspected": true,
         "encryptedProjectMapDecodedWithoutRunningProjectCode": true,
         "projectPayloadRecordsDecoded": false,
-        "deviceRestoreTested": false,
-        "compiled": false,
-        "baselineOrCandidateResults": false,
+        "deviceRestoreTested": true,
+        "androidApi35Emulator": true,
+        "physicalAndroidDeviceTested": false,
+        "compiled": true,
+        "baselineOrCandidateResults": true,
+        "initialArtWorkflowRunId": 51934316243,
+        "repeatArtAndHotspotWorkflowRunId": 51964373418,
+        "repeatProjectBuilderExecutions": 6,
+        "baselineReport": "docs/compiler-modernization/REAL_PROJECT_BASELINE.md",
         "binaryCommitted": false,
         "localManifest": "tools/compiler-validation/manifests/google-play-billing-v9.1-small.json"
       },
@@ -206,7 +218,9 @@
         "The .swb remains external-only; obtain only the pinned file and verify its recorded SHA-256.",
         "View and logic payloads are encrypted; component counts and generated source inventory are unknown.",
         "Repository MIT terms do not replace review of the included Billing library's own third-party notices.",
-        "No Android device or emulator is available in this VM, so restore, migration, ProjectBuilder build, DEX/APK validation, and performance measurements remain unexecuted."
+        "The test ran on an API 35 emulator; no desktop-app or physical-device behavior is claimed, and the generated app was not launched.",
+        "The HotSpot third DEX hash differs from ART while the mapping matches; behavioral equivalence remains unverified.",
+        "The dependency class count, exact library path identities, HotSpot child memory, and per-input dependency reuse are not measured."
       ]
     }
   ],

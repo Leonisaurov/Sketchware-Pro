@@ -1874,7 +1874,7 @@ qualification remained pending. Candidate D1 did not demonstrate a memory or min
   and preserves the synchronized-subtype monitor. `TaskCollectionSemanticsTest.java` covers completed
   removal/order, exceptional-future rollback, and monitor blocking.
 - **Validation state:** The diff parses (21 additions / 10 deletions); shell/Python/YAML checks pass.
-  The feature-branch R8 source workflow now selects Candidate E by default, runs the focused harness
-  and full non-internal R8 suite, and emits paired source-baseline timings. No Candidate E build/test/
-  performance result exists yet; it is not integrated into the app. Candidate D1 remains the current
-  packaged HotSpot child until Candidate E is measured and accepted.
+  Commit `2bebb49` was pushed. Candidate E source comparison/full tests `52093543959` remain in
+  progress; Android run `52093543988` is pending and still packages Candidate D1. R8 memory lab
+  `52093543994` succeeded as a generic harness check, not a Candidate E compiler measurement. No
+  Candidate E build/test/performance result exists yet; it is not integrated into the app.

@@ -1460,3 +1460,20 @@ public-domain) notices are present for the PoC.
   verify the production pre-JAR budget decision, D8-only invocation, transaction/APK validity, and
   install/launch result; then continue with child/cgroup sampling, sampler overhead, and
   concurrency/reservation lifecycle evidence.
+
+## M4.16 — preserve AAPT2 subprocess status and validate resource symbols (2026-12-26)
+
+- **Failure evidence:** API 26/1536-MiB guest RAM was verified, but Billing failed in Java
+  compilation with 62 missing `R` references before either production memory gate. The source
+  process-log accessor drains stderr and stdout but previously discarded `Process.waitFor()`'s
+  exit value; `ResourceCompiler.link()` only checked returned stderr and assumed `R.java` existed.
+- **Implementation:** `BinaryExecutor` now retains the process exit code and appends nonzero status
+  to its returned error. `ResourceCompiler.link()` checks both error output and exit status, then
+  validates the app package's `R.java` exists before Java compilation. This should report a direct
+  AAPT2/link output failure rather than a cascade of unresolved resource symbols.
+- **Regression:** Added a local unit test where a child shell exits nonzero without stderr. Android
+  unit tests and the API 26 constrained run still require CI; no fallback or resource-link success
+  is claimed until those pass.
+- **Next:** Push and run compiler-modernization CI. If the direct check reports missing `R.java`,
+  inspect AAPT2 arguments, exit code, and manifest/resource inputs before changing compiler policy;
+  once this phase passes, continue with actual pre-JAR rejection and functional D8 fallback.

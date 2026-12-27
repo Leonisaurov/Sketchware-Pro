@@ -11,6 +11,7 @@ public class BinaryExecutor {
 
     private final ProcessBuilder mProcess = new ProcessBuilder();
     private final StringWriter mWriter = new StringWriter();
+    private int mExitCode = -1;
 
     public void setCommands(ArrayList<String> arrayList) {
         mProcess.command(arrayList);
@@ -40,7 +41,11 @@ public class BinaryExecutor {
             }
 
             stdoutDrainer.join();
-            process.waitFor();
+            mExitCode = process.waitFor();
+            if (mExitCode != 0) {
+                mWriter.append("Process exited with code ").append(String.valueOf(mExitCode))
+                        .append(System.lineSeparator());
+            }
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -52,6 +57,10 @@ public class BinaryExecutor {
             }
         }
         return mWriter.toString();
+    }
+
+    public int getExitCode() {
+        return mExitCode;
     }
 
     public String getLog() {

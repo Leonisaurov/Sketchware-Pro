@@ -272,9 +272,18 @@ public class ResourceCompiler {
             LogUtil.d(TAG + ":l", args.toString());
             BinaryExecutor executor = new BinaryExecutor();
             executor.setCommands(args);
-            if (!executor.execute().isEmpty()) {
-                LogUtil.e(TAG + ":l", executor.getLog());
-                throw new zy(executor.getLog());
+            String linkLog = executor.execute();
+            if (!linkLog.isEmpty() || executor.getExitCode() != 0) {
+                LogUtil.e(TAG + ":l", linkLog);
+                throw new zy(linkLog.isEmpty()
+                        ? "AAPT2 link exited with code " + executor.getExitCode() : linkLog);
+            }
+            String packagePath = buildHelper.yq.packageName.replace(".", File.separator);
+            File generatedRJava = new File(buildHelper.yq.rJavaDirectoryPath,
+                    packagePath + File.separator + "R.java");
+            if (!generatedRJava.isFile()) {
+                throw new zy("AAPT2 link did not generate R.java for package "
+                        + buildHelper.yq.packageName);
             }
         }
 

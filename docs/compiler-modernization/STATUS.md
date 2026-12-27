@@ -1641,15 +1641,15 @@ public-domain) notices are present for the PoC.
 
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
   source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
-  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
-  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` and binary-capacity correction
-  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8`, 140k follow-up `83f275d6f62364bebc72a113789074155387dbdb`,
-  and 200k reachability commit `744f31a470d527f28f0d179adb3a6594711dcf41` on
-  `feat/compiler-modernization`; no other branch was modified. Final patch SHA is `a44efb7e…`.
-  Active runs are `52067678417` (source suite), `52071875818` (Billing follow-up),
-  `52074085562` (200k source-patched capacity), and `52074085667` (Android follow-up). Billing
-  source-patched run `52069555108`, ProjectBuilder run `52067678809`, and R8 memory lab `52074085610`
-  succeeded; Maven mixed/binary controls `52067804410` and `52069222464` failed DEX verification.
+  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, corrected patch commit
+  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550`, binary-capacity commit
+  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8`, reachability commit
+  `744f31a470d527f28f0d179adb3a6594711dcf41`, and current capacity-fixture commit
+  `ad9742dbff7703a47fbc296f1723ff79f1a9bdc0` on `feat/compiler-modernization`. Final source patch
+  SHA is `a44efb7e…`; no other branch was modified. Active runs are `52067678417` (source suite),
+  `52075152393` (source-patched capacity), `52075176571` (Maven control), `52075152419` (Android),
+  and `52075152350` (R8 memory lab). Billing `52071875818` and c965 ProjectBuilder
+  `52067678809` succeeded; prior 150k DEX controls failed strict verification.
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
   including the real-child cancellation/serialization test. On b5db, Android run `52066109720` failed
   compiling `trimToSize()` because the local was typed as `List`; b5ba source-patched runs were
@@ -1720,7 +1720,7 @@ public-domain) notices are present for the PoC.
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
   `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
-- **Fixture smoke test:** The JDK 17 generator build produced a 1,000-class binary JAR with 600
+- **Fixture smoke test:** The JDK 21 generator build produced a 1,000-class mixed JAR with 600
   reachable `bench.C*` classes and 400 unreferenced `bench.unused.U*` classes; `javap` confirmed the
   root-to-child edge and no outgoing graph edge from the dead sentinel. This does not substitute for
   the JDK 25 corpus build or R8/DEX verification.

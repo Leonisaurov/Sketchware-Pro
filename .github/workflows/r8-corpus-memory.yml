@@ -263,7 +263,6 @@ jobs:
           total_timeout_seconds=1500
           graph_shape=binary
           if [[ "$CORPUS_WORKLOAD" == scaled || \
-                  "$CORPUS_WORKLOAD" == multidex-capacity || \
                   "$CORPUS_WORKLOAD" == multidex-large ]]; then
             graph_shape=mixed
           fi

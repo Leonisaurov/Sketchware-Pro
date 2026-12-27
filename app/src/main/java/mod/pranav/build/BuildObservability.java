@@ -11,10 +11,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -858,7 +862,10 @@ public final class BuildObservability {
                 throw new java.io.IOException("Could not create instrumentation output directory");
             }
             record.addProperty("instrumentationOutputWriteFailures", outputWriteFailures);
-            Files.write(temporaryFile.toPath(), GSON.toJson(record).getBytes(StandardCharsets.UTF_8));
+            try (Writer writer = new BufferedWriter(new OutputStreamWriter(
+                    new FileOutputStream(temporaryFile), StandardCharsets.UTF_8))) {
+                GSON.toJson(record, writer);
+            }
             try {
                 Files.move(temporaryFile.toPath(), outputFile.toPath(),
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

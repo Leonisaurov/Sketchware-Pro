@@ -1,10 +1,15 @@
 package mod.pranav.build;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /** Host-only repeated measurement of the incremental observability write path. */
@@ -80,6 +86,80 @@ public final class BuildObservabilityOverheadTest {
         assertTrue("both measurements should include repeated paired runs",
                 workEnabled.size() == MEASURED_RUNS
                         && transactionEnabled.size() == MEASURED_RUNS);
+    }
+
+    @Test
+    public void childSampleFlushStreamsGrowingReportWithoutFullStringCopies() throws Exception {
+        assertNotNull("Host allocation counters are required for this measurement",
+                ALLOCATION_METER);
+        File outputDirectory = temporaryFolder.newFolder("child-sample-streaming");
+        BuildObservability observability = new BuildObservability(outputDirectory);
+        observability.flush();
+        int sampleCount = 1_024;
+        for (int index = 0; index < sampleCount; index++) {
+            observability.recordChildCompilerMemorySample(1234, 9988,
+                    index * 1_000_000L, 300L * 1024L * 1024L, 280_000,
+                    "proc_smaps_rollup", 180_000, 900L * 1024L * 1024L,
+                    250_000L, null);
+        }
+        observability.flush();
+
+        long threadId = Thread.currentThread().getId();
+        int repetitions = 3;
+        long[] streamedAllocations = new long[repetitions];
+        long[] streamedDurations = new long[repetitions];
+        long[] legacyAllocations = new long[repetitions];
+        for (int repetition = 0; repetition < repetitions; repetition++) {
+            long streamedStart = threadAllocatedBytes(threadId);
+            long flushStartedNanos = System.nanoTime();
+            observability.flush();
+            streamedDurations[repetition] = System.nanoTime() - flushStartedNanos;
+            streamedAllocations[repetition] = allocationDelta(threadId, streamedStart);
+            legacyAllocations[repetition] =
+                    measureLegacyStringSerialization(observability, threadId);
+        }
+        Arrays.sort(streamedAllocations);
+        Arrays.sort(streamedDurations);
+        Arrays.sort(legacyAllocations);
+        long streamedAllocatedBytes = streamedAllocations[repetitions / 2];
+        long streamedNanos = streamedDurations[repetitions / 2];
+        long legacyAllocatedBytes = legacyAllocations[repetitions / 2];
+        long recordBytes = Files.size(observability.getOutputFile().toPath());
+        JsonObject record = JsonParser.parseString(new String(
+                Files.readAllBytes(observability.getOutputFile().toPath()),
+                StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject child = record.getAsJsonObject("memory")
+                .getAsJsonObject("childCompilerProcess");
+
+        System.out.printf(Locale.ROOT,
+                "child-sample serialization: repetitions=%d samples=%d recordBytes=%d "
+                        + "legacyStringAndBytes=%d streamedFlushAllocated=%d "
+                        + "savedBytes=%d streamedFlushMs=%.3f%n",
+                repetitions, sampleCount, recordBytes, legacyAllocatedBytes, streamedAllocatedBytes,
+                legacyAllocatedBytes - streamedAllocatedBytes, streamedNanos / 1_000_000.0);
+        assertTrue("Streamed flush should avoid at least one full report-sized copy",
+                legacyAllocatedBytes - streamedAllocatedBytes >= recordBytes);
+        assertTrue("Child sample count changed during streaming serialization",
+                child.get("sampleCount").getAsInt() == sampleCount);
+        assertTrue("Child samples were truncated during streaming serialization",
+                child.getAsJsonArray("samples").size() == sampleCount);
+        observability.finish("success", null);
+    }
+
+    private static long measureLegacyStringSerialization(BuildObservability observability,
+            long threadId) throws Exception {
+        Field recordField = BuildObservability.class.getDeclaredField("record");
+        recordField.setAccessible(true);
+        JsonObject record = (JsonObject) recordField.get(observability);
+        Field gsonField = BuildObservability.class.getDeclaredField("GSON");
+        gsonField.setAccessible(true);
+        Gson gson = (Gson) gsonField.get(null);
+        long allocatedBytesStart = threadAllocatedBytes(threadId);
+        String json = gson.toJson(record);
+        byte[] encoded = json.getBytes(StandardCharsets.UTF_8);
+        long allocatedBytes = allocationDelta(threadId, allocatedBytesStart);
+        assertTrue(json.length() > 0 && encoded.length > 0);
+        return allocatedBytes;
     }
 
     private Sample runWork(File root, String condition, int run, boolean enabled)

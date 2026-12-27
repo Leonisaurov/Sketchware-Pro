@@ -205,7 +205,11 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         } finally {
             if (backend != null) backend.cancel();
             if (compilationFuture != null && !compilationFuture.isDone()) {
-                compilationFuture.cancel(true);
+                try {
+                    compilationFuture.get(10, TimeUnit.SECONDS);
+                } catch (Exception ignored) {
+                    compilationFuture.cancel(true);
+                }
             }
             if (activeLease != null) activeLease.close();
             if (waitingLeaseFuture != null) {

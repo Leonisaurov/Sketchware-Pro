@@ -23,14 +23,17 @@ def hotspotR8PatchedJar = hotspotR8PatchedJarPath == null
 def hotspotR8PatchedMetadata = hotspotR8PatchedJar == null
         ? null : new File(hotspotR8PatchedJar.parentFile,
         hotspotR8PatchedJar.name + ".metadata.properties")
+def hotspotR8PatchedDiff = hotspotR8PatchedJar == null
+        ? null : new File(hotspotR8PatchedJar.parentFile,
+        hotspotR8PatchedJar.name + ".source.diff")
 if (hotspotRuntimeEnabled && (hotspotR8PatchedJar == null || !hotspotR8PatchedJar.isFile())) {
     throw new GradleException("HotSpot builds require a source-built R8 9.4.26 JAR; "
             + "build it with tools/r8-memory-lab/build-patched-r8.sh and set "
             + "-PhotspotR8PatchedJarPath=<jar>")
 }
-if (hotspotRuntimeEnabled && !hotspotR8PatchedMetadata.isFile()) {
-    throw new GradleException("Source-built HotSpot R8 metadata is missing: "
-            + hotspotR8PatchedMetadata)
+if (hotspotRuntimeEnabled
+        && (!hotspotR8PatchedMetadata.isFile() || !hotspotR8PatchedDiff.isFile())) {
+    throw new GradleException("Source-built HotSpot R8 metadata or source diff is missing")
 }
 def hotspotRuntimeArtifacts = [
         "x86_64": [
@@ -326,6 +329,7 @@ tasks.register("prepareHotspotRuntimeAssets") {
     if (hotspotRuntimeEnabled) {
         inputs.file(hotspotR8PatchedJar)
         inputs.file(hotspotR8PatchedMetadata)
+        inputs.file(hotspotR8PatchedDiff)
         inputs.file(rootProject.file(
                 "tools/r8-memory-lab/patches/${hotspotR8PatchFileName}"))
         inputs.property("r8SourceCommit", hotspotR8SourceCommit)
@@ -375,6 +379,9 @@ tasks.register("prepareHotspotRuntimeAssets") {
         String appliedDiffSha256 = r8Metadata.getProperty("r8_applied_diff_sha256", "")
         if (!(appliedDiffSha256 ==~ /[0-9a-f]{64}/)) {
             throw new GradleException("HotSpot R8 source-build metadata lacks the applied diff hash")
+        }
+        if (hotspotSha256.call(hotspotR8PatchedDiff) != appliedDiffSha256) {
+            throw new GradleException("HotSpot R8 source diff checksum does not match its metadata")
         }
         String buildJavaVersion = r8Metadata.getProperty("r8_build_java_version", "")
         if (!buildJavaVersion.contains("11.")) {

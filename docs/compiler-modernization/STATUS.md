@@ -1639,11 +1639,16 @@ public-domain) notices are present for the PoC.
 
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
-- **Checkpoint:** Commit `e76d1f90` was pushed to `feat/compiler-modernization` as a fast-forward from
-  `d87cbd9d`; no other branch was modified. Current CI runs are `52062702757` (large R8 corpus,
+- **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was pushed to
+  `feat/compiler-modernization` as a fast-forward from `d87cbd9d`; a docs-only follow-up is
+  `0aa9c8c`. No other branch was modified. Current CI runs are `52062702757` (large R8 corpus,
   source-patched variant), `52062702792` (pinned source build/full tests/comparison),
-  `52062702821` (Android build, HotSpot, Billing), and `52062702843` (R8 memory lab); results remain
-  pending.
+  `52062702821` (Android build, HotSpot, Billing), and `52062702843` (R8 memory lab, completed
+  successfully); the first three remain in progress/pending.
+- **Matched Maven control:** Workflow run `52063424161` was dispatched for the same 174k-generated
+  capacity workload with `320m,384m,512m,640m,768m`, default initial heap, G1, compact headers at
+  default, and four workers. It is the Maven control for source-patched corpus run `52062702757`;
+  both results are pending.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

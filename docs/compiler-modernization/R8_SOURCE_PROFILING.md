@@ -25,8 +25,9 @@
   had about 326 MiB free; the downloader reported a CRC mismatch after the insufficient-space
   attempt. A later offline probe preserved all unrelated dependencies, downloaded only pinned
   `protoc`, then hit the `tcr` host-memory guard at `:resourceshrinker:compileJava`. The source
-  classpath profiling artifact is usable, but canonical distribution packaging and the official R8
-  test suite remain unverified.
+  classpath profiling artifact was usable; the follow-up full source candidate built and passed
+  version/checksum validation in run `52064503685`. Full official non-internal test results remain
+  pending in source run `52062702792`.
 - **Capacity and preserved data:** At the end of the run `/data` had 168,550,400 bytes free and
   `/dev/shm` had 3,386,343,424 bytes free. Existing shared caches, corpus inputs, build outputs, and
   repository `workspace/` were not deleted; the temporary R8 build output remains separate.
@@ -34,12 +35,14 @@
   commit `5aa429223a9311d10460e5e96947e68abb591119`. The new `TaskCollection` candidate is based on
   `src/main/java/com/android/tools/r8/threading/TaskCollection.java` at the pinned R8 revision; its
   upstream source SHA-256 is `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38` and
-  patch SHA-256 is `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`. Candidate
+  patch SHA-256 is `bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949`. Candidate
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
-  and sizes the retained list exactly. Earlier source run `52056691297` on `e08a9df` is still
-  in progress; current source/build/test run `52062702792` on `e76d1f9` uses the reusable artifact
-  script and is also in progress. The candidate is not yet accepted. `0001` and `0002` remain
-  rejected experiments.
+  sizes the retained list, and trims only when futures complete between the two scans. Earlier source
+  run `52056691297` on `e08a9df` was canceled
+  during the full suite as redundant. Current source/build/test run `52062702792` on `e76d1f9` uses
+  the pre-trim patch SHA `248d24b5…` and is preliminary only. Full tests and measurements for the
+  corrected `bbce3b2f…` candidate are pending a new run. Neither variant is accepted yet; `0001` and
+  `0002` remain rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

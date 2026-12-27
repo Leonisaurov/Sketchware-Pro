@@ -24,8 +24,8 @@ XZ for Java 1.10
   License: Public Domain / 0BSD.
   Project: https://tukaani.org/xz/java.html
 
-The ART control pins the Maven R8 JAR SHA-256. The HotSpot child uses a full source-built JAR from
-the pinned R8 source revision with the recorded TaskCollection patch; app/build.gradle validates the
-sidecar source, patch, and artifact hashes. Review the referenced source, per-file notices, and
-corresponding upstream licenses before redistributing a diagnostic APK. This runtime is not approved
-for bundling in Sketchware Pro.
+The standalone HotSpot Diagnostic APK and the ART control use the Maven R8 JAR. Sketchware Pro's
+HotSpot child uses a full source-built JAR from the pinned R8 source revision with the recorded
+TaskCollection patch; `app/build.gradle` validates its sidecar source, patch, and artifact hashes.
+Review the referenced source, per-file notices, and corresponding upstream licenses before
+redistributing a diagnostic APK. This runtime is not approved for bundling in Sketchware Pro.

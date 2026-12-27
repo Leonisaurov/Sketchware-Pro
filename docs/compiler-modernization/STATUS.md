@@ -1640,34 +1640,61 @@ public-domain) notices are present for the PoC.
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was pushed to
-  `feat/compiler-modernization` as a fast-forward from `d87cbd9d`; a docs-only follow-up is
-  `0aa9c8c`. No other branch was modified. Current CI runs are `52062702757` (large R8 corpus,
-  source-patched variant), `52062702792` (pinned source build/full tests/comparison),
-  `52062702821` (Android build, HotSpot, Billing), and `52062702843` (R8 memory lab, completed
-  successfully); the first three remain in progress/pending.
-- **Matched Maven control:** Workflow run `52063424161` was dispatched for the same 174k-generated
-  capacity workload with `320m,384m,512m,640m,768m`, default initial heap, G1, compact headers at
-  default, and four workers. It is the Maven control for source-patched corpus run `52062702757`;
-  both results are pending.
+  `feat/compiler-modernization` as a fast-forward from `d87cbd9d`; docs follow-ups are `0aa9c8c`
+  and `7c10491`. No other branch was modified. Those runs use the pre-trim patch SHA `248d24b5…`;
+  the corrected trim patch SHA `bbce3b2f…` is being integrated in this follow-up and requires fresh
+  source/HotSpot qualification. Source tests `52062702792` and Android HotSpot/Billing run
+  `52062702821` remain in progress; R8 memory lab `52062702843` completed successfully.
+- **Completed CI slices:** Within `52062702821`, the Android build/unit-test job and R8 worker
+  instrumentation completed successfully. Both ProjectBuilder and Billing jobs have passed their
+  source-JAR/HotSpot APK build steps, and ProjectBuilder/HotSpot instrumentation passed. API 35
+  Billing ART, constrained R8, and HotSpot runs remain active, so real-project child/runtime results
+  are pending.
+- **ProjectBuilder fixture:** The ProjectBuilder job's uploaded `compiler-results.json` reports 65
+  classes, ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
+  ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
+  `mappingBytes=0` is after D8 fallback intentionally removed the stale mapping, so this does not
+  report a final mapping size or meaningful obfuscation workload. HotSpot completion PSS was unavailable.
+  In the same job, all ten instrumentation tests passed, including child cancellation at PID 4310
+  after two samples (`exitCode=143`), unchanged sentinel DEX/mapping, staged-file cleanup, and a
+  competing R8 lease blocked until release. These integration results use the pre-trim patch and are
+  preliminary for the corrected artifact; the small fixture does not establish large-workload
+  performance or memory improvement.
+- **Matched capacity sweeps:** Initial source-patched and Maven runs `52062702757` and
+  `52063424161` were cancelled during the heap search; they already used the 174k synthetic fixture
+  plus pinned inputs, but did not complete DEX/mapping verification. Replacement runs `52064503685`
+  (source-patched) and `52064503672` (Maven control) use that same corrected fixture with
+  `320m,384m,512m,640m,768m`, default initial heap, G1, default compact headers, and four workers.
+  The source-patched run passed full-JAR source build/version/checksum validation with the pre-trim
+  patch and is building the corpus; both heap sweeps remain pending. A final source-patched sweep
+  using the corrected trim patch remains to be triggered.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
   (81.5%). This is thread-allocation volume, not parent PSS or aggregate peak memory. The test also
   verifies deterministic JAR bytes, class counts, and large/small entry integrity.
 - **Telemetry serialization:** `BuildObservability.flush()` now streams the existing JSON record to
-  a buffered UTF-8 writer rather than materializing a report-sized `String` and byte array. A
-  three-repeat 1,024-sample allocation/correctness test is included, but its CI measurement is still
-  pending; no peak-PSS reduction is claimed yet.
+  a buffered UTF-8 writer rather than materializing a report-sized `String` and byte array. In
+  Android CI run `52062702821`, the three-repeat 1,024-sample test measured 2,588,752 allocated bytes
+  for legacy serialization versus 530,336 for streaming: 2,058,416 fewer bytes (79.5%) for a
+  453,774-byte valid JSON record. Median streamed flush time was 8.995 ms. These are JVM allocation
+  measurements, not parent PSS or aggregate peak-memory results.
 - **R8 source provenance and packaging:** Candidate source is R8 commit
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`; `TaskCollection.java` SHA-256 is
   `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch
   `0003-taskcollection-exact-pending-capacity.patch` SHA-256 is
-  `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`. The patch synchronizes
-  completed-future cleanup with the submit monitor, pre-counts pending futures, and pre-sizes the
-  retained list. The official Maven JAR has no source-named `TaskCollection.class`, so the invalid
+  `bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949`. The patch synchronizes
+  completed-future cleanup with the submit monitor, pre-counts and pre-sizes pending futures, and
+  trims excess capacity if futures complete between scans. The official Maven JAR has no source-named
+  `TaskCollection.class`, so the invalid
   single-class overlay was discarded; `build-patched-r8.sh` builds a complete source JAR and records
   its source/patch/diff/build/JAR hashes. ART continues to use the Maven control. Full official
-  non-internal tests and source-patched HotSpot packaging still require CI qualification.
+  non-internal tests and source-patched HotSpot packaging still require CI qualification. The
+  prior JFR identified this method as 5.106% of sampled `Object[]` allocation weight; this is not
+  retained-heap or peak-PSS evidence.
+- **Cache invalidation:** `HotSpotResultCache.keyFor()` hashes the R8 JAR contents, and
+  `HotSpotResultCacheTest` changes the JAR bytes and verifies the cache key changes. Source-patched
+  R8 therefore cannot reuse Maven-R8 cache entries without changing the existing cache format.
 - **Large-workload correction:** Corpus run `52059480109` used 176,660 total program inputs. R8
   OOMed three times at each of `320m`, `384m`, and `512m`, then exited successfully three times at
   `640m` (about 197–205 seconds; sampled RSS about 1.04–1.07 GiB). However, DEX verification rejected

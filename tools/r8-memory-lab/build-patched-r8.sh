@@ -18,7 +18,7 @@ depot_tools_commit=5aa429223a9311d10460e5e96947e68abb591119
 r8_source_file=src/main/java/com/android/tools/r8/threading/TaskCollection.java
 r8_source_file_sha256=151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38
 r8_patch_file=0003-taskcollection-exact-pending-capacity.patch
-r8_patch_sha256=248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186
+r8_patch_sha256=bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949
 r8_version=9.4.26
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -62,9 +62,15 @@ export DEPOT_TOOLS_UPDATE=0
 awk '1' "$patch" | git -C "$source_dir" apply --check -
 awk '1' "$patch" | git -C "$source_dir" apply -
 git -C "$source_dir" diff --check
+changed_files=$(git -C "$source_dir" diff --name-only)
+[[ "$changed_files" == "$r8_source_file" ]] \
+    || fail "Patch changed unexpected source files: $changed_files"
 git -C "$source_dir" diff --binary > "$diff_file"
 
 (cd -- "$source_dir" && ./tools/gradle.py r8)
+changed_files=$(git -C "$source_dir" diff --name-only)
+[[ "$changed_files" == "$r8_source_file" ]] \
+    || fail "R8 build modified unexpected tracked source files: $changed_files"
 source_jar="$source_dir/build/libs/r8.jar"
 [[ -s "$source_jar" ]] || fail 'Pinned R8 source build did not produce build/libs/r8.jar'
 cp -- "$source_jar" "$output_jar"

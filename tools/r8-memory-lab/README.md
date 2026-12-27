@@ -97,8 +97,9 @@ guidance. The workflow defaults to four order-balanced repetitions at 10k, 50k, 
 input selects `0001-programmethodset-presizing.patch` (Experiment A),
 `0002-callgraph-removed-node-list.patch` (Experiment B), or
 `0003-taskcollection-exact-pending-capacity.patch` (Experiment C). Experiment C synchronizes cleanup
-with the collection's submit monitor, sizes the pending-future list exactly, and trades a second
-linear scan for avoiding `ArrayList` growth arrays; it runs the full non-internal R8 test suite;
+with the collection's submit monitor, pre-counts and pre-sizes the pending-future list, and trims
+excess capacity if futures complete between scans; it trades a second linear scan for avoiding
+`ArrayList` growth arrays and runs the full non-internal R8 test suite;
 the other candidates run the non-internal `CallGraph` tests. The `deep` graph is excluded by default:
 even 1k classes caused over 30 minutes of repeated young GC on the local runner because pinned R8
 rescans remaining nodes per wave. Dispatch inputs can explicitly set `shapes=deep`, a positive

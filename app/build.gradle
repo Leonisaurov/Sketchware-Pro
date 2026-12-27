@@ -349,6 +349,8 @@ tasks.register("compileHotspotFixtureGenerator", JavaCompile) {
 
 def hotspotProgramFixture = layout.buildDirectory.file(
         "generated/hotspot-test-fixtures/hotspot-test-fixtures/program.jar")
+def hotspotCancellationFixture = layout.buildDirectory.file(
+        "generated/hotspot-test-fixtures/hotspot-test-fixtures/cancellation-program.jar")
 
 tasks.register("generateHotspotProgramFixture", JavaExec) {
     dependsOn("compileHotspotFixtureGenerator")
@@ -361,8 +363,19 @@ tasks.register("generateHotspotProgramFixture", JavaExec) {
     }
 }
 
+tasks.register("generateHotspotCancellationFixture", JavaExec) {
+    dependsOn("compileHotspotFixtureGenerator")
+    classpath = files(hotspotFixtureClasses)
+    mainClass.set("SyntheticJarGenerator")
+    args "20000", hotspotCancellationFixture.get().asFile.absolutePath, "mixed"
+    outputs.file(hotspotCancellationFixture)
+    doFirst {
+        hotspotCancellationFixture.get().asFile.parentFile.mkdirs()
+    }
+}
+
 tasks.register("generateHotspotCompilerTestFixtures") {
-    dependsOn("generateHotspotProgramFixture")
+    dependsOn("generateHotspotProgramFixture", "generateHotspotCancellationFixture")
     outputs.dir(hotspotTestFixtures)
 }
 

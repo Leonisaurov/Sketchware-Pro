@@ -336,7 +336,7 @@ jobs:
 
       - name: Verify the generated R8 fixture is packaged
         run: |
-          python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"; name="assets/hotspot-test-fixtures/program.jar"; archive=zipfile.ZipFile(apk); names=archive.namelist(); print("Fixture present:", name in names); sys.exit(0 if name in names else 1)'
+          python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"; required=["assets/hotspot-test-fixtures/program.jar", "assets/hotspot-test-fixtures/cancellation-program.jar"]; names=set(zipfile.ZipFile(apk).namelist()); missing=[name for name in required if name not in names]; print("R8 fixtures missing:", missing); sys.exit(1 if missing else 0)'
 
       - name: Enable KVM when the runner exposes it
         run: |

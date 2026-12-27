@@ -1,6 +1,7 @@
 package mod.pranav.build;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -42,6 +43,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -53,11 +62,164 @@ import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.jbk.build.BuiltInLibraries;
 import mod.jbk.util.LogUtil;
 import mod.hey.studios.project.ProjectSettings;
+import mod.pranav.hotspot.HotSpotProcessRunner;
 import pro.sketchware.utility.FileUtil;
 
 @RunWith(AndroidJUnit4.class)
 public final class HotSpotProjectBuilderInstrumentationTest {
     private static final String TAG = "HotSpotProjectBuilderTest";
+
+    @Test
+    public void cancellationStopsHotSpotChildAndSerializesCompetingRequest() throws Exception {
+        Assume.assumeTrue("HotSpot integration runs only in the runtime-enabled CI variant",
+                pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String projectId = "hotspot_cancel_" + UUID.randomUUID().toString().replace("-", "");
+        File testDirectory = new File(context.getFilesDir(), "hotspot-cancel-tests/" + projectId);
+        assertTrue("Could not create cancellation test directory", testDirectory.mkdirs());
+        File inputJar = new File(testDirectory, "program.jar");
+        File outputDirectory = new File(testDirectory, "published-dex");
+        File mappingFile = new File(testDirectory, "published-mapping.txt");
+        File primaryDex = new File(outputDirectory, "classes.dex");
+        File secondaryDex = new File(outputDirectory, "classes2.dex");
+        String backendProjectId = projectId;
+        HotSpotCompilerBackend backend = null;
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Future<CompilationResult> compilationFuture = null;
+        Future<BuildMemoryBudgetManager.CompilationLease> waitingLeaseFuture = null;
+        BuildMemoryBudgetManager.CompilationLease activeLease = null;
+        try {
+            copyCancellationFixture(InstrumentationRegistry.getInstrumentation().getContext(),
+                    inputJar);
+            BuiltInLibraries.extractCompileAssets();
+            File androidJar = new File(BuiltInLibraries.EXTRACTED_COMPILE_ASSETS_PATH,
+                    "android.jar");
+            assertTrue("Sketchware did not extract android.jar for the cancellation fixture",
+                    androidJar.isFile() && androidJar.length() > 0);
+
+            assertTrue("Could not create published DEX directory", outputDirectory.mkdirs());
+            writeText(primaryDex, "previous-primary-dex");
+            writeText(secondaryDex, "previous-secondary-dex");
+            writeText(mappingFile, "previous-mapping");
+            String primaryDigest = sha256(primaryDex);
+            String secondaryDigest = sha256(secondaryDex);
+            String mappingDigest = sha256(mappingFile);
+
+            CompilationRequest request = new CompilationRequest(backendProjectId,
+                    new String[]{"-keep class bench.C* { *; }",
+                            "-dontnote cancellation." + projectId + ".**"},
+                    new String[0], new String[]{androidJar.getAbsolutePath()},
+                    new String[]{inputJar.getAbsolutePath()}, 26, 4,
+                    outputDirectory.getAbsolutePath(), mappingFile.getAbsolutePath());
+            CompilationFileStaging staging = new CompilationFileStaging(request);
+            backend = new HotSpotCompilerBackend(context, 384L * 1024L * 1024L);
+            HotSpotCompilerBackend activeBackend = backend;
+            CountDownLatch waitingRequestStarted = new CountDownLatch(1);
+            CountDownLatch cancellationIssued = new CountDownLatch(1);
+            CountDownLatch childExited = new CountDownLatch(1);
+            AtomicInteger childSamples = new AtomicInteger();
+            AtomicBoolean cancelOnce = new AtomicBoolean();
+            AtomicLong childPid = new AtomicLong(-1);
+            AtomicLong childStartTimeTicks = new AtomicLong(-1);
+            AtomicLong exitedPid = new AtomicLong(-1);
+            AtomicLong exitedStartTimeTicks = new AtomicLong(-1);
+            AtomicInteger childExitCode = new AtomicInteger(Integer.MIN_VALUE);
+            CompilerBackend.ProgressListener listener = new CompilerBackend.ProgressListener() {
+                @Override
+                public void onProgress(String message) {
+                    Log.i(TAG, "CANCELLATION_TEST_PROGRESS=" + message);
+                }
+
+                @Override
+                public void onCompilerProcessMemorySample(long processId,
+                        long processStartTimeTicks, long elapsedNanos, long rssBytes, long pssKb,
+                        String pssSource, long parentPssKb, long availableMemoryBytes,
+                        long sampleCollectionNanos, String unavailableReason) {
+                    if (processId <= 0 || processStartTimeTicks <= 0) return;
+                    childPid.set(processId);
+                    childStartTimeTicks.set(processStartTimeTicks);
+                    if (childSamples.incrementAndGet() >= 2
+                            && cancelOnce.compareAndSet(false, true)) {
+                        activeBackend.cancel();
+                        cancellationIssued.countDown();
+                    }
+                }
+
+                @Override
+                public void onCompilerProcessExited(long processId, long processStartTimeTicks,
+                        int exitCode) {
+                    exitedPid.set(processId);
+                    exitedStartTimeTicks.set(processStartTimeTicks);
+                    childExitCode.set(exitCode);
+                    childExited.countDown();
+                }
+            };
+
+            activeLease = BuildMemoryBudgetManager.acquireR8Compilation();
+            compilationFuture = executor.submit(() -> activeBackend.compile(request, listener));
+            waitingLeaseFuture = executor.submit(() -> {
+                waitingRequestStarted.countDown();
+                return BuildMemoryBudgetManager.acquireR8Compilation();
+            });
+            assertTrue("Competing compilation did not reach admission",
+                    waitingRequestStarted.await(5, TimeUnit.SECONDS));
+            assertFalse("Competing compilation bypassed the active R8 lease",
+                    waitingLeaseFuture.isDone());
+            assertTrue("HotSpot child did not reach the second memory sample before timeout",
+                    cancellationIssued.await(45, TimeUnit.SECONDS));
+
+            CompilationResult result = compilationFuture.get(20, TimeUnit.SECONDS);
+            assertFalse("Cancelled HotSpot R8 was reported as successful", result.isSuccess());
+            assertEquals("HotSpot cancellation was not classified correctly",
+                    BuildDiagnostics.CANCELLED, result.getDiagnostics().getCategory());
+            assertTrue("The cancelled child did not report its PID and start time",
+                    childPid.get() > 0 && childStartTimeTicks.get() > 0);
+            assertTrue("The child process identity survived cancellation",
+                    !HotSpotProcessRunner.isProcessIdentityCurrent(
+                            childPid.get(), childStartTimeTicks.get()));
+            assertTrue("The child exit callback was not delivered",
+                    childExited.await(5, TimeUnit.SECONDS));
+            assertEquals(childPid.get(), exitedPid.get());
+            assertEquals(childStartTimeTicks.get(), exitedStartTimeTicks.get());
+            assertTrue("Cancelled R8 child unexpectedly exited successfully",
+                    childExitCode.get() != 0);
+            assertEquals("Cancellation changed the published primary DEX", primaryDigest,
+                    sha256(primaryDex));
+            assertEquals("Cancellation changed the published secondary DEX", secondaryDigest,
+                    sha256(secondaryDex));
+            assertEquals("Cancellation changed the published mapping", mappingDigest,
+                    sha256(mappingFile));
+            assertFalse("Cancellation left staged DEX files",
+                    staging.getStagedOutputDirectory().exists());
+            assertFalse("Cancellation left a staged mapping", staging.getStagedMappingFile().exists());
+
+            activeLease.close();
+            activeLease = null;
+            BuildMemoryBudgetManager.CompilationLease queuedLease =
+                    waitingLeaseFuture.get(5, TimeUnit.SECONDS);
+            queuedLease.close();
+            Log.i(TAG, "HOTSPOT_CHILD_CANCELLATION=PASSED pid=" + childPid.get()
+                    + " samples=" + childSamples.get()
+                    + " exitCode=" + childExitCode.get()
+                    + " outputsPreserved=true competingRequestSerialized=true");
+        } finally {
+            if (backend != null) backend.cancel();
+            if (compilationFuture != null && !compilationFuture.isDone()) {
+                compilationFuture.cancel(true);
+            }
+            if (activeLease != null) activeLease.close();
+            if (waitingLeaseFuture != null) {
+                try {
+                    waitingLeaseFuture.get(5, TimeUnit.SECONDS).close();
+                } catch (Exception ignored) {
+                    waitingLeaseFuture.cancel(true);
+                }
+            }
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+            deleteRecursively(testDirectory);
+        }
+    }
 
     @Test
     public void projectBuilderCompilesSameProjectWithArtAndHotSpot() throws Exception {
@@ -557,6 +719,21 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         file.getParentFile().mkdirs();
         try (FileOutputStream output = new FileOutputStream(file)) {
             output.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void copyCancellationFixture(Context context, File destination)
+            throws Exception {
+        if (!destination.getParentFile().isDirectory()
+                && !destination.getParentFile().mkdirs()) {
+            throw new IllegalStateException("Could not create cancellation fixture directory");
+        }
+        try (InputStream input = context.getAssets().open(
+                "hotspot-test-fixtures/cancellation-program.jar");
+                FileOutputStream output = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
         }
     }
 

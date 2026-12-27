@@ -1768,7 +1768,8 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
 
 ## M4.21 — Candidate D build and scale qualification (2026-12-27, in progress)
 
-- **Current checkpoint:** Branch `feat/compiler-modernization` is at `8c6faae`; Candidate D is
+- **Current checkpoint:** Code commit `8c6faae` is active on `feat/compiler-modernization`; current
+  HEAD `d75de40` is a docs-only follow-up. Candidate D is
   `0004-taskcollection-in-place-filter.patch` (SHA-256
   `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) against R8
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Its source file SHA-256 is
@@ -1777,12 +1778,20 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
 - **Candidate D implementation:** `removeCompletedFutures()` uses in-place `ArrayList.removeIf`,
   preserves `ExecutionException` rollback with a private wrapper, and shares the collection monitor
   only for `SynchronizedTaskCollection`. `TaskCollectionSemanticsTest.java` checks pending order,
-  failure atomicity, and the synchronized monitor. The pinned source build/test job will run this
-  focused harness before the full non-internal R8 suite.
+  failure atomicity, and the synchronized monitor. Source-patched capacity run `52083025770` built
+  JAR SHA-256 `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8` and passed the focused
+  harness. Full official non-internal tests remain in source run `52083025800`.
 - **Candidate C disposition:** Patch `0003` remains rejected: at 300k input its source-built
   candidate took 49.21 s versus 34.77 s baseline (+41.5%) at the same `640m` tested heap boundary,
   with no RSS reduction. Its compile-only `List.trimToSize()` draft failed before the corrected
   `ArrayList` version. Do not treat Candidate C's Billing/source-JAR results as Candidate D results.
+- **Candidate D 300k comparison:** Source-patched run `52083025770` (JAR SHA-256
+  `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8`) passed the focused harness and
+  strict DEX/mapping checks. Against source-baseline run `52077109308`, both first succeeded at
+  `640m`, produced one 2,003,699-byte DEX and identical mapping hash; Candidate D median R8 time was
+  35.83 s vs. 34.77 s (+3.05%), sampled RSS 903,564 vs. 900,984 KiB (+2.6 MiB), and post-GC heap was
+  identical at 655,360 KiB. No peak/minimum-heap reduction was measured; JFR allocation results are
+  pending.
 - **Parent-side measured reductions:** The JAR copy buffer reduced host-JVM allocated bytes by
   8,357,024 / 1,000 class files (81.5%, three-run median). Streaming a 453,774-byte 1,024-sample JSON
   record reduced serialization allocations by 2,058,416 bytes (79.5%, three-run median), with an

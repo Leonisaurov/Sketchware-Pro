@@ -189,6 +189,54 @@ comparison, not proof of the source patch's isolated effect. The JDK 25 corpus w
 used to qualify Candidate D against source-baseline and Maven controls; no physical-device
 capacity or aggregate-memory improvement is claimed from this follow-up.
 
+## Candidate D: source-patched HotSpot Billing run
+
+Workflow `52083025813` used source revision `bf6e13e25526b25c119a16066d5ea88c53347cfb` with
+`0004-taskcollection-in-place-filter.patch` (SHA-256
+`ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`). The child JAR was 59,611,392 B
+(SHA-256 `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8`); the applied-diff hash
+was `4255c7f745dc61b02edc41fadc4fa9cfce13f8cba7018c2ed487407db136934a`. The API 35 x86_64 emulator
+input remained 416 program classes with 56 library paths.
+
+The packaged Sketchware debug host APK was 328,908,128 B (SHA-256
+`7f8e8b9cca45aab343162ea5ba581a2b61f00edd9252abff5b02277f68334273`); its embedded child R8 JAR
+was 59,611,392 B. This is the runtime-enabled debug app artifact, distinct from the 6,573,284-byte
+Billing project APK reported below.
+
+Across three normal builds, ART R8 median time was 32.259 s (31.063–38.631) and source-patched
+HotSpot R8 was 19.994 s (19.220–21.958), with 4 requested / 2 configured workers. ART output was
+3 DEX / 2,917,980 B / SHA-256 `a9629bc3ba6e9866572a9d4ff850fb07978d0e96a6765a5394e253af5e80716e`,
+with a 452,526 B mapping / SHA-256 `cef77d9cb4dd6aa942d36e6052785e3849b32ff889fe42ed661d56e9c1fb9437`;
+HotSpot output was 3 DEX / 2,918,608 B / SHA-256
+`e631475a78ccfe670564157ae8292c6ce8d80c8bebb94c7005e5802ad2ae7b4f`, with a 444,504 B mapping /
+SHA-256 `fd5ded53602457a5d8341b727883e884581ac8f238b1a5d449150792577fc7af`. Both generated project
+APKs were 6,573,284 B; their SHA-256 values were respectively
+`ea0fede9b5d80977a51e1b74544c123cd8770be65d09a631105790aa3d2f028d` (ART) and
+`ef6f83047997d4712f4aac0998198ffd0e44d944380fd9f13c82fa80342774ff` (HotSpot).
+
+Each backend's DEX-set and mapping hashes were stable across its three normal runs; ART and HotSpot
+produced different DEX/mapping bytes while preserving class-set/runtime validation. No
+byte-for-byte ART/HotSpot mapping equivalence is claimed.
+
+At each normal HotSpot run's maximum synchronized parent-plus-child PSS sample, median child/parent
+PSS was 533,571 / 413,302 KiB and aggregate tree PSS was 953,370 KiB; the corresponding median child
+RSS was 548,208,640 B. The child GC median was 61 collections / 7,442 ms pause. PSS was sourced from
+`/proc/smaps_rollup`; these are sampled maxima, not kernel/cgroup peaks.
+
+The constrained HotSpot run used a 320 MiB instrumentation-process pressure fixture on the same
+2,593,198,080 B emulator, while the child retained `-Xmx384m` and Serial GC. R8 completed in
+22.448 s; at the synchronized peak sample child PSS was 507,064 KiB, parent PSS 802,921 KiB, and
+aggregate process-tree PSS 1,309,985 KiB. Child RSS at that sample was 521,478,144 B; the minimum
+sampled available-memory value was 557,694,976 B. Over the full child interval its independent
+sampled maxima were RSS 549,904,384 B and PSS 534,904 KiB (not to be summed with parent maxima).
+The child had 102 GC events / 7,534 ms pause. The generated APK installed/launched, survived safe
+back navigation, and relaunched with no fatal startup error.
+
+This verifies source-patched Billing compilation and constrained runtime on an emulator. It does not
+isolate Candidate D's memory effect: the 300k corpus comparison against the unmodified source JAR is
+still running, and the previous 200k source-patched/Maven comparison used Candidate C. No physical
+device or native-memory split was measured.
+
 ## Follow-up: normalized APK timestamps and rendered Billing UI
 
 Workflow [run 52005115666](https://github.com/Leonisaurov/Sketchware-Pro/actions/runs/52005115666), source commit `3d989613fd3fb6e45916272a58a648d1a3b52ee3`, reran the existing cold-plus-three-warm API 35 ART Billing profile against the same immutable `.swb` SHA-256 `8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e`. This follow-up resolves the earlier attribution gap: the previous run found that 702 of 928 entries differed only in the local DOS timestamp and central-directory `dateTime`, while payloads and DEX were stable.

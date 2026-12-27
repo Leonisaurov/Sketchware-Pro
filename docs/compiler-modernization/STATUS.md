@@ -1815,15 +1815,11 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   sentinel absence is checked in DEX/mapping, and R8 shrinking remains enabled. The strict verifier
   permits one valid DEX for this capacity workload; the existing 66k tier remains the multidex
   regression case. The separate 200k all-reachable mixed stress tier is not yet measured.
-- **Current CI:** Early Candidate D runs `52081768067`/`52081768088` on `7b38952` failed in the first
-  harness draft; Android run `52082027804` from that commit was canceled. Corrected Candidate D runs
-  `52083025800` (source build/tests), `52083025770` (300k source-patched capacity),
-  `52083025813` (Android HotSpot/Billing), and `52083025802` (memory lab) are now active/queued on
-  `8c6faae`. Earlier branch state `c965f7e` packaged Candidate C JAR SHA-256
-  `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`; it passed ProjectBuilder and
-  Billing, but its ADB post-build connection was unavailable in the ProjectBuilder job. Billing
-  `52069555108` separately installed/launched the constrained Candidate C APK. Candidate D still
-  needs its own source-suite, matched corpus, Billing, APK runtime, and device-memory qualification.
+- **Current CI:** Candidate D source run `52083025800` is still running the official non-internal R8
+  suite. Capacity run `52083025770` passed the 300k-input strict DEX/mapping checks at `640m`, and
+  Android/Billing run `52083025813` passed normal and constrained R8, DEX/mapping validation, and APK
+  runtime smoke. Memory lab `52083025802` also passed. Source-suite completion and physical-device
+  PSS/heap qualification remain pending.
 - **Device/system limitations:** The 300k host CLI runs report RSS and JVM heap, not PSS; native
   memory is not separately attributable. No physical target device is attached. The prior 2.59-GiB
   device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has

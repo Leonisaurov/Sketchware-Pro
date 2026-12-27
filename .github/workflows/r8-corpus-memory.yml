@@ -113,7 +113,7 @@ jobs:
   corpus-heap-sweep:
     name: ${{ inputs.workload || 'multidex-capacity' }} ${{ inputs.r8_variant || 'source-patched' }} on OpenJDK 25 / R8 9.4.26
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 120
     env:
       R8_VARIANT: ${{ inputs.r8_variant || (github.event_name == 'push' && 'source-patched' || 'maven') }}
     steps:

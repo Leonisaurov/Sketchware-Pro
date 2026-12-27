@@ -1640,17 +1640,17 @@ public-domain) notices are present for the PoC.
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
-  source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` and corpus commit
-  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839` on `feat/compiler-modernization`; no other branch was
-  modified. This follow-up carries the corrected `ArrayList` patch SHA `a44efb7e…` and matching build
-  hash updates; fresh source/HotSpot qualification is pending. The b5db/b5ba source-patched jobs were
-  canceled or failed; the Maven control jobs were canceled after the DEX-limit result. R8 memory lab
-  `52066109544` succeeded.
+  source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
+  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
+  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` on `feat/compiler-modernization`; no other branch was
+  modified. Final patch SHA is `a44efb7e…`. Current runs are `52067678417` (source tests),
+  `52067678404` (source-patched capacity), `52067678809` (Android), `52067804410` (Maven control),
+  and `52067678382` (R8 memory lab, success). Earlier memory-lab run `52066109544` also succeeded.
 - **Completed CI slices:** Pre-trim run `52062702821` passed Android build/unit tests, R8 worker
   instrumentation, source-JAR packaging, ProjectBuilder integration, and cancellation tests; Billing
   was canceled before completion. On b5db, Android run `52066109720` failed compiling the trim call
-  because the variable was typed as `List`. On b5ba, APK assembly/unit/notice checks passed before
-  source-patched runs were canceled. The corrected `ArrayList` patch has no CI qualification yet.
+  because the variable was typed as `List`; b5ba source-patched runs were canceled after the same
+  issue was identified. The corrected `ArrayList` patch is under test in the c965 runs.
 - **Pre-trim ProjectBuilder fixture:** Its uploaded `compiler-results.json` reports 65
   classes, ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
@@ -1666,8 +1666,9 @@ public-domain) notices are present for the PoC.
   170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification still rejected `classes3.dex` at 65,536
   type IDs, so it is not valid qualification. Source-patched run `52064503685` was canceled before
   verification. The final 150k-generated fixture plus pinned inputs (expected about 151,660 total)
-  has not yet been heap-swept; b5ba source-patched/Maven attempts did not complete DEX verification
-  and are not qualification. The type-ID verifier remains strict.
+  has not yet been heap-swept; source-patched run `52067678404` is queued for the 150k fixture. A
+  matched Maven control and Billing normal/constrained runs for patch SHA `a44efb7e…` still need to
+  be dispatched after source-patched qualification. The type-ID verifier remains strict.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

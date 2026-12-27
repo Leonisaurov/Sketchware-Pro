@@ -1637,7 +1637,10 @@ public-domain) notices are present for the PoC.
   commit and the invocation telemetry regression passed. No unrelated untracked artifacts were
   staged or removed.
 
-## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
+## M4.20 — Candidate C and initial source-pipeline record (historical snapshot)
+
+This checkpoint is preserved for run IDs and negative results. Its pending/status lines below reflect
+the early Candidate C phase; see M4.21 for later measurements and the current Candidate D state.
 
 - **Checkpoint:** Candidate C (`0003-taskcollection-exact-pending-capacity.patch`, SHA-256
   `a44efb7e…`) remains rejected. The current change is Candidate D
@@ -1669,6 +1672,10 @@ public-domain) notices are present for the PoC.
   run `52069555108` completed normal and constrained source-built HotSpot builds; its constrained APK
   installed, launched, survived back navigation, and relaunched. Corrected source tests and capacity
   sweeps remain active; no physical-device run was performed.
+- **Candidate D harness:** R8 corpus run `52081768088` built the full source JAR successfully but
+  stopped before any heap sweep because the first harness draft imported relocated Guava `Futures`
+  and omitted `CountDownLatch`. The harness now uses `Future.get()` and imports the latch; rerun is
+  pending, and this attempt yields no R8/Dex capacity measurement.
 - **Baseline Maven-child ProjectBuilder fixture:** Run `52060713185` reports 65 classes,
   ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
@@ -1721,20 +1728,19 @@ public-domain) notices are present for the PoC.
   for legacy serialization versus 530,336 for streaming: 2,058,416 fewer bytes (79.5%) for a
   453,774-byte valid JSON record. Median streamed flush time was 8.995 ms. These are JVM allocation
   measurements, not parent PSS or aggregate peak-memory results.
-- **R8 source provenance and packaging:** Candidate source is R8 commit
+- **R8 source provenance and candidate history:** Source is R8 commit
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`; `TaskCollection.java` SHA-256 is
-  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch
-  `0003-taskcollection-exact-pending-capacity.patch` SHA-256 is
-  `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`. The prior `bbce…` patch
-  failed compilation because `pendingFutures` was declared as `List`; this revision uses
-  `ArrayList`. The patch synchronizes cleanup with the submit monitor, pre-counts and pre-sizes pending
-  futures, and trims excess capacity if futures complete between scans. The official Maven JAR has no source-named
-  `TaskCollection.class`, so the invalid
-  single-class overlay was discarded; `build-patched-r8.sh` builds a complete source JAR and records
-  its source/patch/diff/build/JAR hashes. ART continues to use the Maven control. Full official
-  non-internal tests and source-patched HotSpot packaging still require CI qualification. The
-  prior JFR identified this method as 5.106% of sampled `Object[]` allocation weight; this is not
-  retained-heap or peak-PSS evidence.
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`. Candidate C (`0003`, patch
+  SHA `a44efb7e…`) pre-counted and pre-sized pending futures but was slower in the paired 300k run
+  without a memory benefit; the earlier `bbce…` draft also failed compilation because it called
+  `trimToSize()` through a `List`. Current Candidate D (`0004-taskcollection-in-place-filter.patch`)
+  has patch SHA-256 `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`; it synchronizes
+  cleanup only for `SynchronizedTaskCollection`, filters the existing `ArrayList` in place, trims
+  after removals, and wraps `ExecutionException` so predicate failure preserves the original list.
+  `TaskCollectionSemanticsTest.java` checks order, exception atomicity, and the synchronized monitor.
+  `build-patched-r8.sh` verifies source/depot/patch hashes, builds the full JAR, and runs that harness.
+  Candidate D source tests and large-workload measurements remain pending. The prior JFR identified
+  this method as 5.106% of sampled `Object[]` allocation weight; this is not retained-heap or PSS evidence.
 - **Cache invalidation:** `HotSpotResultCache.keyFor()` hashes the R8 JAR contents, and
   `HotSpotResultCacheTest` changes the JAR bytes and verifies the cache key changes. Source-patched
   R8 therefore cannot reuse Maven-R8 cache entries without changing the existing cache format.

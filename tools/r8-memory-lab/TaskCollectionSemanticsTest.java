@@ -1,10 +1,10 @@
 package com.android.tools.r8.threading;
 
 import com.android.tools.r8.utils.InternalOptions;
-import com.google.common.util.concurrent.Futures;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -164,7 +164,14 @@ public final class TaskCollectionSemanticsTest {
     public <T> void forEach(List<Future<T>> futures, Consumer<T> consumer)
         throws ExecutionException {
       lastObservedSize = futures.size();
-      for (Future<T> future : futures) consumer.accept(Futures.getDone(future));
+      for (Future<T> future : futures) {
+        try {
+          consumer.accept(future.get());
+        } catch (InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          throw new ExecutionException(exception);
+        }
+      }
     }
 
     private void run(int index) {

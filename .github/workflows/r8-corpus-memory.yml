@@ -232,7 +232,11 @@ jobs:
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi
-            rules="$corpus/rules-multidex.pro"
+            if [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
+              rules="$corpus/rules-multidex-capacity.pro"
+            else
+              rules="$corpus/rules-multidex.pro"
+            fi
           fi
           input_argument=$(IFS=:; printf '%s' "${input_jars[*]}")
           case "$GC" in

@@ -10,11 +10,13 @@ The source exercises AndroidX annotations, an interface and inheritance, reflect
 kept names, obfuscation, an unused class/method, and real dependency calls. `rules.pro` tests the
 normal case; `rules-scaled.pro` combines the app with a reachable 10,000-class mixed graph; and
 `rules-multidex.pro` adds a 66,000-class binary graph or a 200,000-class mixed stress graph; both keep
-their reachable graph. The separate capacity tier has 200,000 binary program classes, with the
-first 60,000 reachable from `bench.C000000` and the remaining 140,000 in an unreferenced namespace.
-Its rules retain the reachable `bench.C*` graph but leave `bench.unused.U*` available for R8 tree
-shaking. The strict verifier requires valid multidex output and confirms the dead sentinel is absent
-from both DEX and mapping. The real source/dependency inputs remain present in every tier.
+their reachable graph and produce multidex output. The separate capacity tier has 200,000 binary
+program classes, with the first 60,000 reachable from `bench.C000000` and the remaining 140,000 in an
+unreferenced namespace. `rules-multidex-capacity.pro` keeps only the root and app sentinels, allowing
+R8 to optimize/obfuscate the reachable graph and tree-shake the unused suffix. The strict verifier
+requires valid DEX output and confirms the dead sentinel is absent from both DEX and mapping; the
+other multidex tiers continue to require more than one DEX. The real source/dependency inputs remain
+present in every tier.
 
 Build into a fresh directory only after checking free disk. Defaults cap Gradle at 15 minutes, the
 66k/10k synthetic fixtures at 5 minutes, the 200k fixtures at 10 minutes, each output file at

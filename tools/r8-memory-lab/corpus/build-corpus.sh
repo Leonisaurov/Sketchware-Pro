@@ -70,6 +70,8 @@ timeout --signal=TERM --kill-after=10s 180s \
 cp -- "$script_dir/rules.pro" "$corpus_artifacts/rules.pro"
 cp -- "$script_dir/rules-scaled.pro" "$corpus_artifacts/rules-scaled.pro"
 cp -- "$script_dir/rules-multidex.pro" "$corpus_artifacts/rules-multidex.pro"
+cp -- "$script_dir/rules-multidex-capacity.pro" \
+    "$corpus_artifacts/rules-multidex-capacity.pro"
 printf 'workload=multidex-capacity generated_classes=200000 reachable_classes=60000 unreferenced_classes=140000 synthetic_run_methods=200000 topology=binary\nworkload=multidex-large generated_classes=200000 reachable_classes=200000 unreferenced_classes=0 synthetic_run_methods=200000 topology=mixed\n' \
     > "$output_dir/corpus-workloads.txt"
 (

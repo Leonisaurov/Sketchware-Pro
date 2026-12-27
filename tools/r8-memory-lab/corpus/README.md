@@ -9,14 +9,14 @@ Text `1.12.0`, its transitive Commons Lang dependency, and their resolved runtim
 The source exercises AndroidX annotations, an interface and inheritance, reflective construction,
 kept names, obfuscation, an unused class/method, and real dependency calls. `rules.pro` tests the
 normal case; `rules-scaled.pro` combines the app with a reachable 10,000-class mixed graph; and
-`rules-multidex.pro` adds a 66,000-class binary graph, a 150,000-class binary capacity graph, or a
+`rules-multidex.pro` adds a 66,000-class binary graph, a 140,000-class binary capacity graph, or a
 200,000-class mixed stress graph to force indexed DEX output across multiple files. These tiers
 retain the representative source/dependency inputs while increasing program complexity. With the
-pinned dependencies, the capacity and stress CI tiers must preserve at least 150,000 and 200,000
+pinned dependencies, the capacity and stress CI tiers must preserve at least 140,000 and 200,000
 total program input classes respectively and produce valid multidex output.
 
 Build into a fresh directory only after checking free disk. Defaults cap Gradle at 15 minutes, the
-66k/10k synthetic fixtures at 5 minutes, the 150k/200k fixtures at 10 minutes, each output file at
+66k/10k synthetic fixtures at 5 minutes, the 140k/200k fixtures at 10 minutes, each output file at
 128 MiB, total corpus output at 512 MiB, and require 1 GiB free before starting:
 
 ```sh

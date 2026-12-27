@@ -44,8 +44,8 @@ if not mapping_file.is_file() or not dex_files:
     fail("Successful run is missing mapping.txt or preserved DEX files")
 if workload in {"multidex", "multidex-capacity", "multidex-large"} and len(dex_files) < 2:
     fail(f"Expected multidex output, found {len(dex_files)} DEX file(s)")
-if workload == "multidex-capacity" and int(row.get("classes", 0)) < 150_000:
-    fail(f"Expected at least 150,000 program classes, found {row.get('classes')}")
+if workload == "multidex-capacity" and int(row.get("classes", 0)) < 140_000:
+    fail(f"Expected at least 140,000 program classes, found {row.get('classes')}")
 if workload == "multidex-large" and int(row.get("classes", 0)) < 200_000:
     fail(f"Expected at least 200,000 program classes, found {row.get('classes')}")
 

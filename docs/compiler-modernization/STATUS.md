@@ -1644,19 +1644,19 @@ public-domain) notices are present for the PoC.
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
   `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` and binary-capacity correction
   `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8` on `feat/compiler-modernization`; no other branch was
-  modified. Final patch SHA is `a44efb7e…`. Source suite `52067678417`, source-patched capacity
-  `52069026693`, Maven binary control `52069222464`, and Billing `52069555108` are in progress;
-  ProjectBuilder/HotSpot run `52067678809` and R8 memory lab `52069026723` succeeded. Redundant
-  Android-only run `52069026665` was canceled.
+  modified. Final patch SHA is `a44efb7e…`. Active runs are `52067678417` (full source tests),
+  `52069026693` (150k binary source-patched), `52069222464` (Maven binary control), and
+  `52069555108` (normal/constrained Billing); R8 memory lab `52069026723` succeeded. c965
+  ProjectBuilder run `52067678809` also succeeded; redundant Android-only run `52069026665` was
+  canceled.
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
-  including the real-child cancellation/serialization test. Run `52062702821` passed Android
-  build/unit and worker checks but did not complete source-patched ProjectBuilder/Billing. On b5db,
-  Android run `52066109720` failed compiling `trimToSize()` because the local was typed as `List`;
-  b5ba source-patched runs were canceled. On c965, ProjectBuilder run `52067678809` passed with
-  source-built R8 JAR SHA-256 `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`
-  and applied-diff SHA-256 `50b04d9d01672f267589584ffe1683b983145cab513b6c10514431fb074435f9`.
-  Its ADB post-build connection failed, so APK install/launch remains unverified. Corrected source
-  suite `52067678417` and binary capacity `52069026693` are still active.
+  including the real-child cancellation/serialization test. On b5db, Android run `52066109720` failed
+  compiling `trimToSize()` because the local was typed as `List`; b5ba source-patched runs were
+  canceled. On c965, ProjectBuilder run `52067678809` passed with source-built R8 JAR SHA-256
+  `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8` and applied-diff SHA-256
+  `50b04d9d01672f267589584ffe1683b983145cab513b6c10514431fb074435f9`. Its ADB post-build connection
+  failed, so APK install/launch remains unverified. Corrected source tests and binary capacity remain
+  active.
 - **Baseline Maven-child ProjectBuilder fixture:** Run `52060713185` reports 65 classes,
   ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
@@ -1666,15 +1666,15 @@ public-domain) notices are present for the PoC.
   DEX/mapping, removed staged files, and released a waiting compilation lease. These integration
   results use the Maven child, not the source-patched candidate; the small fixture does not establish
   large-workload performance or memory improvement.
-- **Matched capacity sweeps:** The 175k-generated mixed Maven run `52064503672` used 176,660 total input
-  classes, OOMed at `320m,384m,512m,640m`, and exited successfully three times at `768m` (about
-  170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification rejected `classes3.dex` at 65,536 type
-  IDs. The 150k-generated mixed Maven run `52067804410` failed the same strict type-ID check; its
-  source-patched mixed counterpart `52067678404` was canceled before verification. The current
-  source-patched capacity run `52069026693` uses 150k generated binary-tree classes plus pinned
-  inputs, with the unchanged DEX verifier. Maven binary control `52069222464` was dispatched with the
-  same heap points, G1, default compact headers, and four workers.
-  The 200k mixed stress tier remains unmeasured.
+- **Matched capacity sweeps:** Maven binary run `52069222464` used 151,660 total input classes.
+  All three `320m`, `384m`, and `512m` runs ended `JAVA_OOM`; all three `640m` R8 processes exited
+  successfully in 138.90–142.70 s, producing 5 DEX totaling 20,453,823 bytes. Max RSS was
+  913,356–936,348 KiB and peak post-GC occupancy reached 655,360 KiB. DEX verification rejected
+  `classes3.dex` because it had 65,536 type IDs, one over the 65,535 limit. This shows a process
+  success boundary at 640m, but is not a valid compilation or minimum successful heap. Source-patched
+  150k binary run `52069026693` is still in progress. The working tree now reduces the binary graph
+  to 140k classes with the strict DEX verifier unchanged; matched final runs remain pending. The 200k
+  mixed stress tier is unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

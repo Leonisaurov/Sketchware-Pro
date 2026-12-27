@@ -6,6 +6,7 @@ on:
       - feat/compiler-modernization
     paths:
       - .github/workflows/r8-corpus-memory.yml
+      - tools/r8-memory-lab/corpus/build.gradle
       - tools/r8-memory-lab/corpus/build-corpus.sh
       - tools/r8-memory-lab/run.sh
       - tools/r8-memory-lab/verify-corpus-output.py

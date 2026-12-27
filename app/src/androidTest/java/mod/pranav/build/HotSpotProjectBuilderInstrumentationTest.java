@@ -84,9 +84,10 @@ public final class HotSpotProjectBuilderInstrumentationTest {
         File secondaryDex = new File(outputDirectory, "classes2.dex");
         String backendProjectId = projectId;
         HotSpotCompilerBackend backend = null;
+        HotSpotCompilerBackend queuedBackend = null;
         ExecutorService executor = Executors.newFixedThreadPool(2);
         Future<CompilationResult> compilationFuture = null;
-        Future<BuildMemoryBudgetManager.CompilationLease> waitingLeaseFuture = null;
+        Future<CompilationResult> queuedCompilationFuture = null;
         BuildMemoryBudgetManager.CompilationLease activeLease = null;
         try {
             copyCancellationFixture(InstrumentationRegistry.getInstrumentation().getContext(),
@@ -112,9 +113,24 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     new String[]{inputJar.getAbsolutePath()}, 26, 4,
                     outputDirectory.getAbsolutePath(), mappingFile.getAbsolutePath());
             CompilationFileStaging staging = new CompilationFileStaging(request);
+            File queuedRoot = new File(testDirectory, "queued-request");
+            assertTrue("Could not create queued request directory", queuedRoot.mkdirs());
+            File queuedOutputDirectory = new File(queuedRoot, "published-dex");
+            File queuedMappingFile = new File(queuedRoot, "published-mapping.txt");
+            String queuedProjectId = projectId + "_queued";
+            CompilationRequest queuedRequest = new CompilationRequest(queuedProjectId,
+                    new String[]{"-keep class bench.C* { *; }",
+                            "-dontnote cancellation." + queuedProjectId + ".**"},
+                    new String[0], new String[]{androidJar.getAbsolutePath()},
+                    new String[]{inputJar.getAbsolutePath()}, 26, 4,
+                    queuedOutputDirectory.getAbsolutePath(), queuedMappingFile.getAbsolutePath());
             backend = new HotSpotCompilerBackend(context, 384L * 1024L * 1024L);
+            queuedBackend = new HotSpotCompilerBackend(context, 384L * 1024L * 1024L);
             HotSpotCompilerBackend activeBackend = backend;
+            HotSpotCompilerBackend activeQueuedBackend = queuedBackend;
             CountDownLatch waitingRequestStarted = new CountDownLatch(1);
+            CountDownLatch queuedCompileStarted = new CountDownLatch(1);
+            CountDownLatch queuedChildExited = new CountDownLatch(1);
             CountDownLatch cancellationIssued = new CountDownLatch(1);
             CountDownLatch childExited = new CountDownLatch(1);
             AtomicInteger childSamples = new AtomicInteger();
@@ -124,6 +140,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
             AtomicLong exitedPid = new AtomicLong(-1);
             AtomicLong exitedStartTimeTicks = new AtomicLong(-1);
             AtomicInteger childExitCode = new AtomicInteger(Integer.MIN_VALUE);
+            AtomicLong queuedChildPid = new AtomicLong(-1);
+            AtomicLong queuedChildStartTimeTicks = new AtomicLong(-1);
+            AtomicInteger queuedChildExitCode = new AtomicInteger(Integer.MIN_VALUE);
             CompilerBackend.ProgressListener listener = new CompilerBackend.ProgressListener() {
                 @Override
                 public void onProgress(String message) {
@@ -154,17 +173,50 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     childExited.countDown();
                 }
             };
+            CompilerBackend.ProgressListener queuedListener =
+                    new CompilerBackend.ProgressListener() {
+                @Override
+                public void onProgress(String message) {
+                    Log.i(TAG, "QUEUED_CANCELLATION_TEST_PROGRESS=" + message);
+                }
+
+                @Override
+                public void onCompilerProcessMemorySample(long processId,
+                        long processStartTimeTicks, long elapsedNanos, long rssBytes, long pssKb,
+                        String pssSource, long parentPssKb, long availableMemoryBytes,
+                        long sampleCollectionNanos, String unavailableReason) {
+                    if (processId <= 0 || processStartTimeTicks <= 0) return;
+                    queuedChildPid.set(processId);
+                    queuedChildStartTimeTicks.set(processStartTimeTicks);
+                }
+
+                @Override
+                public void onCompilerProcessExited(long processId, long processStartTimeTicks,
+                        int exitCode) {
+                    queuedChildPid.set(processId);
+                    queuedChildStartTimeTicks.set(processStartTimeTicks);
+                    queuedChildExitCode.set(exitCode);
+                    queuedChildExited.countDown();
+                }
+            };
 
             activeLease = BuildMemoryBudgetManager.acquireR8Compilation();
             compilationFuture = executor.submit(() -> activeBackend.compile(request, listener));
-            waitingLeaseFuture = executor.submit(() -> {
+            queuedCompilationFuture = executor.submit(() -> {
                 waitingRequestStarted.countDown();
-                return BuildMemoryBudgetManager.acquireR8Compilation();
+                BuildMemoryBudgetManager.CompilationLease queuedLease =
+                        BuildMemoryBudgetManager.acquireR8Compilation();
+                try {
+                    queuedCompileStarted.countDown();
+                    return activeQueuedBackend.compile(queuedRequest, queuedListener);
+                } finally {
+                    queuedLease.close();
+                }
             });
             assertTrue("Competing compilation did not reach admission",
                     waitingRequestStarted.await(5, TimeUnit.SECONDS));
             assertFalse("Competing compilation bypassed the active R8 lease",
-                    waitingLeaseFuture.isDone());
+                    queuedCompilationFuture.isDone());
             assertTrue("HotSpot child did not reach the second memory sample before timeout",
                     cancellationIssued.await(45, TimeUnit.SECONDS));
 
@@ -195,15 +247,41 @@ public final class HotSpotProjectBuilderInstrumentationTest {
 
             activeLease.close();
             activeLease = null;
-            BuildMemoryBudgetManager.CompilationLease queuedLease =
-                    waitingLeaseFuture.get(5, TimeUnit.SECONDS);
-            queuedLease.close();
+            assertTrue("Queued request did not reach admission after lease release",
+                    queuedCompileStarted.await(5, TimeUnit.SECONDS));
+            CompilationResult queuedResult = queuedCompilationFuture.get(90, TimeUnit.SECONDS);
+            assertNotNull("Queued R8 returned no diagnostics", queuedResult.getDiagnostics());
+            assertTrue("Queued R8 compilation failed: " + queuedResult.getDiagnostics().getMessage(),
+                    queuedResult.isSuccess());
+            Set<String> queuedClasses = readDexClasses(queuedOutputDirectory);
+            int queuedFixtureClassCount = 0;
+            for (String className : queuedClasses) {
+                if (className.startsWith("bench.C")) queuedFixtureClassCount++;
+            }
+            assertEquals("Queued R8 output did not preserve all program classes", 20_000,
+                    queuedFixtureClassCount);
+            assertTrue("Queued R8 output is missing the first fixture class",
+                    queuedClasses.contains("bench.C000000"));
+            assertTrue("Queued R8 output is missing the last fixture class",
+                    queuedClasses.contains("bench.C019999"));
+            assertTrue("Queued R8 did not publish its mapping file", queuedMappingFile.isFile());
+            assertTrue("Queued R8 child exit callback was not delivered",
+                    queuedChildExited.await(5, TimeUnit.SECONDS));
+            assertTrue("Queued R8 child identity was not recorded",
+                    queuedChildPid.get() > 0 && queuedChildStartTimeTicks.get() > 0);
+            assertEquals("Queued R8 child did not exit successfully", 0,
+                    queuedChildExitCode.get());
+            assertFalse("Queued R8 child remained alive after publication",
+                    HotSpotProcessRunner.isProcessIdentityCurrent(
+                            queuedChildPid.get(), queuedChildStartTimeTicks.get()));
             Log.i(TAG, "HOTSPOT_CHILD_CANCELLATION=PASSED pid=" + childPid.get()
                     + " samples=" + childSamples.get()
                     + " exitCode=" + childExitCode.get()
-                    + " outputsPreserved=true competingRequestSerialized=true");
+                    + " outputsPreserved=true queuedCompile=PASSED"
+                    + " queuedPid=" + queuedChildPid.get());
         } finally {
             if (backend != null) backend.cancel();
+            if (queuedBackend != null) queuedBackend.cancel();
             if (compilationFuture != null && !compilationFuture.isDone()) {
                 try {
                     compilationFuture.get(10, TimeUnit.SECONDS);
@@ -212,11 +290,11 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                 }
             }
             if (activeLease != null) activeLease.close();
-            if (waitingLeaseFuture != null) {
+            if (queuedCompilationFuture != null && !queuedCompilationFuture.isDone()) {
                 try {
-                    waitingLeaseFuture.get(5, TimeUnit.SECONDS).close();
+                    queuedCompilationFuture.get(10, TimeUnit.SECONDS);
                 } catch (Exception ignored) {
-                    waitingLeaseFuture.cancel(true);
+                    queuedCompilationFuture.cancel(true);
                 }
             }
             executor.shutdownNow();

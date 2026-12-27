@@ -1873,9 +1873,9 @@ qualification remained pending. Candidate D1 did not demonstrate a memory or min
   original exception-atomic list assignment. It preallocates 64 slots only when `futures.size() > 64`,
   and preserves the synchronized-subtype monitor. `TaskCollectionSemanticsTest.java` covers completed
   removal/order, exceptional-future rollback, and monitor blocking.
-- **Validation state:** The diff parses (21 additions / 10 deletions); shell/Python/YAML checks pass.
-  Commit `2bebb49` source run `52093543959` built the candidate JAR and passed the focused harness;
-  the full non-internal suite is running. The monitor test was subsequently strengthened to wait for
-  `Thread.State.BLOCKED`; that exact version needs a fresh run after the `a6d9` test change. Android
-  run `52093543988` is pending and still packages Candidate D1. R8 memory lab `52093543994` succeeded
-  as a generic harness check. Candidate E is not integrated into the app.
+- **Validation state:** The diff parses (21 additions / 10 removals); shell/Python/YAML checks pass.
+  Source run `52093543959` built the unmodified reference and Candidate E JAR; the focused
+  `TaskCollectionSemanticsTest` passed, and the official non-internal suite is in progress. Paired
+  timings/JFR are pending. Android run `52093543988` is pending and still packages Candidate D1; R8
+  memory lab `52093543994` succeeded as a generic harness check. Candidate E is not integrated into
+  the app.

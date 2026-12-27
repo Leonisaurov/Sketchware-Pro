@@ -245,8 +245,44 @@ before/after run is available.
 Candidate D0 verified Billing compilation and constrained runtime on an emulator. The 300k D0 corpus
 comparison against the unmodified source JAR measured 35.83 s vs. 34.77 s (+3.05%) at the same tested
 `640m` boundary, with slightly higher RSS and no peak-heap reduction. Its JFR allocation report is
-still pending. Candidate D1 (`09c0…`) has not yet been built/run for Billing or the large corpus. No
-physical-device or native-memory split was measured.
+still pending. Candidate D1 (`09c0…`) was later built/run for Billing in run `52090465326`; see the
+following section. No physical-device or native-memory split was measured.
+
+## Candidate D1: source-patched HotSpot Billing run
+
+Workflow `52090465326` used R8 source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`, the guarded
+`0004` patch SHA-256 `09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0`, and source
+JAR SHA-256 `14c38eed2d4ead35a6c59c3515fefed826daa7d9b93e81fa1d0fef46f751fea6` (59,611,385 B); the
+applied-diff SHA-256 was `83800b207b30293d8d546f29d068582ce6231baa2cb5a4d5487b975c1ddf5de9`. The Billing
+input remained 416 program classes and 56 library paths on API 35 x86_64.
+
+Across three normal builds, ART R8 median time was 59.064 s (58.443–64.414) and source-patched
+HotSpot R8 was 26.292 s (26.089–26.624), with 4 requested / 2 configured workers. ART output was
+3 DEX / 2,917,980 B (SHA-256 `a9629bc3ba6e9866572a9d4ff850fb07978d0e96a6765a5394e253af5e80716e`)
+and a 452,526 B mapping (SHA-256 `cef77d9cb4dd6aa942d36e6052785e3849b32ff889fe42ed661d56e9c1fb9437`).
+HotSpot output was 3 DEX / 2,918,608 B (SHA-256
+`e631475a78ccfe670564157ae8292c6ce8d80c8bebb94c7005e5802ad2ae7b4f`) and a 444,504 B mapping
+(SHA-256 `fd5ded53602457a5d8341b727883e884581ac8f238b1a5d449150792577fc7af`). Both generated project
+APKs were 6,573,284 B; ART SHA-256 `ea0fede9b5d80977a51e1b74544c123cd8770be65d09a631105790aa3d2f028d`,
+HotSpot SHA-256 `ef6f83047997d4712f4aac0998198ffd0e44d944380fd9f13c82fa80342774ff`.
+
+Normal HotSpot used `-Xmx384m`, Serial GC, and compact headers configured. At the maximum synchronized
+parent-plus-child PSS sample per run, median child/parent PSS was 530,895 / 416,014 KiB and aggregate
+tree PSS 954,599 KiB; the child RSS at that sample was 545,427,456 B. These are one-second sampled
+PSS values, not kernel/cgroup peaks; native memory was unavailable separately.
+
+The constrained HotSpot run used a 320 MiB instrumentation-process memory-pressure fixture on a
+2,593,202,176 B emulator. R8 completed in 27.851 s with the same 384 MiB Serial child. At the
+synchronized peak, child/parent PSS was 489,003/803,424 KiB and aggregate process-tree PSS was
+1,292,427 KiB; child max sampled RSS/PSS over its interval were 546,746,368 B / 531,795 KiB. Minimum
+sampled available memory was 581,246,976 B, with 97 GC events and 8,144 ms total pause. The generated
+Billing APK installed, launched, survived back navigation, and relaunched successfully.
+
+The Sketchware debug host APK containing the runtime was 328,908,128 B (SHA-256
+`7f8e8b9cca45aab343162ea5ba581a2b61f00edd9252abff5b02277f68334273`); the embedded child JAR size
+and checksum are listed above. This is a valid Candidate D1 Billing integration result. It does not
+establish a physical-device heap limit or a 15% memory reduction; the 300k CLI comparison showed
+slightly higher sampled RSS and unchanged heap boundary against the source baseline.
 
 ## Follow-up: normalized APK timestamps and rendered Billing UI
 

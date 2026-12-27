@@ -202,6 +202,19 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Verify patched R8 semantics on the child JDK
+        if: env.R8_VARIANT == 'source-patched'
+        run: |
+          set -euo pipefail
+          semantics_classes="$RUNNER_TEMP/r8-taskcollection-jdk25-classes"
+          mkdir -p -- "$semantics_classes"
+          patched_jar="$RUNNER_TEMP/r8-9.4.26-patched.jar"
+          test -s "$patched_jar"
+          "$JAVA_HOME/bin/javac" --release 11 -classpath "$patched_jar" \
+            -d "$semantics_classes" tools/r8-memory-lab/TaskCollectionSemanticsTest.java
+          "$JAVA_HOME/bin/java" -classpath "$patched_jar:$semantics_classes" \
+            com.android.tools.r8.threading.TaskCollectionSemanticsTest
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 

@@ -15,8 +15,8 @@ def hotspotR8Sha256 = "870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6dd
 def hotspotR8SourceCommit = "bf6e13e25526b25c119a16066d5ea88c53347cfb"
 def hotspotR8SourceFile = "src/main/java/com/android/tools/r8/threading/TaskCollection.java"
 def hotspotR8SourceFileSha256 = "151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38"
-def hotspotR8PatchFileName = "0003-taskcollection-exact-pending-capacity.patch"
-def hotspotR8PatchSha256 = "a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e"
+def hotspotR8PatchFileName = "0004-taskcollection-in-place-filter.patch"
+def hotspotR8PatchSha256 = "ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17"
 def hotspotR8PatchedJarPath = providers.gradleProperty("hotspotR8PatchedJarPath").orNull
 def hotspotR8PatchedJar = hotspotR8PatchedJarPath == null
         ? null : rootProject.file(hotspotR8PatchedJarPath)

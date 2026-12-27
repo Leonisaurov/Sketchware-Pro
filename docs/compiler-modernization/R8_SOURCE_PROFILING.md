@@ -25,29 +25,32 @@
   had about 326 MiB free; the downloader reported a CRC mismatch after the insufficient-space
   attempt. A later offline probe preserved all unrelated dependencies, downloaded only pinned
   `protoc`, then hit the `tcr` host-memory guard at `:resourceshrinker:compileJava`. The source
-  classpath profiling artifact was usable. The corrected full source JAR was built and packaged in
-  run `52067678809` (SHA-256 `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`),
-  and Billing run `52069555108` used it for normal/constrained HotSpot R8 plus APK smoke validation.
-  The full official non-internal source test suite remains pending in run `52067678417`.
+  classpath profiling artifact was usable. The previous candidate C (patch `0003`) full source JAR
+  was built and packaged in run `52067678809` (SHA-256
+  `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`); Billing run `52069555108`
+  used that artifact for normal/constrained HotSpot R8 and APK smoke validation. Those results are
+  historical and do not qualify current candidate D (patch `0004`); its source build/test run is
+  pending.
 - **Capacity and preserved data:** At the end of the run `/data` had 168,550,400 bytes free and
   `/dev/shm` had 3,386,343,424 bytes free. Existing shared caches, corpus inputs, build outputs, and
   repository `workspace/` were not deleted; the temporary R8 build output remains separate.
 - The R8 source workflow pins JDK 11 for compilation, JDK 21 for profiling/MAT, and `depot_tools`
-  commit `5aa429223a9311d10460e5e96947e68abb591119`. The new `TaskCollection` candidate is based on
-  `src/main/java/com/android/tools/r8/threading/TaskCollection.java` at the pinned R8 revision; its
-  upstream source SHA-256 is `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38` and
-  patch SHA-256 is `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`. Candidate
-  `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
-  sizes the retained `ArrayList`, and trims only when futures complete between the two scans. Earlier
-  source run `52056691297` on `e08a9df` was canceled during the full suite as redundant. Source run
-  `52062702792` on `e76d1f9` used the pre-trim patch and was canceled before completing source tests;
-  Android run `52062702821` passed build/unit and worker checks but was canceled before final
-  ProjectBuilder/Billing qualification. On `b5dbdeb`, Android run `52066109720` failed compiling the trim call
-  because the variable was typed as `List`; source run `52066109621` was canceled after that failure
-  was identified. The corrected `ArrayList` patch SHA `a44efb7e…` is in source run `52067678417` on
-  `c965f7e`; the full candidate JAR built and the official non-internal test step is in progress.
-  Candidate tests/comparisons are not complete, so the patch is not accepted yet. `0001` and `0002`
-  remain rejected experiments.
+  commit `5aa429223a9311d10460e5e96947e68abb591119`. The current candidate is R8 commit
+  `bf6e13e25526b25c119a16066d5ea88c53347cfb`, source file
+  `src/main/java/com/android/tools/r8/threading/TaskCollection.java` (SHA-256
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`), patched by
+  `0004-taskcollection-in-place-filter.patch` (SHA-256
+  `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`). It compacts the existing
+  `ArrayList` in place, checks completed-future exceptions before mutation, and uses the collection
+  monitor only for `SynchronizedTaskCollection`. `build-patched-r8.sh` runs the focused order/exception
+  harness and records source, patch, applied-diff, and JAR checksums.
+- Earlier `0003-taskcollection-exact-pending-capacity.patch` (SHA-256
+  `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`) is rejected: at 300k input
+  classes its source-built candidate was 49.21 s versus 34.77 s for the unmodified source JAR (+41.5%),
+  with the same tested `640m` boundary and no RSS reduction. Its compile attempt also exposed the
+  `List.trimToSize()` type error before the `ArrayList` fix. The corrected candidate `0004` still
+  requires its focused harness, official non-internal tests, and matched large-workload measurements.
+  `0001` and `0002` remain rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

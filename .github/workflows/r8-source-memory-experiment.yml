@@ -8,6 +8,8 @@ on:
       - .github/workflows/r8-source-memory-experiment.yml
       - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
+      - tools/r8-memory-lab/patches/0004-taskcollection-in-place-filter.patch
+      - tools/r8-memory-lab/TaskCollectionSemanticsTest.java
   workflow_dispatch:
     inputs:
       sizes:
@@ -24,6 +26,7 @@ on:
           - "0001-programmethodset-presizing.patch"
           - "0002-callgraph-removed-node-list.patch"
           - "0003-taskcollection-exact-pending-capacity.patch"
+          - "0004-taskcollection-in-place-filter.patch"
       shapes:
         description: Comma-separated graph shapes; deep must be explicitly requested
         required: true
@@ -121,7 +124,7 @@ jobs:
 
       - name: Apply isolated candidate and build experimental R8
         env:
-          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0003-taskcollection-exact-pending-capacity.patch' }}
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0004-taskcollection-in-place-filter.patch' }}
         run: |
           set -euo pipefail
           source_dir="$RUNNER_TEMP/r8-9.4.26"
@@ -129,7 +132,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           experimental=build/r8-source-memory/r8-9.4.26-experimental.jar
-          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+          if [[ "$R8_PATCH_FILE" == "0004-taskcollection-in-place-filter.patch" ]]; then
             candidate_source="$RUNNER_TEMP/r8-9.4.26-candidate"
             git clone --depth 1 --branch 9.4.26 \
               https://r8.googlesource.com/r8 "$candidate_source"
@@ -156,17 +159,18 @@ jobs:
 
       - name: Run official non-internal tests against experimental source
         env:
-          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0003-taskcollection-exact-pending-capacity.patch' }}
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0004-taskcollection-in-place-filter.patch' }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           source_dir="$RUNNER_TEMP/r8-9.4.26"
-          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+          if [[ "$R8_PATCH_FILE" == "0004-taskcollection-in-place-filter.patch" ]]; then
             source_dir="$RUNNER_TEMP/r8-9.4.26-candidate"
           fi
           cd "$source_dir"
-          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" || \
+                "$R8_PATCH_FILE" == "0004-taskcollection-in-place-filter.patch" ]]; then
             ./tools/test.py --no_internal
           else
             ./tools/test.py --no_internal CallGraph

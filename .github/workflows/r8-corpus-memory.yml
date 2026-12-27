@@ -11,7 +11,9 @@ on:
       - tools/r8-memory-lab/corpus/rules-multidex-capacity.pro
       - tools/r8-memory-lab/SyntheticJarGenerator.java
       - tools/r8-memory-lab/build-patched-r8.sh
+      - tools/r8-memory-lab/TaskCollectionSemanticsTest.java
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
+      - tools/r8-memory-lab/patches/0004-taskcollection-in-place-filter.patch
       - tools/r8-memory-lab/run.sh
       - tools/r8-memory-lab/verify-corpus-output.py
   workflow_dispatch:

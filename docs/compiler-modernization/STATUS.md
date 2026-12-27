@@ -1639,17 +1639,26 @@ public-domain) notices are present for the PoC.
 
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
-- **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
-  source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
-  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, corrected patch commit
-  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550`, binary-capacity commit
-  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8`, reachability commit
-  `744f31a470d527f28f0d179adb3a6594711dcf41`, and current capacity-fixture commit
-  `ad9742dbff7703a47fbc296f1723ff79f1a9bdc0` on `feat/compiler-modernization`. Final source patch
-  SHA is `a44efb7e…`; no other branch was modified. Active runs are `52067678417` (source suite),
-  `52075152393` (source-patched capacity), `52075176571` (Maven control), `52075152419` (Android),
-  and `52075152350` (R8 memory lab). Billing `52071875818` and c965 ProjectBuilder
-  `52067678809` succeeded; prior 150k DEX controls failed strict verification.
+- **Checkpoint:** Candidate C (`0003-taskcollection-exact-pending-capacity.patch`, SHA-256
+  `a44efb7e…`) remains rejected. The current change is Candidate D
+  (`0004-taskcollection-in-place-filter.patch`, SHA-256
+  `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) with a focused semantic
+  harness. Its full source build, official R8 suite, paired 300k benchmark, and HotSpot packaging
+  have not yet run on this patch hash; earlier run IDs in this checkpoint refer to Candidate C.
+- **Maven 300k baseline:** Run `52077228460` had 301,660 program inputs (300k generated), 80k
+  reachable and 220k tree-shaken classes. R8 OOMed at `320m`, `384m`, and `512m`, then succeeded three
+  times at `640m`; it emitted one valid DEX (2,003,675 B), a 32,760,492-byte mapping, and took a
+  41.18 s median. Sampled max RSS median was 894,492 KiB and peak post-GC heap reached 655,360 KiB.
+  This is a genuine >512-MiB R8 process result on CI, not a physical-device result. The matched
+  source-baseline result follows; the source-patched comparison is still pending.
+- **Unmodified source-baseline 300k run:** `52077109308` used the same input SHA and heap/runtime
+  settings as the Maven control. It OOMed at `320m`, `384m`, and `512m`, then succeeded three times
+  at `640m` with one valid DEX (2,003,699 B) and identical 32,760,521-byte mappings (SHA-256
+  `2cc766bf93383548996bb5efa790a25f0356c753d6beacd15a00581c507fda5d`). Median R8 time was 34.77 s,
+  sampled max RSS median 900,984 KiB, and peak post-GC heap 655,360 KiB. This isolates source-build
+  packaging from Maven; source-baseline JAR SHA-256 was
+  `82ffc88a96790715853a77d65a10c5246d69d2106700f6c80876cd3f47bd7761`. The source-patched
+  candidate still must be compared against it.
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
   including the real-child cancellation/serialization test. On b5db, Android run `52066109720` failed
   compiling `trimToSize()` because the local was typed as `List`; b5ba source-patched runs were
@@ -1678,8 +1687,9 @@ public-domain) notices are present for the PoC.
   because `rules-multidex-capacity.pro` was absent from the branch; its source-patched counterpart
   `52073059937` was canceled. The missing rules file is now committed in `744f31a`; corrected
   source-patched run `52074085562` and Maven run `52075176571` later completed the same 200k-input
-  capacity workload; see the matched result below. The 200k all-reachable mixed stress tier is
-  unmeasured.
+  capacity workload; see the matched result below. The earlier claim that a 201,660-class
+  all-reachable workload OOMed at `768m` was incorrect. No 200k all-reachable mixed stress run has
+  completed.
 - **Valid 200k-input capacity pair:** Source-patched run `52074085562` and Maven control
   `52075176571` used the same `input_sha256=2259943dd98373183f17af2a75ec381b73cdd12660a4206be772696fe4f32e4c`
   (201,660 total program inputs; 200k generated, 60k reachable, 140k tree-shaken), JDK 25, G1, four
@@ -1689,15 +1699,17 @@ public-domain) notices are present for the PoC.
   passed. The source-patched median was 37.34 s versus 33.54 s Maven (+11.3%); median max RSS was
   753,028 vs. 750,940 KiB, and peak post-GC occupancy 524,288 vs. 523,264 KiB. This confirms a
   tested successful heap of 512m, not beyond 512m, and does not show a memory reduction. Because
-  Maven packaging may differ from the source build, isolate the patch effect with `source-baseline`
-  before accepting a performance regression.
-- **Matched 200k capacity pair:** Both runs used input SHA-256
-  `2259943dd98373183f17af2a75ec381b73cdd12660a4206be772696fe4f32e4c` and passed strict DEX/mapping
-  checks at `512m` after OOMs at `320m` and `384m`. Source-patched R8 took a 37.34 s median and Maven
-  R8 33.54 s (+11.3%). Median max RSS was 753,028 vs. 750,940 KiB, and peak post-GC heap 524,288 vs.
-  523,264 KiB; each emitted one valid DEX (~1.512 MB). This confirms a tested 512-MiB input-scale
-  success, not beyond-512 capacity or a memory reduction. Packaging differences remain confounded;
-  the large source-baseline variant is not yet run.
+  Maven packaging may differ from the source build, the matched 300k `source-baseline` and
+  `source-patched` variants are running in `52077109308` and `52077013173` before drawing an R8 patch
+  performance conclusion.
+- **300k capacity scale (Maven R8):** Run `52077228460` used 301,660 total input classes, including
+  300,000 generated classes with 80,000 reachable and 220,000 tree-shaken. R8 OOMed at `320m`,
+  `384m`, and `512m`, then completed all three runs at `640m` in 40.68–42.11 s (median 41.18 s).
+  JVM-reported peak post-GC heap was 655,360 KiB; sampled process max RSS was 884,440–895,692 KiB
+  (median 894,492 KiB). It emitted one valid DEX (2,003,675 B) and a 32,760,492-byte mapping; the
+  capacity verifier confirmed the root remained and dead sentinel was absent. This is the first
+  valid CI-host R8 workload with lowest tested success above 512 MiB. It is not physical-device
+  evidence; native PSS was not separately measured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1731,10 +1743,10 @@ public-domain) notices are present for the PoC.
   verification rejected `classes3.dex` at 65,536 type IDs. The 174k-generated Maven run
   `52064503672` and 150k binary Maven run `52069222464` also crossed that limit, so none is valid
   compilation qualification or a minimum stable heap. The earlier statement that a 201,660-class
-  workload OOMed at `768m` was incorrect; no 200k heap sweep has run. The later 200k capacity attempt
-  `52073070839` failed before R8 because its root-only rules file was missing, not because of R8;
-  that file is now committed. Source-patched run `52074085562` is building the full source JAR; no heap
-  or DEX result is available yet.
+  all-reachable workload OOMed at `768m` was incorrect. A 200k-input/60k-reachable capacity pair did
+  complete valid DEX at `512m` (documented below). The 200k all-reachable mixed stress tier has not
+  yet been heap-swept. Setup-only attempt `52073070839` failed before R8 because its capacity rules
+  file was absent; the file was added in commit `744f31a`.
 - **Local limits and safeguards:** `tcr ./gradlew help --offline --no-daemon` was terminated with
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,

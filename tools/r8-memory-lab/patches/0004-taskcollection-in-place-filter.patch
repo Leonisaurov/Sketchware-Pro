@@ -1,0 +1,60 @@
+diff --git a/src/main/java/com/android/tools/r8/threading/TaskCollection.java b/src/main/java/com/android/tools/r8/threading/TaskCollection.java
+--- a/src/main/java/com/android/tools/r8/threading/TaskCollection.java
++++ b/src/main/java/com/android/tools/r8/threading/TaskCollection.java
+@@ -205,12 +205,46 @@
+   public final void removeCompletedFutures() throws ExecutionException {
+-    List<Future<T>> pendingFutures = new ArrayList<>();
+-    for (Future<T> future : futures) {
+-      if (future.isDone()) {
+-        Futures.getDone(future);
+-      } else {
+-        pendingFutures.add(future);
+-      }
+-    }
+-    futures = pendingFutures;
+-  }
++    if (this instanceof SynchronizedTaskCollection<?>) {
++      synchronized (this) {
++        removeCompletedFuturesInternal();
++      }
++    } else {
++      removeCompletedFuturesInternal();
++    }
++  }
++
++  private void removeCompletedFuturesInternal() throws ExecutionException {
++    @SuppressWarnings("unchecked")
++    ArrayList<Future<T>> futureList = (ArrayList<Future<T>>) futures;
++    int originalSize = futureList.size();
++    try {
++      futureList.removeIf(future -> {
++        if (!future.isDone()) {
++          return false;
++        }
++        try {
++          Futures.getDone(future);
++          return true;
++        } catch (ExecutionException exception) {
++          throw new TaskCollectionFutureExecutionException(exception);
++        }
++      });
++    } catch (TaskCollectionFutureExecutionException exception) {
++      throw exception.getExecutionException();
++    }
++    if (futureList.size() < originalSize) {
++      futureList.trimToSize();
++    }
++  }
++
++  private static final class TaskCollectionFutureExecutionException extends RuntimeException {
++    private static final long serialVersionUID = 1L;
++
++    private TaskCollectionFutureExecutionException(ExecutionException cause) {
++      super(cause);
++    }
++
++    private ExecutionException getExecutionException() {
++      return (ExecutionException) getCause();
++    }
++  }
+ }

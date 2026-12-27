@@ -146,7 +146,7 @@ The R8 transaction DEX-set digest is `3989e6c0f2d8c07f1fe2325bfdd09efda52a731f0e
 
 The artifact guard passed and only JSON results, hashes, logcat, and text diagnostics were uploaded; generated APKs, `.swb`, JAR, and DEX binaries stayed inside the emulator job/runner-temporary storage. The existing six-run baseline and all earlier hash records above are preserved. Remaining limits are the short startup-only smoke window, no interactive Billing/purchase test or physical-device run, no same-input signing repeat, and no claim that APK files themselves are bit-for-bit reproducible.
 
-## Follow-up: source-built R8 HotSpot Billing run
+## Historical Candidate C: source-built R8 HotSpot Billing run
 
 Workflow `52069555108` rebuilt the HotSpot child from pinned R8 source commit
 `bf6e13e25526b25c119a16066d5ea88c53347cfb` with patch
@@ -179,11 +179,14 @@ recorded 102 GC events and 9,092 ms total pause time. The generated APK (6,573,2
 `ef6f83047997d4712f4aac0998198ffd0e44d944380fd9f13c82fa80342774ff`) installed and launched as
 `com.torun.hero`, survived safe back navigation, and relaunched without a fatal startup exception.
 
-These are valid source-child Billing/DEX/APK runtime results, but not a matched before/after source
-optimization comparison: the earlier physical-device baseline used G1 with `-Xmx363m`, while this
+These are valid source-child Billing/DEX/APK runtime results, but they use rejected Candidate C
+(`0003-taskcollection-exact-pending-capacity.patch`), not the current Candidate D. Candidate C's
+matched 300k source-built comparison was 49.21 s versus 34.77 s baseline (+41.5%) with no RSS/heap
+improvement; it is not accepted. The Billing table is not a matched before/after source optimization
+comparison either: the earlier physical-device baseline used G1 with `-Xmx363m`, while this
 emulator run used Serial with `-Xmx384m`. The ART-vs-HotSpot timing table is a same-emulator backend
 comparison, not proof of the source patch's isolated effect. The JDK 25 corpus workflow is being
-used for that paired source-patched/Maven memory and minimum-heap comparison; no physical-device
+used to qualify Candidate D against source-baseline and Maven controls; no physical-device
 capacity or aggregate-memory improvement is claimed from this follow-up.
 
 ## Follow-up: normalized APK timestamps and rendered Billing UI

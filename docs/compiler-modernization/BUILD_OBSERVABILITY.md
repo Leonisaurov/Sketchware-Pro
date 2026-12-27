@@ -199,11 +199,18 @@ compiled here, and there is no medium/large real-project baseline or candidate
 result yet. The registry documents the authorization and toolchain requirements
 for accepting external snapshots without changing the validator.
 
-The host Java test `BuildObservabilityOverheadTest` defines five warm-ups and 20
-paired repetitions for a deterministic 4 MiB SHA-256 workload and for the
-artifact transaction. It reports medians, paired deltas, phase medians, and
-record sizes; the workload is deliberately not a real compiler build. It was
-not executed because the available memory above the configured 1 GiB `tcr`
-reserve was insufficient for a safe Android Gradle test run. Therefore current
-`BuildObservability` overhead and allocation overhead remain unmeasured; no
-neutrality claim is made.
+The host-JVM `BuildObservabilityOverheadTest` ran in Android unit-test job
+`52062702821`. Its five-warm-up/20-pair 4 MiB SHA-256 case measured 1.979 ms
+baseline versus 3.253 ms instrumented (+64.43% on this tiny operation); the
+artifact-transaction case measured 5.026 ms versus 6.130 ms (+20.81%). The
+enabled phase medians were 1.979/1.967 ms, and the 7,326-byte record flush
+median was 0.880 ms. These are host microbenchmarks, not end-to-end compiler
+overhead; no instrumentation-neutrality claim is made.
+
+The same test compared serialization allocation for a growing 1,024-child-sample
+record: the 453,774-byte JSON snapshot allocated 2,588,752 bytes through the
+legacy `String`+byte-array path versus 530,336 bytes for the streaming UTF-8
+writer across three measured runs (2,058,416 fewer bytes; 79.5%); median flush
+time was 8.995 ms and the parsed sample count was unchanged. This measures JVM
+thread allocations and serialization cost, not parent PSS or aggregate compile
+peak memory. The Billing CI run records actual parent/child samples separately.

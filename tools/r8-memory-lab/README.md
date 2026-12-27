@@ -97,12 +97,14 @@ environment. Source builds/tests use JDK 11, matching the pinned R8 build
 guidance. The workflow defaults to four order-balanced repetitions at 10k, 50k, and 100k classes,
 512 MiB, G1, four workers, and `binary`, `wide`, and `mixed` shapes. The `candidate_patch` dispatch
 input selects `0001-programmethodset-presizing.patch` (Experiment A),
-`0002-callgraph-removed-node-list.patch` (Experiment B), or
-`0003-taskcollection-exact-pending-capacity.patch` (Experiment C). Experiment C synchronizes cleanup
-with the collection's submit monitor, pre-counts and pre-sizes the pending-future list, and trims
-excess capacity if futures complete between scans; it trades a second linear scan for avoiding
-`ArrayList` growth arrays and runs the full non-internal R8 test suite;
-the other candidates run the non-internal `CallGraph` tests. The `deep` graph is excluded by default:
+`0002-callgraph-removed-node-list.patch` (Experiment B),
+`0003-taskcollection-exact-pending-capacity.patch` (Experiment C), or
+`0004-taskcollection-in-place-filter.patch` (Experiment D). Experiment C added a synchronized
+two-scan pre-sizing path; its 300k source-built comparison was 41.5% slower than the source baseline
+at the same tested heap, so it remains rejected. Experiment D uses `ArrayList.removeIf` with a
+checked-exception wrapper and the `SynchronizedTaskCollection` monitor; the build script runs a
+targeted pending-order/exception-atomicity harness before packaging it. Both C and D run the full
+non-internal R8 suite; A and B run the non-internal `CallGraph` tests. The `deep` graph is excluded by default:
 even 1k classes caused over 30 minutes of repeated young GC on the local runner because pinned R8
 rescans remaining nodes per wave. Dispatch inputs can explicitly set `shapes=deep`, a positive
 `max_deep_size`, `sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m` where resources allow.
@@ -126,10 +128,10 @@ The normal app dependency and ART backend continue to use the original Maven art
 
 `build-patched-r8.sh` requires a clean R8 checkout at `bf6e13e25526b25c119a16066d5ea88c53347cfb`,
 JDK 11, and `depot_tools` at `5aa429223a9311d10460e5e96947e68abb591119`. It verifies the source and
-patch checksums, applies `0003-taskcollection-exact-pending-capacity.patch`, runs
-`./tools/gradle.py r8` from the fresh checkout, and verifies the CLI version. It writes the JAR, a
-source diff, and `<jar>.metadata.properties` containing source, patch, build-JDK, and artifact hashes.
-It refuses to replace existing outputs.
+patch checksums, applies `0004-taskcollection-in-place-filter.patch`, runs `./tools/gradle.py r8`
+from the fresh checkout, verifies the CLI version, then compiles/runs `TaskCollectionSemanticsTest`
+against the candidate JAR. It writes the JAR, a source diff, and `<jar>.metadata.properties`
+containing source, patch, build-JDK, and artifact hashes. It refuses to replace existing outputs.
 
 The source workflow uses the same script for its candidate JAR. To build a HotSpot-enabled APK
 manually, put the pinned source and `depot_tools` checkouts on disk, build the candidate, then pass

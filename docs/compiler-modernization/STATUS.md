@@ -1643,21 +1643,23 @@ public-domain) notices are present for the PoC.
   source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
   `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` and binary-capacity correction
-  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8` and 140k/Billing follow-up
-  `83f275d6f62364bebc72a113789074155387dbdb` on `feat/compiler-modernization`; no other branch was
-  modified. Final patch SHA is `a44efb7e…`. Active final-candidate runs are `52067678417` (source
-  suite), `52069555108` (normal/constrained Billing), `52070570909` (140k binary source-patched
-  capacity), and `52070592290` (matched Maven control); R8 memory lab `52070570951` succeeded. The
-  c965 ProjectBuilder run `52067678809` succeeded. Duplicate Android run `52070570973` and invalid
-  150k source-patched run `52069026693` were canceled.
+  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8`, 140k follow-up `83f275d6f62364bebc72a113789074155387dbdb`,
+  and 200k reachability commit `744f31a470d527f28f0d179adb3a6594711dcf41` on
+  `feat/compiler-modernization`; no other branch was modified. Final patch SHA is `a44efb7e…`.
+  Active runs are `52067678417` (source suite), `52071875818` (Billing follow-up),
+  `52074085562` (200k source-patched capacity), and `52074085667` (Android follow-up). Billing
+  source-patched run `52069555108`, ProjectBuilder run `52067678809`, and R8 memory lab `52074085610`
+  succeeded; Maven mixed/binary controls `52067804410` and `52069222464` failed DEX verification.
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
   including the real-child cancellation/serialization test. On b5db, Android run `52066109720` failed
   compiling `trimToSize()` because the local was typed as `List`; b5ba source-patched runs were
   canceled. On c965, ProjectBuilder run `52067678809` passed with source-built R8 JAR SHA-256
   `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8` and applied-diff SHA-256
   `50b04d9d01672f267589584ffe1683b983145cab513b6c10514431fb074435f9`. Its ADB post-build connection
-  failed, so APK install/launch remains unverified. Corrected source tests and binary capacity remain
-  active.
+  helper could not connect, so that ProjectBuilder APK was not installed there. Separate Billing
+  run `52069555108` completed normal and constrained source-built HotSpot builds; its constrained APK
+  installed, launched, survived back navigation, and relaunched. Corrected source tests and capacity
+  sweeps remain active; no physical-device run was performed.
 - **Baseline Maven-child ProjectBuilder fixture:** Run `52060713185` reports 65 classes,
   ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
@@ -1674,8 +1676,9 @@ public-domain) notices are present for the PoC.
   `classes3.dex` at 65,536 type IDs. The source-patched 150k run `52069026693` used the same invalid
   type-ID boundary. The first 200k-input/60k-reachable corpus run `52073070839` failed before R8
   because `rules-multidex-capacity.pro` was absent from the branch; its source-patched counterpart
-  `52073059937` was canceled. The missing rules file has been recreated and is pending commit; no
-  200k capacity R8 measurement exists yet. The 200k all-reachable mixed stress tier is also unmeasured.
+  `52073059937` was canceled. The missing rules file is now committed in `744f31a`; corrected
+  source-patched run `52074085562` is building the full R8 JAR and capacity fixture. No 200k capacity
+  R8 heap/DEX result exists yet, and the 200k all-reachable mixed stress tier is unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1707,9 +1710,12 @@ public-domain) notices are present for the PoC.
 - **Large-workload correction:** Corpus run `52059480109` used 176,660 total program inputs. R8
   exited successfully at `640m` (about 197–205 seconds; sampled RSS about 1.04–1.07 GiB), but DEX
   verification rejected `classes3.dex` at 65,536 type IDs. The 174k-generated Maven run
-  `52064503672` also crossed that limit and required `768m` for R8 process success. Neither is a
-  valid compilation qualification or a minimum stable heap. The earlier statement that a
-  201,660-class workload OOMed at `768m` was incorrect; no 200k heap sweep has run.
+  `52064503672` and 150k binary Maven run `52069222464` also crossed that limit, so none is valid
+  compilation qualification or a minimum stable heap. The earlier statement that a 201,660-class
+  workload OOMed at `768m` was incorrect; no 200k heap sweep has run. The later 200k capacity attempt
+  `52073070839` failed before R8 because its root-only rules file was missing, not because of R8;
+  that file is now committed. Source-patched run `52074085562` is building the full source JAR; no heap
+  or DEX result is available yet.
 - **Local limits and safeguards:** `tcr ./gradlew help --offline --no-daemon` was terminated with
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,

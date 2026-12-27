@@ -9,6 +9,7 @@ on:
       - tools/r8-memory-lab/corpus/build-corpus.sh
       - tools/r8-memory-lab/corpus/rules-multidex.pro
       - tools/r8-memory-lab/corpus/rules-multidex-capacity.pro
+      - tools/r8-memory-lab/SyntheticJarGenerator.java
       - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
       - tools/r8-memory-lab/run.sh
@@ -261,7 +262,9 @@ jobs:
           max_output_file_kib=16384
           total_timeout_seconds=1500
           graph_shape=binary
-          if [[ "$CORPUS_WORKLOAD" == scaled || "$CORPUS_WORKLOAD" == multidex-large ]]; then
+          if [[ "$CORPUS_WORKLOAD" == scaled || \
+                  "$CORPUS_WORKLOAD" == multidex-capacity || \
+                  "$CORPUS_WORKLOAD" == multidex-large ]]; then
             graph_shape=mixed
           fi
           if [[ "$CORPUS_WORKLOAD" == multidex-large || \

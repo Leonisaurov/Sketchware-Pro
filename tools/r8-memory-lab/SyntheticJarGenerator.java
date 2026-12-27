@@ -32,9 +32,6 @@ public final class SyntheticJarGenerator {
             throw new IllegalArgumentException("class-count must be between 1 and 1000000");
         }
         String shape = args.length >= 3 ? args[2] : "binary";
-        if (args.length == 4 && !shape.equals("binary")) {
-            throw new IllegalArgumentException("reachable-count is supported only for binary graphs");
-        }
         if (!shape.equals("binary") && !shape.equals("wide")
                 && !shape.equals("deep") && !shape.equals("mixed")) {
             throw new IllegalArgumentException("shape must be binary, wide, deep, or mixed");
@@ -68,7 +65,9 @@ public final class SyntheticJarGenerator {
                     }
                 } else {
                     int fanout = fanout(shape, i);
-                    int childCount = Math.min(fanout, classCount - nextChildIndex);
+                    int remainingReachable = i < reachableCount
+                            ? Math.max(0, reachableCount - nextChildIndex) : 0;
+                    int childCount = Math.min(fanout, remainingReachable);
                     children = new String[childCount];
                     for (int child = 0; child < childCount; child++) {
                         children[child] = className(nextChildIndex++);

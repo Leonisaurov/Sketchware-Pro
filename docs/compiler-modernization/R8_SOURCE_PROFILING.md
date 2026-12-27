@@ -31,8 +31,13 @@
   `/dev/shm` had 3,386,343,424 bytes free. Existing shared caches, corpus inputs, build outputs, and
   repository `workspace/` were not deleted; the temporary R8 build output remains separate.
 - The R8 source workflow pins JDK 11 for compilation, JDK 21 for profiling/MAT, and `depot_tools`
-  commit `5aa429223a9311d10460e5e96947e68abb591119`. Its candidate selector still offers only the
-  two rejected experiments; do not dispatch it as-is.
+  commit `5aa429223a9311d10460e5e96947e68abb591119`. The new `TaskCollection` candidate is based on
+  `src/main/java/com/android/tools/r8/threading/TaskCollection.java` at the pinned R8 revision; its
+  upstream source SHA-256 is `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38` and
+  patch SHA-256 is `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`. Candidate
+  `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
+  and sizes the retained list exactly. The source run `52056691297` on commit `e08a9df` is pending;
+  the candidate is not yet accepted. `0001` and `0002` remain rejected experiments.
 
 ## Reproducible pinned source build
 
@@ -65,9 +70,9 @@ sha256sum "$R8_SOURCE_DIR/build/libs/r8-full-exclude-deps.jar"
 ```
 
 Record the source commit, depot_tools commit, JDK vendor/version, build command, source-built JAR
-hash, and any patch hash. The existing `.github/workflows/r8-source-memory-experiment.yml` contains
-the same pins, but its candidate selector only offers the two rejected experiments; do not dispatch
-that workflow as-is for a new candidate evaluation.
+hash, and patch hash. The feature-branch `.github/workflows/r8-source-memory-experiment.yml` now
+offers the isolated `TaskCollection` candidate and runs its official non-internal tests; the two
+earlier candidates remain selectable only for historical comparison, not acceptance.
 
 ## Phase-level profiling and retained heap
 

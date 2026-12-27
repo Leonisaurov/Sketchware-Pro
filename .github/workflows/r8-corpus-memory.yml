@@ -21,7 +21,7 @@ on:
           - multidex
           - multidex-large
       heaps:
-        description: Ascending heaps; multidex-large defaults to 320m,384m,512m,640m,768m
+        description: Ascending heaps; multidex-large defaults to 512m,640m,768m
         required: true
         default: 64m,96m,128m,256m,384m
         type: string
@@ -154,7 +154,7 @@ jobs:
       - name: Search minimum stable heap and verify DEX behavior
         env:
           CORPUS_WORKLOAD: ${{ inputs.workload || 'multidex-large' }}
-          HEAPS: ${{ (!inputs.workload || inputs.workload == 'multidex-large') && (inputs.heaps == '64m,96m,128m,256m,384m' || !inputs.heaps) && '320m,384m,512m,640m,768m' || inputs.heaps || '64m,96m,128m,256m,384m' }}
+          HEAPS: ${{ (!inputs.workload || inputs.workload == 'multidex-large') && (inputs.heaps == '64m,96m,128m,256m,384m' || !inputs.heaps) && '512m,640m,768m' || inputs.heaps || '64m,96m,128m,256m,384m' }}
           INITIAL_HEAP: ${{ inputs.initial_heap || 'default' }}
           GC: ${{ inputs.gc || 'G1' }}
           COMPACT_OBJECT_HEADERS: ${{ inputs.compact_object_headers || 'default' }}
@@ -195,8 +195,8 @@ jobs:
           total_timeout_seconds=1500
           if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
             max_output_bytes=1073741824
-            max_output_file_kib=131072
-            total_timeout_seconds=3000
+            max_output_file_kib=32768
+            total_timeout_seconds=1800
           fi
           INPUT_JARS="$input_argument" \
             LIBRARY_JARS="$ANDROID_HOME/platforms/android-35/android.jar" \

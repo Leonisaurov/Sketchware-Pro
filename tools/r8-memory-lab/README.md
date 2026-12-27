@@ -3,8 +3,10 @@
 This offline harness measures the same R8 command-line compiler against deterministic synthetic
 program jars. The default `binary` graph preserves the original acyclic tree and input hashes. The
 generator can also make `wide`, `deep`, and `mixed` forward-call trees for controlled topology
-comparisons; every class is reachable from the kept root and logs a unique message so shrinking
-cannot discard the workload. The input JAR's SHA-256 is recorded for repeatable comparisons.
+comparisons; those default fixtures are fully reachable and log unique messages. Corpus capacity
+generation can pass an explicit reachable count for a binary graph: its reachable prefix uses
+`bench.C*`, and its unreferenced suffix uses `bench.unused.U*` for explicit tree-shaking checks. The
+input JAR's SHA-256 is recorded for repeatable comparisons.
 
 The paired source comparator pre-generates one input and library JAR per shape/size and reuses their
 paths for every baseline/candidate repetition; fixture generation stays outside the timed R8 process.
@@ -163,10 +165,10 @@ performance runs; retained-memory claims must cite the MAT reports and the exact
 
 The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
 [`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
-two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 140k-total binary
-capacity, and 200k-total mixed stress workload tiers. The capacity and stress tiers preserve at
-least 140,000 and 200,000 program input classes, cap per-file output at 32 MiB during the heap sweep,
-and stream DEX/mapping verification to avoid retaining full compiler output in the verifier. The
+two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 200k-input binary
+capacity (60k reachable/140k unreferenced), and 200k mixed stress workload tiers. The capacity and
+stress tiers preserve at least 200,000 program input classes, cap per-file output at 32 MiB during
+the heap sweep, and stream DEX/mapping verification to avoid retaining full compiler output in the verifier. The
 corpus workflow supports the official Maven control and the source-patched R8 child; its
 feature-branch capacity run uses the source-patched variant. Use
 `corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap

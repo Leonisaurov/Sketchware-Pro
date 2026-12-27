@@ -7,6 +7,7 @@ on:
     paths:
       - tools/r8-memory-lab/corpus/build.gradle
       - tools/r8-memory-lab/corpus/build-corpus.sh
+      - tools/r8-memory-lab/corpus/rules-multidex.pro
       - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
       - tools/r8-memory-lab/run.sh
@@ -227,7 +228,7 @@ jobs:
             if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
               input_jars+=("$corpus/multidex-mixed-200000.jar")
             elif [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
-              input_jars+=("$corpus/multidex-binary-140000.jar")
+              input_jars+=("$corpus/multidex-binary-200000-reachable-60000.jar")
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi
@@ -284,6 +285,7 @@ jobs:
           name: r8-corpus-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/r8-corpus/corpus.sha256
+            ${{ runner.temp }}/r8-corpus/corpus-workloads.txt
             ${{ runner.temp }}/r8-corpus/limits.txt
             ${{ runner.temp }}/r8-9.4.26-patched.jar.metadata.properties
             ${{ runner.temp }}/r8-9.4.26-patched.jar.source.diff

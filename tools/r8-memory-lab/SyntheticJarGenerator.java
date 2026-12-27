@@ -5,10 +5,12 @@ import java.nio.file.Path;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
-/** Generates a deterministic program jar whose classes form one reachable tree. */
+/** Generates deterministic program jars with a configurable reachable class prefix. */
 public final class SyntheticJarGenerator {
     private static final String PACKAGE = "bench/";
     private static final String CLASS_FORMAT = "C%06d";
+    private static final String UNUSED_PACKAGE = "bench/unused/";
+    private static final String UNUSED_CLASS_FORMAT = "U%06d";
     private static final int[] MIXED_FANOUTS = {1, 8, 2, 16, 4, 1, 32, 2};
 
     private SyntheticJarGenerator() {}
@@ -18,9 +20,10 @@ public final class SyntheticJarGenerator {
             writeMinimalLibrary(Path.of(args[1]));
             return;
         }
-        if (args.length < 2 || args.length > 3) {
+        if (args.length < 2 || args.length > 4) {
             throw new IllegalArgumentException(
-                    "usage: SyntheticJarGenerator <class-count> <output.jar> [binary|wide|deep|mixed] "
+                    "usage: SyntheticJarGenerator <class-count> <output.jar> "
+                            + "[binary|wide|deep|mixed] [reachable-count] "
                             + "| --library <output.jar>");
         }
 
@@ -28,10 +31,17 @@ public final class SyntheticJarGenerator {
         if (classCount < 1 || classCount > 1_000_000) {
             throw new IllegalArgumentException("class-count must be between 1 and 1000000");
         }
-        String shape = args.length == 3 ? args[2] : "binary";
+        String shape = args.length >= 3 ? args[2] : "binary";
+        if (args.length == 4 && !shape.equals("binary")) {
+            throw new IllegalArgumentException("reachable-count is supported only for binary graphs");
+        }
         if (!shape.equals("binary") && !shape.equals("wide")
                 && !shape.equals("deep") && !shape.equals("mixed")) {
             throw new IllegalArgumentException("shape must be binary, wide, deep, or mixed");
+        }
+        int reachableCount = args.length == 4 ? Integer.parseInt(args[3]) : classCount;
+        if (reachableCount < 1 || reachableCount > classCount) {
+            throw new IllegalArgumentException("reachable-count must be between 1 and class-count");
         }
 
         Path output = Path.of(args[1]);
@@ -44,14 +54,18 @@ public final class SyntheticJarGenerator {
             DataOutputStream data = new DataOutputStream(jar);
             int nextChildIndex = 1;
             for (int i = 0; i < classCount; i++) {
-                String name = className(i);
+                String name = className(i, reachableCount);
                 String[] children;
                 if (shape.equals("binary")) {
-                    String firstChild = classNameIfPresent(i, 1, classCount);
-                    String secondChild = classNameIfPresent(i, 2, classCount);
-                    children = firstChild == null ? new String[0]
-                            : secondChild == null ? new String[]{firstChild}
-                            : new String[]{firstChild, secondChild};
+                    if (i >= reachableCount) {
+                        children = new String[0];
+                    } else {
+                        String firstChild = classNameIfPresent(i, 1, reachableCount);
+                        String secondChild = classNameIfPresent(i, 2, reachableCount);
+                        children = firstChild == null ? new String[0]
+                                : secondChild == null ? new String[]{firstChild}
+                                : new String[]{firstChild, secondChild};
+                    }
                 } else {
                     int fanout = fanout(shape, i);
                     int childCount = Math.min(fanout, classCount - nextChildIndex);
@@ -153,6 +167,11 @@ public final class SyntheticJarGenerator {
 
     private static String className(int index) {
         return PACKAGE + CLASS_FORMAT.formatted(index);
+    }
+
+    private static String className(int index, int reachableCount) {
+        return index < reachableCount ? className(index)
+                : UNUSED_PACKAGE + UNUSED_CLASS_FORMAT.formatted(index - reachableCount);
     }
 
     private static String classNameIfPresent(int index, int childOffset, int classCount) {

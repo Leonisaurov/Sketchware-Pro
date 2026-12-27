@@ -1673,9 +1673,10 @@ public-domain) notices are present for the PoC.
   913,356–936,348 KiB and peak post-GC occupancy reached 655,360 KiB. DEX verification rejected
   `classes3.dex` because it had 65,536 type IDs, one over the 65,535 limit. This shows a process
   success boundary at 640m, but is not a valid compilation or minimum successful heap. Source-patched
-  150k binary run `52069026693` used the invalid type-ID boundary. The branch now reduces the binary
-  graph to 140k classes with the strict DEX verifier unchanged; matched final runs are pending in
-  `52070570909` and `52070592290`. The 200k mixed stress tier is unmeasured.
+  150k binary run `52069026693` used the same invalid type-ID boundary. The current working tree
+  changes capacity to 200k input classes with a 60k reachable binary prefix and 140k unreferenced
+  classes, retains R8 shrinking, and keeps the DEX verifier unchanged. This workload has not yet been
+  pushed or measured; the separate 200k mixed all-reachable stress tier is also unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1714,7 +1715,11 @@ public-domain) notices are present for the PoC.
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
   `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
-- **Open acceptance items:** Valid multidex output at the new 140k generated-class capacity tier;
+- **Fixture smoke test:** The JDK 17 generator build produced a 1,000-class binary JAR with 600
+  reachable `bench.C*` classes and 400 unreferenced `bench.unused.U*` classes; `javap` confirmed the
+  root-to-child edge and no outgoing graph edge from the dead sentinel. This does not substitute for
+  the JDK 25 corpus build or R8/DEX verification.
+- **Open acceptance items:** Valid multidex output for the 200k-input/60k-reachable capacity graph;
   source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
-  verification. The 200k stress tier has not yet been heap-swept.
+  verification. The 200k all-reachable mixed stress tier has not yet been heap-swept.

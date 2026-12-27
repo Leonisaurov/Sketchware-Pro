@@ -1642,10 +1642,12 @@ public-domain) notices are present for the PoC.
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
   source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
-  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` on `feat/compiler-modernization`; no other branch was
-  modified. Final patch SHA is `a44efb7e…`. Final-candidate runs are `52067678417` (source
-  comparison/tests), `52067678404` (source-patched capacity), `52067678809` (Android HotSpot), and
-  `52067804410` (Maven control); the R8 memory lab `52067678382` succeeded.
+  `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` and binary-capacity correction
+  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8` on `feat/compiler-modernization`; no other branch was
+  modified. Final patch SHA is `a44efb7e…`. Current runs are `52067678417` (source comparison/tests),
+  `52067678809` (Android source/HotSpot), `52069026693` (150k binary source-patched capacity),
+  `52069026723` (R8 memory lab), `52069026665` (Android follow-up), and `52069222464` (matched Maven
+  binary control).
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
   including the real-child cancellation/serialization test. Run `52062702821` passed Android
   build/unit and worker checks but did not complete source-patched ProjectBuilder/Billing. On b5db,
@@ -1662,12 +1664,13 @@ public-domain) notices are present for the PoC.
   large-workload performance or memory improvement.
 - **Matched capacity sweeps:** The 175k-generated mixed Maven run `52064503672` used 176,660 total input
   classes, OOMed at `320m,384m,512m,640m`, and exited successfully three times at `768m` (about
-  170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification still rejected `classes3.dex` at 65,536
-  type IDs, so it is not valid qualification. Source-patched run `52064503685` was canceled before
-  verification. The 150k-generated mixed fixture also failed DEX verification at the same
-  65,536-type boundary. The current working tree changes the 150k capacity graph to binary topology,
-  retaining at least 150,000 program inputs and the strict type-ID verifier; final matched sweeps are
-  pending. The 200k mixed stress tier remains unmeasured.
+  170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification rejected `classes3.dex` at 65,536 type
+  IDs. The 150k-generated mixed Maven run `52067804410` failed the same strict type-ID check; its
+  source-patched mixed counterpart `52067678404` was canceled before verification. The current
+  source-patched capacity run `52069026693` uses 150k generated binary-tree classes plus pinned
+  inputs, with the unchanged DEX verifier. Maven binary control `52069222464` was dispatched with the
+  same heap points, G1, default compact headers, and four workers.
+  The 200k mixed stress tier remains unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

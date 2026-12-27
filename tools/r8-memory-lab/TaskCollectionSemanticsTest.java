@@ -11,7 +11,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 public final class TaskCollectionSemanticsTest {
@@ -106,12 +105,17 @@ public final class TaskCollectionSemanticsTest {
       Thread cleanupThread = new Thread(cleanup);
       cleanupThread.start();
       check(cleanupStarted.await(5, TimeUnit.SECONDS), "Cleanup thread did not reach the call");
-      try {
-        cleanup.get(100, TimeUnit.MILLISECONDS);
-        throw new AssertionError("Synchronized cleanup bypassed the submit monitor");
-      } catch (TimeoutException expected) {
-        releaseMonitor.countDown();
+      long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      boolean blockedOnMonitor = false;
+      while (!cleanup.isDone() && System.nanoTime() < deadlineNanos) {
+        if (cleanupThread.getState() == Thread.State.BLOCKED) {
+          blockedOnMonitor = true;
+          break;
+        }
+        Thread.yield();
       }
+      check(blockedOnMonitor, "Synchronized cleanup did not block on the submit monitor");
+      releaseMonitor.countDown();
       cleanup.get(5, TimeUnit.SECONDS);
       holder.join(5_000);
       check(!holder.isAlive(), "Collection monitor holder did not exit");

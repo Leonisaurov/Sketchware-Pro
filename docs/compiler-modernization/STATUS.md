@@ -1706,7 +1706,7 @@ public-domain) notices are present for the PoC.
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
   `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
-- **Open acceptance items:** Valid multidex output at the new 175k tier, source-vs-Maven minimum
-  heap and memory/time deltas, source suite results, streaming-flush allocation data, matched Billing
-  tests with the patched child JAR, APK installation/runtime behavior, and device-level aggregate PSS
-  are all pending. The 200k stress tier has not yet been heap-swept.
+- **Open acceptance items:** Valid multidex output at the new 150k generated-class capacity tier;
+  source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
+  parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
+  verification. The 200k stress tier has not yet been heap-swept.

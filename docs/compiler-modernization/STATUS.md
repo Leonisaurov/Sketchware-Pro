@@ -1780,7 +1780,9 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   only for `SynchronizedTaskCollection`. `TaskCollectionSemanticsTest.java` checks pending order,
   failure atomicity, and the synchronized monitor. Source-patched capacity run `52083025770` built
   JAR SHA-256 `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8` and passed the focused
-  harness. Full official non-internal tests remain in source run `52083025800`.
+  harness. A final harness hardening adds a start latch to distinguish monitor blocking from scheduler
+  delay; that exact test file is pending a fresh CI run. Full official non-internal tests remain in
+  source run `52083025800`.
 - **Candidate C disposition:** Patch `0003` remains rejected: at 300k input its source-built
   candidate took 49.21 s versus 34.77 s baseline (+41.5%) at the same `640m` tested heap boundary,
   with no RSS reduction. Its compile-only `List.trimToSize()` draft failed before the corrected

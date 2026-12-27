@@ -97,12 +97,15 @@ public final class TaskCollectionSemanticsTest {
       holder.start();
       check(monitorHeld.await(5, TimeUnit.SECONDS), "Could not acquire collection monitor");
 
+      CountDownLatch cleanupStarted = new CountDownLatch(1);
       FutureTask<Void> cleanup = new FutureTask<>(() -> {
+        cleanupStarted.countDown();
         tasks.removeCompletedFutures();
         return null;
       });
       Thread cleanupThread = new Thread(cleanup);
       cleanupThread.start();
+      check(cleanupStarted.await(5, TimeUnit.SECONDS), "Cleanup thread did not reach the call");
       try {
         cleanup.get(100, TimeUnit.MILLISECONDS);
         throw new AssertionError("Synchronized cleanup bypassed the submit monitor");

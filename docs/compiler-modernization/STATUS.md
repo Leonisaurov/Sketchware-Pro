@@ -1768,8 +1768,8 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
 
 ## M4.21 — Candidate D build and scale qualification (2026-12-27, in progress)
 
-- **Current checkpoint:** Code commit `c00f35f242bf1bb738b3ad1e28bf22d2f285a51f` is at
-  `feat/compiler-modernization` HEAD. Candidate D is
+- **Current checkpoint:** Code commit `c00f35f242bf1bb738b3ad1e28bf22d2f285a51f` is on
+  `feat/compiler-modernization`; docs-only HEAD is `4c7350e` (following `d75de40`). Candidate D is
   `0004-taskcollection-in-place-filter.patch` (SHA-256
   `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) against R8
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Its source file SHA-256 is

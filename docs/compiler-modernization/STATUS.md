@@ -1877,5 +1877,6 @@ qualification remained pending. Candidate D1 did not demonstrate a memory or min
   Source run `52093543959` built the unmodified reference and Candidate E JAR; the focused
   `TaskCollectionSemanticsTest` passed, and the official non-internal suite is in progress. Paired
   timings/JFR are pending. Android run `52093543988` is pending and still packages Candidate D1; R8
-  memory lab `52093543994` succeeded as a generic harness check. Candidate E is not integrated into
-  the app.
+  memory lab `52093543994` succeeded as a generic harness check. Manual JDK 25 Candidate D1 preflight
+  run `52096298323` is in progress; it does not validate Candidate E. Candidate E is not integrated
+  into the app.

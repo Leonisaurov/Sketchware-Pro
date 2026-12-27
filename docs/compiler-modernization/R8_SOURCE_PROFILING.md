@@ -53,17 +53,19 @@
   `List.trimToSize()` type error before the `ArrayList` fix. The corrected candidate `0004` still
   requires its focused harness, official non-internal tests, and matched large-workload measurements.
   `0001` and `0002` remain rejected experiments.
-- Candidate E `0005-taskcollection-bounded-presizing.patch` (SHA-256
-  `502d2ab24262b16f4cd9f57f576f139429ab5e5bc42441239d55bf3874589d8f`) replaces the empty
-  `ArrayList` with a maximum 64-entry initial capacity only when the submitted future list exceeds 64.
-  It keeps one pass, the original exception-atomic assignment, and the synchronized-subtype monitor.
-  Its focused harness and paired source build/test/performance run have not executed yet.
+- Candidate E `0005-taskcollection-bounded-presizing.patch` has SHA-256
+  `502d2ab24262b16f4cd9f57f576f139429ab5e5bc42441239d55bf3874589d8f`. It reserves at most 64
+  pending-future slots in the original single-pass filter, preserving the method's list assignment
+  and exception behavior. Source run `52093543959` built the reference and candidate JARs and passed
+  its focused semantics harness; the official non-internal suite is still running. No Candidate E
+  timing/JFR or large-workload memory result is available yet.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a
   complete JAR from the pinned source, and `app/build.gradle` requires its sidecar provenance before
   packaging it for the HotSpot child. The ART dependency remains the original Maven artifact; this
-  full-source packaging path still requires CI qualification.
+  source build works in CI, but Candidate E app packaging and its official test suite are still
+  pending.
 
 ## Reproducible pinned source build
 

@@ -1643,12 +1643,13 @@ public-domain) notices are present for the PoC.
   source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
   `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` and binary-capacity correction
-  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8` on `feat/compiler-modernization`; no other branch was
-  modified. Final patch SHA is `a44efb7e…`. Active runs are `52067678417` (full source tests),
-  `52069026693` (150k binary source-patched), `52069222464` (Maven binary control), and
-  `52069555108` (normal/constrained Billing); R8 memory lab `52069026723` succeeded. c965
-  ProjectBuilder run `52067678809` also succeeded; redundant Android-only run `52069026665` was
-  canceled.
+  `c4ab2488b4fc9d766b7d4e2a3e767cf7874735a8` and 140k/Billing follow-up
+  `83f275d6f62364bebc72a113789074155387dbdb` on `feat/compiler-modernization`; no other branch was
+  modified. Final patch SHA is `a44efb7e…`. Active final-candidate runs are `52067678417` (source
+  suite), `52069555108` (normal/constrained Billing), `52070570909` (140k binary source-patched
+  capacity), and `52070592290` (matched Maven control); R8 memory lab `52070570951` succeeded. The
+  c965 ProjectBuilder run `52067678809` succeeded. Duplicate Android run `52070570973` and invalid
+  150k source-patched run `52069026693` were canceled.
 - **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
   including the real-child cancellation/serialization test. On b5db, Android run `52066109720` failed
   compiling `trimToSize()` because the local was typed as `List`; b5ba source-patched runs were
@@ -1672,9 +1673,9 @@ public-domain) notices are present for the PoC.
   913,356–936,348 KiB and peak post-GC occupancy reached 655,360 KiB. DEX verification rejected
   `classes3.dex` because it had 65,536 type IDs, one over the 65,535 limit. This shows a process
   success boundary at 640m, but is not a valid compilation or minimum successful heap. Source-patched
-  150k binary run `52069026693` is still in progress. The working tree now reduces the binary graph
-  to 140k classes with the strict DEX verifier unchanged; matched final runs remain pending. The 200k
-  mixed stress tier is unmeasured.
+  150k binary run `52069026693` used the invalid type-ID boundary. The branch now reduces the binary
+  graph to 140k classes with the strict DEX verifier unchanged; matched final runs are pending in
+  `52070570909` and `52070592290`. The 200k mixed stress tier is unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1713,7 +1714,7 @@ public-domain) notices are present for the PoC.
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
   `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
-- **Open acceptance items:** Valid multidex output at the new 150k generated-class capacity tier;
+- **Open acceptance items:** Valid multidex output at the new 140k generated-class capacity tier;
   source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
   verification. The 200k stress tier has not yet been heap-swept.

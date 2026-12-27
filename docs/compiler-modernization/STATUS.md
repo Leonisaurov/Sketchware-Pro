@@ -1792,6 +1792,9 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   35.83 s vs. 34.77 s (+3.05%), sampled RSS 903,564 vs. 900,984 KiB (+2.6 MiB), and post-GC heap was
   identical at 655,360 KiB. No peak/minimum-heap reduction was measured; JFR allocation results are
   pending.
+- **GC comparison:** Run `52087895597` was dispatched for the same source-patched 300k capacity
+  input at `640m`, Serial GC, default compact headers, and four workers. It will compare against the
+  G1 result in `52083025770`; duration, RSS, and GC-pause results are pending.
 - **Parent-side measured reductions:** The JAR copy buffer reduced host-JVM allocated bytes by
   8,357,024 / 1,000 class files (81.5%, three-run median). Streaming a 453,774-byte 1,024-sample JSON
   record reduced serialization allocations by 2,058,416 bytes (79.5%, three-run median), with an

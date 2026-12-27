@@ -9,7 +9,7 @@ Text `1.12.0`, its transitive Commons Lang dependency, and their resolved runtim
 The source exercises AndroidX annotations, an interface and inheritance, reflective construction,
 kept names, obfuscation, an unused class/method, and real dependency calls. `rules.pro` tests the
 normal case; `rules-scaled.pro` combines the app with a reachable 10,000-class mixed graph; and
-`rules-multidex.pro` adds a 66,000-class binary graph, a 150,000-class mixed capacity graph, or a
+`rules-multidex.pro` adds a 66,000-class binary graph, a 150,000-class binary capacity graph, or a
 200,000-class mixed stress graph to force indexed DEX output across multiple files. These tiers
 retain the representative source/dependency inputs while increasing program complexity. With the
 pinned dependencies, the capacity and stress CI tiers must preserve at least 150,000 and 200,000

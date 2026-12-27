@@ -227,7 +227,7 @@ jobs:
             if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
               input_jars+=("$corpus/multidex-mixed-200000.jar")
             elif [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
-              input_jars+=("$corpus/multidex-mixed-150000.jar")
+              input_jars+=("$corpus/multidex-binary-150000.jar")
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi
@@ -255,9 +255,7 @@ jobs:
           max_output_file_kib=16384
           total_timeout_seconds=1500
           graph_shape=binary
-          if [[ "$CORPUS_WORKLOAD" == scaled || \
-                  "$CORPUS_WORKLOAD" == multidex-capacity || \
-                  "$CORPUS_WORKLOAD" == multidex-large ]]; then
+          if [[ "$CORPUS_WORKLOAD" == scaled || "$CORPUS_WORKLOAD" == multidex-large ]]; then
             graph_shape=mixed
           fi
           if [[ "$CORPUS_WORKLOAD" == multidex-large || \

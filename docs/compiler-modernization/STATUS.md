@@ -1660,14 +1660,14 @@ public-domain) notices are present for the PoC.
   DEX/mapping, removed staged files, and released a waiting compilation lease. These integration
   results use the Maven child, not the source-patched candidate; the small fixture does not establish
   large-workload performance or memory improvement.
-- **Matched capacity sweeps:** The 175k-generated Maven run `52064503672` used 176,660 total input
+- **Matched capacity sweeps:** The 175k-generated mixed Maven run `52064503672` used 176,660 total input
   classes, OOMed at `320m,384m,512m,640m`, and exited successfully three times at `768m` (about
   170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification still rejected `classes3.dex` at 65,536
   type IDs, so it is not valid qualification. Source-patched run `52064503685` was canceled before
-  verification. The final 150k-generated fixture plus pinned inputs (expected about 151,660 total)
-  has not yet been heap-swept; source-patched run `52067678404` is queued for the 150k fixture. A
-  matched Maven control and Billing normal/constrained runs for patch SHA `a44efb7e…` still need to
-  be dispatched after source-patched qualification. The type-ID verifier remains strict.
+  verification. The 150k-generated mixed fixture also failed DEX verification at the same
+  65,536-type boundary. The current working tree changes the 150k capacity graph to binary topology,
+  retaining at least 150,000 program inputs and the strict type-ID verifier; final matched sweeps are
+  pending. The 200k mixed stress tier remains unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

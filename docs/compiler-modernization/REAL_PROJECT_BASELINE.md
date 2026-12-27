@@ -232,10 +232,17 @@ sampled maxima were RSS 549,904,384 B and PSS 534,904 KiB (not to be summed with
 The child had 102 GC events / 7,534 ms pause. The generated APK installed/launched, survived safe
 back navigation, and relaunched with no fatal startup error.
 
-This verifies source-patched Billing compilation and constrained runtime on an emulator. It does not
-isolate Candidate D's memory effect: the 300k corpus comparison against the unmodified source JAR is
-still running, and the previous 200k source-patched/Maven comparison used Candidate C. No physical
-device or native-memory split was measured.
+Against Candidate C's same-emulator run, normal synchronized process-tree PSS medians were 958,005 KiB
+(C) and 953,370 KiB (D), a 4,635 KiB / 0.48% decrease. The constrained one-run samples were
+1,289,026 KiB (C) and 1,309,985 KiB (D), a 20,959 KiB / 1.63% increase. These are sampled values, not
+repeated constrained measurements, and do not show a reliable aggregate-memory reduction. The
+parent-buffer and streaming changes have allocated-byte measurements, but no matched parent-PSS
+before/after run is available.
+
+This verifies source-patched Billing compilation and constrained runtime on an emulator. The 300k
+Candidate D corpus comparison against the unmodified source JAR measured 35.83 s vs. 34.77 s (+3.05%)
+at the same tested `640m` boundary, with slightly higher RSS and no peak-heap reduction. Its JFR
+allocation report is still pending. No physical-device or native-memory split was measured.
 
 ## Follow-up: normalized APK timestamps and rendered Billing UI
 

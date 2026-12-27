@@ -1636,3 +1636,45 @@ public-domain) notices are present for the PoC.
   ProjectBuilder HotSpot integration. The constrained D8 and isolated-R8 scenarios reran on this
   commit and the invocation telemetry regression passed. No unrelated untracked artifacts were
   staged or removed.
+
+## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
+
+- **Checkpoint:** Commit `e76d1f90` was pushed to `feat/compiler-modernization` as a fast-forward from
+  `d87cbd9d`; no other branch was modified. Current CI runs are `52062702757` (large R8 corpus,
+  source-patched variant), `52062702792` (pinned source build/full tests/comparison),
+  `52062702821` (Android build, HotSpot, Billing), and `52062702843` (R8 memory lab); results remain
+  pending.
+- **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
+  median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
+  with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
+  (81.5%). This is thread-allocation volume, not parent PSS or aggregate peak memory. The test also
+  verifies deterministic JAR bytes, class counts, and large/small entry integrity.
+- **Telemetry serialization:** `BuildObservability.flush()` now streams the existing JSON record to
+  a buffered UTF-8 writer rather than materializing a report-sized `String` and byte array. A
+  three-repeat 1,024-sample allocation/correctness test is included, but its CI measurement is still
+  pending; no peak-PSS reduction is claimed yet.
+- **R8 source provenance and packaging:** Candidate source is R8 commit
+  `bf6e13e25526b25c119a16066d5ea88c53347cfb`; `TaskCollection.java` SHA-256 is
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch
+  `0003-taskcollection-exact-pending-capacity.patch` SHA-256 is
+  `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`. The patch synchronizes
+  completed-future cleanup with the submit monitor, pre-counts pending futures, and pre-sizes the
+  retained list. The official Maven JAR has no source-named `TaskCollection.class`, so the invalid
+  single-class overlay was discarded; `build-patched-r8.sh` builds a complete source JAR and records
+  its source/patch/diff/build/JAR hashes. ART continues to use the Maven control. Full official
+  non-internal tests and source-patched HotSpot packaging still require CI qualification.
+- **Large-workload correction:** Corpus run `52059480109` used 176,660 total program inputs. R8
+  OOMed three times at each of `320m`, `384m`, and `512m`, then exited successfully three times at
+  `640m` (about 197–205 seconds; sampled RSS about 1.04–1.07 GiB). However, DEX verification rejected
+  `classes3.dex` at 65,536 type IDs. This is not a valid compilation qualification and does not
+  establish a minimum successful heap. The earlier statement that a 201,660-class workload OOMed
+  at `768m` was incorrect; no 200k heap sweep had run. The capacity fixture now uses 174k synthetic
+  classes plus pinned inputs (targeting at least 175k total) with the original strict DEX verifier.
+- **Local limits and safeguards:** `tcr ./gradlew help --offline --no-daemon` was terminated with
+  exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
+  local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
+  `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
+- **Open acceptance items:** Valid multidex output at the new 175k tier, source-vs-Maven minimum
+  heap and memory/time deltas, source suite results, streaming-flush allocation data, matched Billing
+  tests with the patched child JAR, APK installation/runtime behavior, and device-level aggregate PSS
+  are all pending. The 200k stress tier has not yet been heap-swept.

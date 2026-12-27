@@ -36,8 +36,10 @@
   upstream source SHA-256 is `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38` and
   patch SHA-256 is `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`. Candidate
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
-  and sizes the retained list exactly. The source run `52056691297` on commit `e08a9df` is pending;
-  the candidate is not yet accepted. `0001` and `0002` remain rejected experiments.
+  and sizes the retained list exactly. Earlier source run `52056691297` on `e08a9df` is still
+  in progress; current source/build/test run `52062702792` on `e76d1f9` uses the reusable artifact
+  script and is also in progress. The candidate is not yet accepted. `0001` and `0002` remain
+  rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

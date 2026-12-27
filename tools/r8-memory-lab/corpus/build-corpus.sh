@@ -56,8 +56,8 @@ timeout --signal=TERM --kill-after=10s 300s \
     "$corpus_artifacts/multidex-binary-66000.jar" binary
 timeout --signal=TERM --kill-after=10s 600s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
-    -cp "$generator_classes" SyntheticJarGenerator 200000 \
-    "$corpus_artifacts/multidex-binary-200000-reachable-60000.jar" binary 60000
+    -cp "$generator_classes" SyntheticJarGenerator 300000 \
+    "$corpus_artifacts/multidex-binary-300000-reachable-80000.jar" binary 80000
 timeout --signal=TERM --kill-after=10s 600s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
     -cp "$generator_classes" SyntheticJarGenerator 200000 \
@@ -72,7 +72,7 @@ cp -- "$script_dir/rules-scaled.pro" "$corpus_artifacts/rules-scaled.pro"
 cp -- "$script_dir/rules-multidex.pro" "$corpus_artifacts/rules-multidex.pro"
 cp -- "$script_dir/rules-multidex-capacity.pro" \
     "$corpus_artifacts/rules-multidex-capacity.pro"
-printf 'workload=multidex-capacity generated_classes=200000 reachable_classes=60000 unreferenced_classes=140000 synthetic_run_methods=200000 topology=binary\nworkload=multidex-large generated_classes=200000 reachable_classes=200000 unreferenced_classes=0 synthetic_run_methods=200000 topology=mixed\n' \
+printf 'workload=multidex-capacity generated_classes=300000 reachable_classes=80000 unreferenced_classes=220000 synthetic_run_methods=300000 topology=binary\nworkload=multidex-large generated_classes=200000 reachable_classes=200000 unreferenced_classes=0 synthetic_run_methods=200000 topology=mixed\n' \
     > "$output_dir/corpus-workloads.txt"
 (
     cd -- "$corpus_artifacts"

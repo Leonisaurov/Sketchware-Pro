@@ -1677,8 +1677,27 @@ public-domain) notices are present for the PoC.
   type-ID boundary. The first 200k-input/60k-reachable corpus run `52073070839` failed before R8
   because `rules-multidex-capacity.pro` was absent from the branch; its source-patched counterpart
   `52073059937` was canceled. The missing rules file is now committed in `744f31a`; corrected
-  source-patched run `52074085562` is building the full R8 JAR and capacity fixture. No 200k capacity
-  R8 heap/DEX result exists yet, and the 200k all-reachable mixed stress tier is unmeasured.
+  source-patched run `52074085562` and Maven run `52075176571` later completed the same 200k-input
+  capacity workload; see the matched result below. The 200k all-reachable mixed stress tier is
+  unmeasured.
+- **Valid 200k-input capacity pair:** Source-patched run `52074085562` and Maven control
+  `52075176571` used the same `input_sha256=2259943dd98373183f17af2a75ec381b73cdd12660a4206be772696fe4f32e4c`
+  (201,660 total program inputs; 200k generated, 60k reachable, 140k tree-shaken), JDK 25, G1, four
+  workers, default initial heap, and default compact headers. Both OOMed at `320m`/`384m` and passed
+  three times at `512m`, with one valid DEX: 1,512,015 B source-patched versus 1,511,991 B Maven.
+  Mapping files were 24,564,770 B and 24,564,741 B respectively; both mapping/dead-sentinel checks
+  passed. The source-patched median was 37.34 s versus 33.54 s Maven (+11.3%); median max RSS was
+  753,028 vs. 750,940 KiB, and peak post-GC occupancy 524,288 vs. 523,264 KiB. This confirms a
+  tested successful heap of 512m, not beyond 512m, and does not show a memory reduction. Because
+  Maven packaging may differ from the source build, isolate the patch effect with `source-baseline`
+  before accepting a performance regression.
+- **Matched 200k capacity pair:** Both runs used input SHA-256
+  `2259943dd98373183f17af2a75ec381b73cdd12660a4206be772696fe4f32e4c` and passed strict DEX/mapping
+  checks at `512m` after OOMs at `320m` and `384m`. Source-patched R8 took a 37.34 s median and Maven
+  R8 33.54 s (+11.3%). Median max RSS was 753,028 vs. 750,940 KiB, and peak post-GC heap 524,288 vs.
+  523,264 KiB; each emitted one valid DEX (~1.512 MB). This confirms a tested 512-MiB input-scale
+  success, not beyond-512 capacity or a memory reduction. Packaging differences remain confounded;
+  the large source-baseline variant is not yet run.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1720,11 +1739,11 @@ public-domain) notices are present for the PoC.
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,
   `hotspot-runtime/build/`, and corpus cache/build files remain untouched.
-- **Fixture smoke test:** The JDK 21 generator build produced a 1,000-class mixed JAR with 600
+- **Fixture smoke test:** The JDK 21 generator build produced a 1,000-class binary JAR with 600
   reachable `bench.C*` classes and 400 unreferenced `bench.unused.U*` classes; `javap` confirmed the
   root-to-child edge and no outgoing graph edge from the dead sentinel. This does not substitute for
   the JDK 25 corpus build or R8/DEX verification.
-- **Open acceptance items:** Valid DEX output and sentinel pruning for the 200k-input/60k-reachable
+- **Open acceptance items:** Valid DEX output and sentinel pruning for the 300k-input/80k-reachable
   capacity graph; source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
   verification. The 200k all-reachable mixed stress tier has not yet been heap-swept.

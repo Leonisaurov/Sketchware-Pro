@@ -165,12 +165,13 @@ performance runs; retained-memory claims must cite the MAT reports and the exact
 
 The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
 [`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
-two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 200k-input binary
-capacity (60k reachable/140k unreferenced), and 200k all-reachable mixed stress workload tiers. The capacity and
-stress tiers preserve at least 200,000 program input classes, cap per-file output at 32 MiB during
-the heap sweep, and stream DEX/mapping verification to avoid retaining full compiler output in the verifier. The
-corpus workflow supports the official Maven control and the source-patched R8 child; its
-feature-branch capacity run uses the source-patched variant. Use
+two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 300k-input binary
+capacity (80k reachable/220k unreferenced), and 200k all-reachable mixed stress workload tiers. The
+capacity and stress tiers preserve at least 200,000 program input classes, cap per-file output at
+32 MiB during the heap sweep, and stream DEX/mapping verification to avoid retaining full compiler
+output in the verifier. The corpus workflow supports the Maven control, unmodified pinned-source R8,
+and the source-patched R8 child. Both source variants use the same source/depot_tools revisions and
+JDK 11; the feature-branch capacity run uses the source-patched variant. Use
 `corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap
 searches; the manual/feature-branch workflow runs only one tier/configuration at a time. These host
 DEX checks still do not replace ART execution or support device-level conclusions.

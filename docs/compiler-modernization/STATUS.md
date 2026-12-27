@@ -1765,3 +1765,57 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   capacity graph; source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
   verification. The 200k all-reachable mixed stress tier has not yet been heap-swept.
+
+## M4.21 — Candidate D build and scale qualification (2026-12-27, in progress)
+
+- **Current checkpoint:** Branch `feat/compiler-modernization` is at `8c6faae`; Candidate D is
+  `0004-taskcollection-in-place-filter.patch` (SHA-256
+  `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) against R8
+  `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Its source file SHA-256 is
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; the source-built JAR must
+  report R8 `9.4.26` and emit sidecar patch/source/diff/JAR hashes. ART still uses the Maven control.
+- **Candidate D implementation:** `removeCompletedFutures()` uses in-place `ArrayList.removeIf`,
+  preserves `ExecutionException` rollback with a private wrapper, and shares the collection monitor
+  only for `SynchronizedTaskCollection`. `TaskCollectionSemanticsTest.java` checks pending order,
+  failure atomicity, and the synchronized monitor. The pinned source build/test job will run this
+  focused harness before the full non-internal R8 suite.
+- **Candidate C disposition:** Patch `0003` remains rejected: at 300k input its source-built
+  candidate took 49.21 s versus 34.77 s baseline (+41.5%) at the same `640m` tested heap boundary,
+  with no RSS reduction. Its compile-only `List.trimToSize()` draft failed before the corrected
+  `ArrayList` version. Do not treat Candidate C's Billing/source-JAR results as Candidate D results.
+- **Parent-side measured reductions:** The JAR copy buffer reduced host-JVM allocated bytes by
+  8,357,024 / 1,000 class files (81.5%, three-run median). Streaming a 453,774-byte 1,024-sample JSON
+  record reduced serialization allocations by 2,058,416 bytes (79.5%, three-run median), with an
+  8.995 ms median flush. These are allocation metrics, not PSS peaks. The observer microbenchmark
+  shows +64.43% on its tiny 4-MiB hash task and +20.81% on its short transaction task; no
+  instrumentation-neutrality or aggregate-PSS improvement is claimed.
+- **Valid 200k capacity workload (Maven vs Candidate C):** Both used input SHA-256
+  `2259943dd98373183f17af2a75ec381b73cdd12660a4206be772696fe4f32e4c` (201,660 total inputs;
+  200k generated, 60k reachable, 140k tree-shaken), G1, four workers, and default compact headers.
+  The first tested success was `512m` after OOM at `320m` and `384m`, with one valid DEX (~1.512 MB)
+  and a mapping (~24.565 MB). Candidate C was 37.34 s vs. Maven 33.54 s (+11.3%), with no
+  measured memory improvement; this does not isolate a final source patch.
+- **300k capacity controls:** Maven run `52077228460` and unmodified source-baseline run
+  `52077109308` used 301,660 input classes (300k generated; 80k reachable; 220k tree-shaken). Both
+  OOMed at `320m`, `384m`, and `512m`, then succeeded three times at `640m` with one valid DEX. The
+  Maven median was 41.18 s / 894,492 KiB sampled max RSS; source-baseline median was 34.77 s /
+  900,984 KiB. Candidate D's matched 300k run is still pending.
+- **DEX boundary history:** Fully retained 150k graphs produced `classes3.dex` with 65,536 type IDs
+  and failed the strict verifier. The current capacity fixture uses 300k input classes, 80k reachable
+  `bench.C*`, and 220k unreferenced `bench.unused.U*`; only the root and app sentinels are kept, dead
+  sentinel absence is checked in DEX/mapping, and R8 shrinking remains enabled. The strict verifier
+  permits one valid DEX for this capacity workload; the existing 66k tier remains the multidex
+  regression case. The separate 200k all-reachable mixed stress tier is not yet measured.
+- **Current CI:** Early Candidate D runs `52081768067`/`52081768088` on `7b38952` failed in the first
+  harness draft; Android run `52082027804` from that commit was canceled. Corrected Candidate D runs
+  `52083025800` (source build/tests), `52083025770` (300k source-patched capacity),
+  `52083025813` (Android HotSpot/Billing), and `52083025802` (memory lab) are now active/queued on
+  `8c6faae`. Earlier branch state `c965f7e` packaged Candidate C JAR SHA-256
+  `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`; it passed ProjectBuilder and
+  Billing, but its ADB post-build connection was unavailable in the ProjectBuilder job. Billing
+  `52069555108` separately installed/launched the constrained Candidate C APK. Candidate D still
+  needs its own source-suite, matched corpus, Billing, APK runtime, and device-memory qualification.
+- **Device/system limitations:** The 300k host CLI runs report RSS and JVM heap, not PSS; native
+  memory is not separately attributable. No physical target device is attached. The prior 2.59-GiB
+  device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has
+  been attempted; admission safeguards and the release/legal gate remain unchanged.

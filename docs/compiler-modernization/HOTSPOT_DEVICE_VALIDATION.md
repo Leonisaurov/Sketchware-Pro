@@ -59,14 +59,18 @@ and record the recovery and cache workflows below.
 
 ## Build and instrumentation
 
-On a legally authorized local build host with sufficient disk and the Android SDK, create a private
-ARM64 debug build with the runtime and cache explicitly enabled:
+On a legally authorized local build host with sufficient disk and the Android SDK, first build the
+pinned full R8 source artifact as documented in
+[`tools/r8-memory-lab/README.md`](../../tools/r8-memory-lab/README.md). The HotSpot runtime variant
+requires its JAR and adjacent metadata sidecar; the app build validates both before packaging. Then
+create a private ARM64 debug build with the runtime and cache explicitly enabled:
 
 ```sh
 ./gradlew --no-daemon --max-workers=2 \
   -PhotspotRuntimeEnabled=true \
   -PhotspotResultCacheEnabled=true \
   -PhotspotAbi=arm64-v8a \
+  -PhotspotR8PatchedJarPath=/path/to/r8-9.4.26-hotspot.jar \
   :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 

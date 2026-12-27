@@ -8,6 +8,7 @@ on:
       - .github/workflows/r8-corpus-memory.yml
       - tools/r8-memory-lab/corpus/build.gradle
       - tools/r8-memory-lab/corpus/build-corpus.sh
+      - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/run.sh
       - tools/r8-memory-lab/verify-corpus-output.py
   workflow_dispatch:
@@ -23,6 +24,14 @@ on:
           - multidex
           - multidex-capacity
           - multidex-large
+      r8_variant:
+        description: Use the official Maven control or the full source-patched child artifact
+        required: true
+        default: maven
+        type: choice
+        options:
+          - maven
+          - source-patched
       heaps:
         description: Ascending heaps; capacity tiers default to 320m,384m,512m,640m,768m
         required: true
@@ -72,6 +81,10 @@ on:
         required: false
         default: representative
         type: string
+      r8_variant:
+        required: false
+        default: maven
+        type: string
       heaps:
         required: false
         default: 64m,96m,128m,256m,384m
@@ -98,12 +111,48 @@ permissions:
 
 jobs:
   corpus-heap-sweep:
-    name: ${{ inputs.workload || 'multidex-capacity' }} on OpenJDK 25 / R8 9.4.26
+    name: ${{ inputs.workload || 'multidex-capacity' }} ${{ inputs.r8_variant || 'source-patched' }} on OpenJDK 25 / R8 9.4.26
     runs-on: ubuntu-latest
     timeout-minutes: 65
+    env:
+      R8_VARIANT: ${{ inputs.r8_variant || (github.event_name == 'push' && 'source-patched' || 'maven') }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set up pinned R8 source-build JDK 11
+        if: env.R8_VARIANT == 'source-patched'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 11
+
+      - name: Install pinned depot_tools for source-patched R8
+        if: env.R8_VARIANT == 'source-patched'
+        env:
+          DEPOT_TOOLS_COMMIT: 5aa429223a9311d10460e5e96947e68abb591119
+        run: |
+          set -euo pipefail
+          depot_tools="$RUNNER_TEMP/depot_tools"
+          git init "$depot_tools"
+          git -C "$depot_tools" remote add origin https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          git -C "$depot_tools" fetch --depth 1 origin "$DEPOT_TOOLS_COMMIT"
+          git -C "$depot_tools" checkout --detach FETCH_HEAD
+          test "$(git -C "$depot_tools" rev-parse HEAD)" = "$DEPOT_TOOLS_COMMIT"
+          printf '%s\n' "$depot_tools" >> "$GITHUB_PATH"
+          printf 'DEPOT_TOOLS_UPDATE=0\n' >> "$GITHUB_ENV"
+
+      - name: Build source-patched R8 9.4.26
+        if: env.R8_VARIANT == 'source-patched'
+        env:
+          R8_SOURCE_COMMIT: bf6e13e25526b25c119a16066d5ea88c53347cfb
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/r8-9.4.26-source"
+          git clone --depth 1 --branch 9.4.26 https://r8.googlesource.com/r8 "$source_dir"
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$R8_SOURCE_COMMIT"
+          bash tools/r8-memory-lab/build-patched-r8.sh "$source_dir" \
+            "$RUNNER_TEMP/r8-9.4.26-patched.jar"
 
       - name: Install OpenJDK 25
         uses: actions/setup-java@v4
@@ -137,6 +186,7 @@ jobs:
           cat "$RUNNER_TEMP/hotspot-defaults.txt"
 
       - name: Download and verify official R8 9.4.26
+        if: env.R8_VARIANT == 'maven'
         run: |
           set -euo pipefail
           r8="$RUNNER_TEMP/r8-9.4.26.jar"
@@ -177,7 +227,7 @@ jobs:
             if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
               input_jars+=("$corpus/multidex-mixed-200000.jar")
             elif [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
-              input_jars+=("$corpus/multidex-mixed-175000.jar")
+              input_jars+=("$corpus/multidex-mixed-174000.jar")
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi
@@ -196,7 +246,11 @@ jobs:
           else
             export XMS="$INITIAL_HEAP"
           fi
-          output="$RUNNER_TEMP/r8-heap-$CORPUS_WORKLOAD"
+          r8_jar="$RUNNER_TEMP/r8-9.4.26.jar"
+          if [[ "$R8_VARIANT" == source-patched ]]; then
+            r8_jar="$RUNNER_TEMP/r8-9.4.26-patched.jar"
+          fi
+          output="$RUNNER_TEMP/r8-heap-$CORPUS_WORKLOAD-$R8_VARIANT"
           max_output_bytes=536870912
           max_output_file_kib=16384
           total_timeout_seconds=1500
@@ -221,7 +275,7 @@ jobs:
             MAX_OUTPUT_FILE_KIB="$max_output_file_kib" R8_THREADS="$R8_THREADS" \
             GC="$GC" COMPACT_OBJECT_HEADERS="$COMPACT_OBJECT_HEADERS" \
             bash tools/r8-memory-lab/heap-sweep.sh \
-              "$RUNNER_TEMP/r8-9.4.26.jar" "$output"
+              "$r8_jar" "$output"
           python3 tools/r8-memory-lab/verify-corpus-output.py \
             "$output" "$ANDROID_HOME/build-tools/35.0.0/dexdump" "$CORPUS_WORKLOAD"
 
@@ -229,18 +283,20 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r8-corpus-${{ inputs.workload || 'multidex-capacity' }}-${{ github.run_id }}
+          name: r8-corpus-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/r8-corpus/corpus.sha256
             ${{ runner.temp }}/r8-corpus/limits.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/heap-sweep.csv
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/metadata.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/status.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/failures.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/progress.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.csv
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.log
+            ${{ runner.temp }}/r8-9.4.26-patched.jar.metadata.properties
+            ${{ runner.temp }}/r8-9.4.26-patched.jar.source.diff
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/heap-sweep.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/metadata.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/status.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/failures.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/progress.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/**/*.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/**/*.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}-${{ env.R8_VARIANT }}/**/*.log
             ${{ runner.temp }}/hotspot-defaults.txt
           if-no-files-found: warn
           retention-days: 7

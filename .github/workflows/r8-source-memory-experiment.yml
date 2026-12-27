@@ -6,6 +6,7 @@ on:
       - feat/compiler-modernization
     paths:
       - .github/workflows/r8-source-memory-experiment.yml
+      - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
   workflow_dispatch:
     inputs:
@@ -127,14 +128,25 @@ jobs:
           patch="$GITHUB_WORKSPACE/tools/r8-memory-lab/patches/$R8_PATCH_FILE"
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          awk '1' "$patch" | git -C "$source_dir" apply --check -
-          awk '1' "$patch" | git -C "$source_dir" apply -
-          git -C "$source_dir" diff --check
-          git -C "$source_dir" diff > build/r8-source-memory/candidate.patch
-          (cd "$source_dir" && ./tools/gradle.py clean r8)
           experimental=build/r8-source-memory/r8-9.4.26-experimental.jar
-          test -s "$source_dir/build/libs/r8.jar"
-          cp "$source_dir/build/libs/r8.jar" "$experimental"
+          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+            candidate_source="$RUNNER_TEMP/r8-9.4.26-candidate"
+            git clone --depth 1 --branch 9.4.26 \
+              https://r8.googlesource.com/r8 "$candidate_source"
+            test "$(git -C "$candidate_source" rev-parse HEAD)" = \
+              "bf6e13e25526b25c119a16066d5ea88c53347cfb"
+            bash tools/r8-memory-lab/build-patched-r8.sh "$candidate_source" "$experimental"
+            cp "$experimental.source.diff" build/r8-source-memory/candidate.patch
+          else
+            awk '1' "$patch" | git -C "$source_dir" apply --check -
+            awk '1' "$patch" | git -C "$source_dir" apply -
+            git -C "$source_dir" diff --check
+            git -C "$source_dir" diff > build/r8-source-memory/candidate.patch
+            (cd "$source_dir" && ./tools/gradle.py clean r8)
+            test -s "$source_dir/build/libs/r8.jar"
+            cp "$source_dir/build/libs/r8.jar" "$experimental"
+          fi
+          test -s "$experimental"
           printf 'EXPERIMENTAL_SHA256=%s\nPATCH_SHA256=%s\n' \
             "$(sha256sum "$experimental" | cut -d ' ' -f 1)" \
             "$(sha256sum "$patch" | cut -d ' ' -f 1)" \
@@ -149,7 +161,11 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          cd "$RUNNER_TEMP/r8-9.4.26"
+          source_dir="$RUNNER_TEMP/r8-9.4.26"
+          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+            source_dir="$RUNNER_TEMP/r8-9.4.26-candidate"
+          fi
+          cd "$source_dir"
           if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
             ./tools/test.py --no_internal
           else

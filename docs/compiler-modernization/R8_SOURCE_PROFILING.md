@@ -38,6 +38,12 @@
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
   and sizes the retained list exactly. The source run `52056691297` on commit `e08a9df` is pending;
   the candidate is not yet accepted. `0001` and `0002` remain rejected experiments.
+- The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
+  does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
+  cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a
+  complete JAR from the pinned source, and `app/build.gradle` requires its sidecar provenance before
+  packaging it for the HotSpot child. The ART dependency remains the original Maven artifact; this
+  full-source packaging path still requires CI qualification.
 
 ## Reproducible pinned source build
 

@@ -12,6 +12,26 @@ def hotspotAbi = providers.gradleProperty("hotspotAbi").getOrElse("x86_64")
 def hotspotRuntimeRelease = "jdk-25.0.5.1-3"
 def hotspotR8Version = "9.4.26"
 def hotspotR8Sha256 = "870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332"
+def hotspotR8SourceCommit = "bf6e13e25526b25c119a16066d5ea88c53347cfb"
+def hotspotR8SourceFile = "src/main/java/com/android/tools/r8/threading/TaskCollection.java"
+def hotspotR8SourceFileSha256 = "151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38"
+def hotspotR8PatchFileName = "0003-taskcollection-exact-pending-capacity.patch"
+def hotspotR8PatchSha256 = "248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186"
+def hotspotR8PatchedJarPath = providers.gradleProperty("hotspotR8PatchedJarPath").orNull
+def hotspotR8PatchedJar = hotspotR8PatchedJarPath == null
+        ? null : rootProject.file(hotspotR8PatchedJarPath)
+def hotspotR8PatchedMetadata = hotspotR8PatchedJar == null
+        ? null : new File(hotspotR8PatchedJar.parentFile,
+        hotspotR8PatchedJar.name + ".metadata.properties")
+if (hotspotRuntimeEnabled && (hotspotR8PatchedJar == null || !hotspotR8PatchedJar.isFile())) {
+    throw new GradleException("HotSpot builds require a source-built R8 9.4.26 JAR; "
+            + "build it with tools/r8-memory-lab/build-patched-r8.sh and set "
+            + "-PhotspotR8PatchedJarPath=<jar>")
+}
+if (hotspotRuntimeEnabled && !hotspotR8PatchedMetadata.isFile()) {
+    throw new GradleException("Source-built HotSpot R8 metadata is missing: "
+            + hotspotR8PatchedMetadata)
+}
 def hotspotRuntimeArtifacts = [
         "x86_64": [
                 archive: "openjdk-x86_64.tar.xz",
@@ -30,7 +50,6 @@ def hotspotAssets = layout.buildDirectory.dir("generated/hotspot-assets/${hotspo
 def hotspotTestFixtures = layout.buildDirectory.dir("generated/hotspot-test-fixtures")
 def hotspotFixtureClasses = layout.buildDirectory.dir("hotspot-fixture-generator/classes")
 def hotspotLibraryNoticesAssets = layout.buildDirectory.dir("generated/hotspot-library-notices/assets")
-def hotspotR8 = configurations.create("hotspotRuntimeR8")
 
 def hotspotSha256 = { File source ->
     MessageDigest digest = MessageDigest.getInstance("SHA-256")
@@ -226,8 +245,6 @@ dependencies {
 
     implementation libs.ecj
 
-    add("hotspotRuntimeR8", "com.android.tools:r8:${hotspotR8Version}")
-
     implementation libs.bundles.kotlin.compiler
     compileOnly libs.kotlin.compiler
 
@@ -306,6 +323,15 @@ tasks.register("prepareHotspotRuntimeAssets") {
     inputs.property("hotspotAbi", hotspotAbi)
     inputs.property("runtimeRelease", hotspotRuntimeRelease)
     inputs.property("r8Version", hotspotR8Version)
+    if (hotspotRuntimeEnabled) {
+        inputs.file(hotspotR8PatchedJar)
+        inputs.file(hotspotR8PatchedMetadata)
+        inputs.file(rootProject.file(
+                "tools/r8-memory-lab/patches/${hotspotR8PatchFileName}"))
+        inputs.property("r8SourceCommit", hotspotR8SourceCommit)
+        inputs.property("r8SourceFileSha256", hotspotR8SourceFileSha256)
+        inputs.property("r8PatchSha256", hotspotR8PatchSha256)
+    }
     outputs.dir(hotspotAssets)
     doLast {
         if (!hotspotRuntimeEnabled) {
@@ -318,14 +344,63 @@ tasks.register("prepareHotspotRuntimeAssets") {
         String runtimeUrl = "https://github.com/MorpheApp/morphe-jvm/releases/download/${hotspotRuntimeRelease}/${hotspotRuntimeArtifact.archive}"
         downloadHotspotArtifact.call(runtimeUrl, hotspotRuntimeArtifact.sha256, runtimeFile)
 
+        if (!hotspotR8PatchedJar.isFile() || !hotspotR8PatchedMetadata.isFile()) {
+            throw new GradleException("The source-built HotSpot R8 artifact or metadata is missing")
+        }
+        Properties r8Metadata = new Properties()
+        hotspotR8PatchedMetadata.withInputStream { input -> r8Metadata.load(input) }
+        Map<String, String> requiredR8Metadata = [
+                r8_version: hotspotR8Version,
+                r8_source_commit: hotspotR8SourceCommit,
+                r8_source_file: hotspotR8SourceFile,
+                r8_source_file_sha256: hotspotR8SourceFileSha256,
+                r8_patch_file: hotspotR8PatchFileName,
+                r8_patch_sha256: hotspotR8PatchSha256,
+                depot_tools_commit: "5aa429223a9311d10460e5e96947e68abb591119"
+        ]
+        requiredR8Metadata.each { key, expected ->
+            if (r8Metadata.getProperty(key) != expected) {
+                throw new GradleException("HotSpot R8 metadata mismatch for ${key}")
+            }
+        }
+        File patchFile = rootProject.file(
+                "tools/r8-memory-lab/patches/${hotspotR8PatchFileName}")
+        if (hotspotSha256.call(patchFile) != hotspotR8PatchSha256) {
+            throw new GradleException("SHA-256 mismatch for the pinned R8 source patch")
+        }
+        String patchedR8Sha256 = hotspotSha256.call(hotspotR8PatchedJar)
+        if (r8Metadata.getProperty("r8_built_jar_sha256") != patchedR8Sha256) {
+            throw new GradleException("HotSpot R8 source-build JAR checksum does not match metadata")
+        }
+        String appliedDiffSha256 = r8Metadata.getProperty("r8_applied_diff_sha256", "")
+        if (!(appliedDiffSha256 ==~ /[0-9a-f]{64}/)) {
+            throw new GradleException("HotSpot R8 source-build metadata lacks the applied diff hash")
+        }
+        String buildJavaVersion = r8Metadata.getProperty("r8_build_java_version", "")
+        if (!buildJavaVersion.contains("11.")) {
+            throw new GradleException("HotSpot R8 must be built with the pinned JDK 11")
+        }
+        Process versionProcess = new ProcessBuilder(
+                new File(System.getProperty("java.home"), "bin/java").absolutePath,
+                "-cp", hotspotR8PatchedJar.absolutePath,
+                "com.android.tools.r8.R8", "--version")
+                .redirectErrorStream(true).start()
+        String r8VersionOutput = versionProcess.inputStream.getText("UTF-8")
+        if (versionProcess.waitFor() != 0 || !r8VersionOutput.contains(hotspotR8Version)) {
+            throw new GradleException("Source-built HotSpot R8 reported an unexpected version: "
+                    + r8VersionOutput)
+        }
         File r8File = new File(assetDirectory, "r8-${hotspotR8Version}.jar")
-        File r8Source = hotspotR8.singleFile
-        if (hotspotSha256.call(r8Source) != hotspotR8Sha256) {
-            throw new GradleException("SHA-256 mismatch for R8 ${hotspotR8Version}")
+        java.nio.file.Files.copy(hotspotR8PatchedJar.toPath(), r8File.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        if (hotspotSha256.call(r8File) != patchedR8Sha256) {
+            throw new GradleException("Packaged HotSpot R8 JAR checksum does not match source artifact")
         }
-        if (!r8File.isFile() || hotspotSha256.call(r8File) != hotspotR8Sha256) {
-            r8File.withOutputStream { output -> r8Source.withInputStream { input -> output << input } }
-        }
+        logger.lifecycle("HOTSPOT_R8_SOURCE_ARTIFACT sha256=${patchedR8Sha256}"
+                + " source_commit=${hotspotR8SourceCommit}"
+                + " source_sha256=${hotspotR8SourceFileSha256}"
+                + " patch_sha256=${hotspotR8PatchSha256}"
+                + " applied_diff_sha256=${appliedDiffSha256}")
         File notices = rootProject.file("tools/hotspot-diagnostic/THIRD_PARTY_NOTICES.txt")
         new File(assetDirectory, "THIRD_PARTY_NOTICES.txt").text = notices.getText("UTF-8")
         new File(assetDirectory, "runtime-metadata.properties").text = """
@@ -335,7 +410,16 @@ runtime_archive=${hotspotRuntimeArtifact.archive}
 runtime_sha256=${hotspotRuntimeArtifact.sha256}
 runtime_abi=${hotspotAbi}
 r8_version=${hotspotR8Version}
-r8_sha256=${hotspotR8Sha256}
+r8_sha256=${patchedR8Sha256}
+r8_base_maven_sha256=${hotspotR8Sha256}
+r8_source_commit=${r8Metadata.getProperty("r8_source_commit")}
+r8_source_file=${r8Metadata.getProperty("r8_source_file")}
+r8_source_file_sha256=${r8Metadata.getProperty("r8_source_file_sha256")}
+r8_patch_file=${r8Metadata.getProperty("r8_patch_file")}
+r8_patch_sha256=${r8Metadata.getProperty("r8_patch_sha256")}
+r8_applied_diff_sha256=${appliedDiffSha256}
+r8_build_java_version=${buildJavaVersion}
+r8_depot_tools_commit=${r8Metadata.getProperty("depot_tools_commit")}
 """.trim() + "\n"
     }
 }

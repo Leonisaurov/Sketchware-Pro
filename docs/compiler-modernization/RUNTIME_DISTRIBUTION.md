@@ -6,7 +6,8 @@
 |---|---|---|
 | OpenJDK runtime | MorpheApp `morphe-jvm` release `jdk-25.0.5.1-3`; Morphe source commit `eea3d096264aa21048329248e1ba45b771da3ec4` | x86_64 archive `openjdk-x86_64.tar.xz`, SHA-256 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; aarch64 archive `openjdk-aarch64.tar.xz`, SHA-256 `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3` |
 | Termux package base | `termux/termux-packages` commit `03e9cd534fced86f571412e33e5865575db9566b` | Referenced by `tools/hotspot-diagnostic/README.md`; exact applied patch inventory has not been recovered |
-| R8 | Official `9.4.26`, source commit `bf6e13e25526b25c119a16066d5ea88c53347cfb` | JAR SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`; BSD 3-Clause |
+| R8 ART control | Official Maven `9.4.26` | JAR SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`; BSD 3-Clause |
+| R8 HotSpot child | Full source build from R8 commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`, patch `0003-taskcollection-exact-pending-capacity.patch` | Source file SHA-256 `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch SHA-256 `248d24b58585e4df3e2ac3643c5ed40d9798fa102adfdce98f46d4469182e186`; full JAR SHA-256 is generated and recorded by the pinned build script; BSD 3-Clause |
 | Runtime extractor dependencies | Apache Commons Compress `1.28.0`; XZ for Java `1.10` | Apache-2.0 and public-domain/0BSD respectively; notices are collected from dependency JAR metadata by `prepareHotspotLibraryNotices` |
 
 The OpenJDK source and recipe are referenced at:
@@ -16,7 +17,9 @@ The OpenJDK source and recipe are referenced at:
 - `https://github.com/MorpheApp/morphe-jvm/releases/download/jdk-25.0.5.1-3/openjdk-recipe.tar.xz`
 - OpenJDK base license: GPL version 2 with the Classpath Exception.
 
-`app/build.gradle` and the diagnostic app build verify the runtime and R8 binary archive hashes.
+`app/build.gradle` requires the full source-built HotSpot R8 JAR and validates its sidecar version,
+source commit/file hash, patch hash, applied-diff hash, and built-JAR SHA-256 before packaging it.
+`runtime-metadata.properties` records that provenance; the original Maven R8 remains the ART control.
 `HotSpotRuntimeInstaller` verifies the runtime archive before extraction and preserves its `LICENSE`,
 `NOTICE`, and `legal/` files; the app also copies `THIRD_PARTY_NOTICES.txt`. The Morphe manager and
 patcher are GPL-3.0 but are not copied into this project. The current notice file links to some

@@ -114,6 +114,47 @@ for both builds and a paired 50k JFR allocation recording, then runs Eclipse MAT
 not be mixed into the normal benchmark summary. Compare MAT's retained-size/dominator data separately
 from JFR allocation sampling and from runtime heap/GC-log snapshots.
 
+## HotSpot source-built R8 artifact
+
+The official Maven R8 9.4.26 JAR is a transformed distribution and does not contain the source
+class `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay is not valid.
+HotSpot therefore consumes a complete R8 JAR built from the pinned source with the patch applied.
+The normal app dependency and ART backend continue to use the original Maven artifact.
+
+`build-patched-r8.sh` requires a clean R8 checkout at `bf6e13e25526b25c119a16066d5ea88c53347cfb`,
+JDK 11, and `depot_tools` at `5aa429223a9311d10460e5e96947e68abb591119`. It verifies the source and
+patch checksums, applies `0003-taskcollection-exact-pending-capacity.patch`, runs
+`./tools/gradle.py r8` from the fresh checkout, and verifies the CLI version. It writes the JAR, a
+source diff, and `<jar>.metadata.properties` containing source, patch, build-JDK, and artifact hashes.
+It refuses to replace existing outputs.
+
+The source workflow uses the same script for its candidate JAR. To build a HotSpot-enabled APK
+manually, put the pinned source and `depot_tools` checkouts on disk, build the candidate, then pass
+its path to Gradle:
+
+```sh
+git clone --depth 1 --branch 9.4.26 https://r8.googlesource.com/r8 /tmp/r8-9.4.26
+test "$(git -C /tmp/r8-9.4.26 rev-parse HEAD)" = \
+  bf6e13e25526b25c119a16066d5ea88c53347cfb
+git init /tmp/depot_tools-r8
+git -C /tmp/depot_tools-r8 remote add origin \
+  https://chromium.googlesource.com/chromium/tools/depot_tools.git
+git -C /tmp/depot_tools-r8 fetch --depth 1 origin \
+  5aa429223a9311d10460e5e96947e68abb591119
+git -C /tmp/depot_tools-r8 checkout --detach FETCH_HEAD
+JAVA_HOME=/path/to/jdk-11 PATH="/tmp/depot_tools-r8:$PATH" \
+  bash tools/r8-memory-lab/build-patched-r8.sh /tmp/r8-9.4.26 \
+  /tmp/r8-9.4.26-hotspot.jar
+
+./gradlew --no-daemon -PhotspotRuntimeEnabled=true \
+  -PhotspotR8PatchedJarPath=/tmp/r8-9.4.26-hotspot.jar \
+  :app:assembleDebug
+```
+
+The app build verifies the sidecar metadata and JAR checksum, records the source/patch provenance
+inside `runtime-metadata.properties`, and packages the source-built JAR only for the isolated
+HotSpot child. No R8 source tree or generated JAR is committed to the repository.
+
 Run the workflow manually to explore additional sizes and heaps. Do not accept the patch solely
 because it builds: compare repeated outcomes and CPU cost across `binary`, `wide`, `deep`, and
 `mixed`, and keep the original R8 artifact as the control. HPROFs and JFR files are diagnostics, not
@@ -121,10 +162,12 @@ performance runs; retained-memory claims must cite the MAT reports and the exact
 
 The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
 [`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
-two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 175k mixed capacity,
-and 200k mixed stress workload tiers. The capacity and stress tiers preserve at least 175,000 and
-200,000 program classes, cap per-file output at 32 MiB during the heap sweep, and stream DEX/mapping
-verification to avoid retaining full compiler output in the verifier. Use
+two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 175k-total mixed
+capacity, and 200k-total mixed stress workload tiers. The capacity and stress tiers preserve at
+least 175,000 and 200,000 program input classes, cap per-file output at 32 MiB during the heap sweep,
+and stream DEX/mapping verification to avoid retaining full compiler output in the verifier. The
+corpus workflow supports the official Maven control and the source-patched R8 child; its
+feature-branch capacity run uses the source-patched variant. Use
 `corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap
 searches; the manual/feature-branch workflow runs only one tier/configuration at a time. These host
 DEX checks still do not replace ART execution or support device-level conclusions.

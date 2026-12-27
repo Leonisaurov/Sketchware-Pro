@@ -1768,13 +1768,13 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
 
 ## M4.21 — Candidate D build and scale qualification (2026-12-27, in progress)
 
-- **Current checkpoint:** Code commit `8c6faae` is active on `feat/compiler-modernization`; current
-  HEAD `d75de40` is a docs-only follow-up. Candidate D is
+- **Current checkpoint:** Code commit `c00f35f242bf1bb738b3ad1e28bf22d2f285a51f` is at
+  `feat/compiler-modernization` HEAD. Candidate D is
   `0004-taskcollection-in-place-filter.patch` (SHA-256
   `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) against R8
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Its source file SHA-256 is
-  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; the source-built JAR must
-  report R8 `9.4.26` and emit sidecar patch/source/diff/JAR hashes. ART still uses the Maven control.
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; ART still uses the Maven
+  control. Candidate D's JAR/patch metadata is validated by the build script.
 - **Candidate D implementation:** `removeCompletedFutures()` uses in-place `ArrayList.removeIf`,
   preserves `ExecutionException` rollback with a private wrapper, and shares the collection monitor
   only for `SynchronizedTaskCollection`. `TaskCollectionSemanticsTest.java` checks pending order,
@@ -1794,9 +1794,9 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   35.83 s vs. 34.77 s (+3.05%), sampled RSS 903,564 vs. 900,984 KiB (+2.6 MiB), and post-GC heap was
   identical at 655,360 KiB. No peak/minimum-heap reduction was measured; JFR allocation results are
   pending.
-- **GC comparison:** Run `52087895597` was dispatched for the same source-patched 300k capacity
-  input at `640m`, Serial GC, default compact headers, and four workers. It will compare against the
-  G1 result in `52083025770`; duration, RSS, and GC-pause results are pending.
+- **GC comparison:** Serial run `52087895597` was canceled as a stale pre-Candidate-D comparison;
+  it produced no accepted runtime data. A matched Serial-vs-G1 comparison for Candidate D still
+  needs to be dispatched.
 - **Parent-side measured reductions:** The JAR copy buffer reduced host-JVM allocated bytes by
   8,357,024 / 1,000 class files (81.5%, three-run median). Streaming a 453,774-byte 1,024-sample JSON
   record reduced serialization allocations by 2,058,416 bytes (79.5%, three-run median), with an
@@ -1820,11 +1820,11 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   sentinel absence is checked in DEX/mapping, and R8 shrinking remains enabled. The strict verifier
   permits one valid DEX for this capacity workload; the existing 66k tier remains the multidex
   regression case. The separate 200k all-reachable mixed stress tier is not yet measured.
-- **Current CI:** Candidate D source run `52083025800` is still running the official non-internal R8
-  suite. Capacity run `52083025770` passed the 300k-input strict DEX/mapping checks at `640m`, and
-  Android/Billing run `52083025813` passed normal and constrained R8, DEX/mapping validation, and APK
-  runtime smoke. Memory lab `52083025802` also passed. Source-suite completion and physical-device
-  PSS/heap qualification remain pending.
+- **Current CI:** Candidate D official source suite `52088588428` and 300k source-patched capacity
+  run `52088588386` are in progress; Android follow-up `52088588441` is queued/in progress. The prior
+  Candidate D Billing run `52083025813` passed DEX/APK smoke; the R8 memory-lab checks `52083025802`
+  and `52088588368` succeeded. Serial comparison `52087895597` was canceled as stale. No
+  physical-device PSS/heap run is available.
 - **Device/system limitations:** The 300k host CLI runs report RSS and JVM heap, not PSS; native
   memory is not separately attributable. No physical target device is attached. The prior 2.59-GiB
   device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has

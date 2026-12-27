@@ -1640,10 +1640,11 @@ public-domain) notices are present for the PoC.
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
-  corrected source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` on
-  `feat/compiler-modernization`; no other branch was modified. Final runs are `52066109621` (source
-  tests), `52066109743` (source-patched capacity), `52066109720` (Android HotSpot/Billing), and
-  `52066109544` (R8 memory lab, success). The first three are in progress.
+  corrected source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` and corpus correction
+  `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839` on `feat/compiler-modernization`; no other branch was
+  modified. Current runs are `52066109621` (source tests), `52066109720` (Android HotSpot/Billing),
+  `52066940556` (source-patched capacity), `52066952727` (Maven control, queued),
+  `52066940557` (Android follow-up, pending), and `52066109544` (R8 memory lab, success).
 - **Completed CI slices:** Pre-trim run `52062702821` passed Android build/unit tests, R8 worker
   instrumentation, source-JAR packaging, ProjectBuilder integration, and the cancellation test, then
   was canceled before Billing completed. The final candidate requires the new `b5dbdeb` runs above.
@@ -1659,12 +1660,12 @@ public-domain) notices are present for the PoC.
   performance or memory improvement.
 - **Matched capacity sweeps:** Pre-trim source-patched/Maven runs `52062702757` and `52063424161`,
   then pre-trim source-patched run `52064503685`, were canceled before DEX/mapping verification.
-  Maven control `52064503672` finished with R8 OOM at `320m,384m,512m,640m` and three R8 successes at
-  `768m` (about 170–182 seconds; max RSS 1.05–1.10 GiB), but DEX verification still rejected
-  `classes3.dex` at 65,536 type IDs. Final source-patched run `52066109743` was canceled before its
-  heap phase because it used the same invalid 174k fixture. The working tree now targets a 150k
-  mixed graph plus pinned inputs (expected about 151,660 total inputs) with the strict type-ID
-  verifier unchanged; matched final sweeps have not yet started.
+  Maven control `52064503672` on the 174k-generated fixture finished with R8 OOM at
+  `320m,384m,512m,640m` and three R8 successes at `768m` (about 170–182 seconds; max RSS
+  1.05–1.10 GiB), but DEX verification still rejected `classes3.dex` at 65,536 type IDs. The
+  corrected 150k-generated capacity fixture plus pinned inputs (expected about 151,660 total) is
+  under test in source-patched run `52066940556`; Maven control `52066952727` uses the same workload
+  and is queued. The strict type-ID verifier remains unchanged.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes

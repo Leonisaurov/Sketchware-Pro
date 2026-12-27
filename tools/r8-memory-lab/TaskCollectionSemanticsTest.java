@@ -1,5 +1,6 @@
 package com.android.tools.r8.threading;
 
+import com.android.tools.r8.utils.InternalOptions;
 import com.google.common.util.concurrent.Futures;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,12 +10,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 public final class TaskCollectionSemanticsTest {
   public static void main(String[] args) throws Exception {
     removesCompletedFuturesAndPreservesPendingOrder();
     preservesCollectionWhenCompletedFutureFails();
+    synchronizedCleanupUsesSubmissionMonitor();
     System.out.println("TASK_COLLECTION_SEMANTICS=PASSED");
   }
 
@@ -69,6 +73,47 @@ public final class TaskCollectionSemanticsTest {
       check(threadingModule.lastObservedSize == 2,
           "Failed removal partially mutated the future collection");
     } finally {
+      executorService.shutdownNow();
+    }
+  }
+
+  private static void synchronizedCleanupUsesSubmissionMonitor() throws Exception {
+    ExecutorService executorService = Executors.newSingleThreadExecutor();
+    CountDownLatch monitorHeld = new CountDownLatch(1);
+    CountDownLatch releaseMonitor = new CountDownLatch(1);
+    try {
+      SynchronizedTaskCollection<Integer> tasks =
+          new SynchronizedTaskCollection<>(new InternalOptions(), executorService);
+      Thread holder = new Thread(() -> {
+        synchronized (tasks) {
+          monitorHeld.countDown();
+          try {
+            releaseMonitor.await();
+          } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+          }
+        }
+      });
+      holder.start();
+      check(monitorHeld.await(5, TimeUnit.SECONDS), "Could not acquire collection monitor");
+
+      FutureTask<Void> cleanup = new FutureTask<>(() -> {
+        tasks.removeCompletedFutures();
+        return null;
+      });
+      Thread cleanupThread = new Thread(cleanup);
+      cleanupThread.start();
+      try {
+        cleanup.get(100, TimeUnit.MILLISECONDS);
+        throw new AssertionError("Synchronized cleanup bypassed the submit monitor");
+      } catch (TimeoutException expected) {
+        releaseMonitor.countDown();
+      }
+      cleanup.get(5, TimeUnit.SECONDS);
+      holder.join(5_000);
+      check(!holder.isAlive(), "Collection monitor holder did not exit");
+    } finally {
+      releaseMonitor.countDown();
       executorService.shutdownNow();
     }
   }

@@ -373,6 +373,18 @@ jobs:
         run: |
           python3 -c 'import sys, zipfile; apk="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"; required=["assets/hotspot-test-fixtures/program.jar", "assets/hotspot-test-fixtures/cancellation-program.jar"]; names=set(zipfile.ZipFile(apk).namelist()); missing=[name for name in required if name not in names]; print("R8 fixtures missing:", missing); sys.exit(1 if missing else 0)'
 
+      - name: Record packaged Sketchware APK and child R8 asset sizes
+        run: |
+          set -euo pipefail
+          app_apk=app/build/outputs/apk/debug/app-debug.apk
+          child_r8=app/build/generated/hotspot-assets/x86_64/assets/hotspot/r8-9.4.26.jar
+          test -s "$app_apk"
+          test -s "$child_r8"
+          printf 'SKETCHWARE_DEBUG_APK_BYTES=%s\n' "$(stat -c '%s' "$app_apk")"
+          printf 'SKETCHWARE_DEBUG_APK_SHA256=%s\n' "$(sha256sum "$app_apk" | cut -d ' ' -f 1)"
+          printf 'HOTSPOT_CHILD_R8_BYTES=%s\n' "$(stat -c '%s' "$child_r8")"
+          printf 'HOTSPOT_CHILD_R8_SHA256=%s\n' "$(sha256sum "$child_r8" | cut -d ' ' -f 1)"
+
       - name: Enable KVM when the runner exposes it
         run: |
           if [[ -e /dev/kvm ]]; then

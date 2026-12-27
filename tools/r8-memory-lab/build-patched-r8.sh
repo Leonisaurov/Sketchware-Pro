@@ -86,6 +86,7 @@ mkdir -p -- "$test_classes"
 "$JAVA_HOME/bin/java" -classpath "$output_jar:$test_classes" \
     com.android.tools.r8.threading.TaskCollectionSemanticsTest
 r8_built_jar_sha256=$(sha256sum "$output_jar" | cut -d ' ' -f 1)
+r8_built_jar_bytes=$(stat -c '%s' "$output_jar")
 r8_applied_diff_sha256=$(sha256sum "$diff_file" | cut -d ' ' -f 1)
 
 printf 'r8_version=%s\nr8_source_commit=%s\ndepot_tools_commit=%s\n' \
@@ -94,8 +95,9 @@ printf 'r8_source_file=%s\nr8_source_file_sha256=%s\n' \
     "$r8_source_file" "$r8_source_file_sha256" >> "$metadata_file"
 printf 'r8_patch_file=%s\nr8_patch_sha256=%s\n' \
     "$r8_patch_file" "$r8_patch_sha256" >> "$metadata_file"
-printf 'r8_applied_diff_sha256=%s\nr8_built_jar_sha256=%s\nr8_build_java_version=%s\n' \
-    "$r8_applied_diff_sha256" "$r8_built_jar_sha256" "$source_java_version" \
+printf 'r8_applied_diff_sha256=%s\nr8_built_jar_sha256=%s\nr8_built_jar_bytes=%s\nr8_build_java_version=%s\n' \
+    "$r8_applied_diff_sha256" "$r8_built_jar_sha256" "$r8_built_jar_bytes" \
+    "$source_java_version" \
     >> "$metadata_file"
 
 printf 'PATCHED_R8_JAR=%s\nPATCHED_R8_SHA256=%s\nPATCHED_R8_METADATA=%s\n' \

@@ -411,6 +411,7 @@ runtime_sha256=${hotspotRuntimeArtifact.sha256}
 runtime_abi=${hotspotAbi}
 r8_version=${hotspotR8Version}
 r8_sha256=${patchedR8Sha256}
+r8_jar_bytes=${r8File.length()}
 r8_base_maven_sha256=${hotspotR8Sha256}
 r8_source_commit=${r8Metadata.getProperty("r8_source_commit")}
 r8_source_file=${r8Metadata.getProperty("r8_source_file")}

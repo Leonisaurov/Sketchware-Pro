@@ -18,7 +18,7 @@ depot_tools_commit=5aa429223a9311d10460e5e96947e68abb591119
 r8_source_file=src/main/java/com/android/tools/r8/threading/TaskCollection.java
 r8_source_file_sha256=151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38
 r8_patch_file=0003-taskcollection-exact-pending-capacity.patch
-r8_patch_sha256=bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949
+r8_patch_sha256=a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e
 r8_version=9.4.26
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)

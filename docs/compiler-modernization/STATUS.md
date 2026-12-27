@@ -1640,14 +1640,17 @@ public-domain) notices are present for the PoC.
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
 - **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
-  corrected source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` and corpus correction
+  source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` and corpus commit
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839` on `feat/compiler-modernization`; no other branch was
-  modified. Current runs are `52066109621` (source tests), `52066109720` (Android HotSpot/Billing),
-  `52066940556` (source-patched capacity), `52066952727` (Maven control, queued),
-  `52066940557` (Android follow-up, pending), and `52066109544` (R8 memory lab, success).
+  modified. This follow-up carries the corrected `ArrayList` patch SHA `a44efb7e…` and matching build
+  hash updates; fresh source/HotSpot qualification is pending. The b5db/b5ba source-patched jobs were
+  canceled or failed; the Maven control jobs were canceled after the DEX-limit result. R8 memory lab
+  `52066109544` succeeded.
 - **Completed CI slices:** Pre-trim run `52062702821` passed Android build/unit tests, R8 worker
-  instrumentation, source-JAR packaging, ProjectBuilder integration, and the cancellation test, then
-  was canceled before Billing completed. The final candidate requires the new `b5dbdeb` runs above.
+  instrumentation, source-JAR packaging, ProjectBuilder integration, and cancellation tests; Billing
+  was canceled before completion. On b5db, Android run `52066109720` failed compiling the trim call
+  because the variable was typed as `List`. On b5ba, APK assembly/unit/notice checks passed before
+  source-patched runs were canceled. The corrected `ArrayList` patch has no CI qualification yet.
 - **Pre-trim ProjectBuilder fixture:** Its uploaded `compiler-results.json` reports 65
   classes, ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
@@ -1658,14 +1661,13 @@ public-domain) notices are present for the PoC.
   competing R8 lease blocked until release. These integration results use the pre-trim patch and are
   preliminary for the corrected artifact; the small fixture does not establish large-workload
   performance or memory improvement.
-- **Matched capacity sweeps:** Pre-trim source-patched/Maven runs `52062702757` and `52063424161`,
-  then pre-trim source-patched run `52064503685`, were canceled before DEX/mapping verification.
-  Maven control `52064503672` on the 174k-generated fixture finished with R8 OOM at
-  `320m,384m,512m,640m` and three R8 successes at `768m` (about 170–182 seconds; max RSS
-  1.05–1.10 GiB), but DEX verification still rejected `classes3.dex` at 65,536 type IDs. The
-  corrected 150k-generated capacity fixture plus pinned inputs (expected about 151,660 total) is
-  under test in source-patched run `52066940556`; Maven control `52066952727` uses the same workload
-  and is queued. The strict type-ID verifier remains unchanged.
+- **Matched capacity sweeps:** The 175k-generated Maven run `52064503672` used 176,660 total input
+  classes, OOMed at `320m,384m,512m,640m`, and exited successfully three times at `768m` (about
+  170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification still rejected `classes3.dex` at 65,536
+  type IDs, so it is not valid qualification. Source-patched run `52064503685` was canceled before
+  verification. The final 150k-generated fixture plus pinned inputs (expected about 151,660 total)
+  has not yet been heap-swept; b5ba source-patched/Maven attempts did not complete DEX verification
+  and are not qualification. The type-ID verifier remains strict.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1681,9 +1683,10 @@ public-domain) notices are present for the PoC.
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`; `TaskCollection.java` SHA-256 is
   `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch
   `0003-taskcollection-exact-pending-capacity.patch` SHA-256 is
-  `bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949`. The patch synchronizes
-  completed-future cleanup with the submit monitor, pre-counts and pre-sizes pending futures, and
-  trims excess capacity if futures complete between scans. The official Maven JAR has no source-named
+  `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`. The prior `bbce…` patch
+  failed compilation because `pendingFutures` was declared as `List`; this revision uses
+  `ArrayList`. The patch synchronizes cleanup with the submit monitor, pre-counts and pre-sizes pending
+  futures, and trims excess capacity if futures complete between scans. The official Maven JAR has no source-named
   `TaskCollection.class`, so the invalid
   single-class overlay was discarded; `build-patched-r8.sh` builds a complete source JAR and records
   its source/patch/diff/build/JAR hashes. ART continues to use the Maven control. Full official

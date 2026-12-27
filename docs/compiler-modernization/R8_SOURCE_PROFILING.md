@@ -35,15 +35,16 @@
   commit `5aa429223a9311d10460e5e96947e68abb591119`. The new `TaskCollection` candidate is based on
   `src/main/java/com/android/tools/r8/threading/TaskCollection.java` at the pinned R8 revision; its
   upstream source SHA-256 is `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38` and
-  patch SHA-256 is `bbce3b2f7f70be9ff4557534aeedfe9b99b0d20fcbce3d97a5d623f83c40f949`. Candidate
+  patch SHA-256 is `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`. Candidate
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
-  sizes the retained list, and trims only when futures complete between the two scans. Earlier source
-  run `52056691297` on `e08a9df` was canceled
-  during the full suite as redundant. Source/build/test run `52062702792` and Android run
-  `52062702821` on `e76d1f9` used the pre-trim patch SHA `248d24b5…` and were canceled after
-  preliminary integration tests. Final source/build/test run `52066109621` on `b5dbdeb` is in
-  progress for patch SHA `bbce3b2f…`. Neither variant is accepted yet; `0001` and `0002` remain
-  rejected experiments.
+  sizes the retained `ArrayList`, and trims only when futures complete between the two scans. Earlier
+  source run `52056691297` on `e08a9df` was canceled during the full suite as redundant. Source run
+  `52062702792` on `e76d1f9` used the pre-trim patch and was canceled during tests; Android run
+  `52062702821` passed source-JAR packaging and ProjectBuilder instrumentation, but Billing was
+  canceled before completion. On `b5dbdeb`, Android run `52066109720` failed compiling the trim call
+  because the variable was typed as `List`; source run `52066109621` was canceled after that failure
+  was identified. The corrected `ArrayList` patch SHA `a44efb7e…` requires fresh source tests and
+  HotSpot packaging. Neither candidate is accepted yet; `0001` and `0002` remain rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

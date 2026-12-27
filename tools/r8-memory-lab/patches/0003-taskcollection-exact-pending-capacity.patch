@@ -11,7 +11,7 @@ diff --git a/src/main/java/com/android/tools/r8/threading/TaskCollection.java b/
 +        pendingCount++;
 +      }
 +    }
-+    List<Future<T>> pendingFutures = new ArrayList<>(pendingCount);
++    ArrayList<Future<T>> pendingFutures = new ArrayList<>(pendingCount);
      for (Future<T> future : futures) {
        if (future.isDone()) {
          Futures.getDone(future);

@@ -501,8 +501,8 @@ PY
         "$last_full_gc_used_heap_kb" "$gc_pause_count" "$dex_files" "$dex_bytes" \
         "$user_cpu_seconds" "$system_cpu_seconds" \
         >> "$output_dir/results.csv"
-    printf '%s %s-graph classes: %s (exit %s), %s s, CPU %s user/%s system s, max RSS %s KiB, GC pauses %s ms\n' \
-        "$graph_shape" "$count" "$outcome" "$exit_code" "$elapsed_seconds" \
+    printf '%s (%s classes): %s (exit %s), %s s, CPU %s user/%s system s, max RSS %s KiB, GC pauses %s ms\n' \
+        "$run_shape" "$count" "$outcome" "$exit_code" "$elapsed_seconds" \
         "$user_cpu_seconds" "$system_cpu_seconds" "$max_rss_kb" "$gc_pause_ms"
 
     if [[ "$preserve_dex_output" == 1 && "$outcome" == SUCCESS ]]; then

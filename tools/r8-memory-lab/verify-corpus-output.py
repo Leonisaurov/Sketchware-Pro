@@ -12,12 +12,14 @@ def fail(message):
 
 if len(sys.argv) != 4:
     fail("Usage: verify-corpus-output.py <heap-sweep-dir> <dexdump> "
-         "<representative|scaled|multidex|multidex-large>")
+         "<representative|scaled|multidex|multidex-capacity|multidex-large>")
 
 root = pathlib.Path(sys.argv[1])
 dexdump = sys.argv[2]
 workload = sys.argv[3]
-if workload not in {"representative", "scaled", "multidex", "multidex-large"}:
+if workload not in {
+    "representative", "scaled", "multidex", "multidex-capacity", "multidex-large"
+}:
     fail(f"Unknown workload: {workload}")
 
 run_dirs = sorted(root.glob("heap-*/repetition-*/runs/*"))
@@ -40,8 +42,10 @@ dex_dir = run_dir / "dex-output"
 dex_files = sorted(dex_dir.glob("*.dex"))
 if not mapping_file.is_file() or not dex_files:
     fail("Successful run is missing mapping.txt or preserved DEX files")
-if workload in {"multidex", "multidex-large"} and len(dex_files) < 2:
+if workload in {"multidex", "multidex-capacity", "multidex-large"} and len(dex_files) < 2:
     fail(f"Expected multidex output, found {len(dex_files)} DEX file(s)")
+if workload == "multidex-capacity" and int(row.get("classes", 0)) < 175_000:
+    fail(f"Expected at least 175,000 program classes, found {row.get('classes')}")
 if workload == "multidex-large" and int(row.get("classes", 0)) < 200_000:
     fail(f"Expected at least 200,000 program classes, found {row.get('classes')}")
 

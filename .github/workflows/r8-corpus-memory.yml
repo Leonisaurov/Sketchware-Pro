@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/r8-corpus-memory.yml
       - tools/r8-memory-lab/corpus/build-corpus.sh
+      - tools/r8-memory-lab/run.sh
       - tools/r8-memory-lab/verify-corpus-output.py
   workflow_dispatch:
     inputs:
@@ -19,9 +20,10 @@ on:
           - representative
           - scaled
           - multidex
+          - multidex-capacity
           - multidex-large
       heaps:
-        description: Ascending heaps; multidex-large defaults to 320m,384m,512m,640m,768m
+        description: Ascending heaps; capacity tiers default to 320m,384m,512m,640m,768m
         required: true
         default: 64m,96m,128m,256m,384m
         type: string
@@ -95,7 +97,7 @@ permissions:
 
 jobs:
   corpus-heap-sweep:
-    name: ${{ inputs.workload || 'multidex-large' }} on OpenJDK 25 / R8 9.4.26
+    name: ${{ inputs.workload || 'multidex-capacity' }} on OpenJDK 25 / R8 9.4.26
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
@@ -153,8 +155,8 @@ jobs:
 
       - name: Search minimum stable heap and verify DEX behavior
         env:
-          CORPUS_WORKLOAD: ${{ inputs.workload || 'multidex-large' }}
-          HEAPS: ${{ (!inputs.workload || inputs.workload == 'multidex-large') && (inputs.heaps == '64m,96m,128m,256m,384m' || !inputs.heaps) && '320m,384m,512m,640m,768m' || inputs.heaps || '64m,96m,128m,256m,384m' }}
+          CORPUS_WORKLOAD: ${{ inputs.workload || 'multidex-capacity' }}
+          HEAPS: ${{ (!inputs.workload || inputs.workload == 'multidex-large' || inputs.workload == 'multidex-capacity') && (inputs.heaps == '64m,96m,128m,256m,384m' || !inputs.heaps) && '320m,384m,512m,640m,768m' || inputs.heaps || '64m,96m,128m,256m,384m' }}
           INITIAL_HEAP: ${{ inputs.initial_heap || 'default' }}
           GC: ${{ inputs.gc || 'G1' }}
           COMPACT_OBJECT_HEADERS: ${{ inputs.compact_object_headers || 'default' }}
@@ -168,9 +170,13 @@ jobs:
           if [[ "$CORPUS_WORKLOAD" == scaled ]]; then
             input_jars+=("$corpus/scaled-mixed-10000.jar")
             rules="$corpus/rules-scaled.pro"
-          elif [[ "$CORPUS_WORKLOAD" == multidex || "$CORPUS_WORKLOAD" == multidex-large ]]; then
+          elif [[ "$CORPUS_WORKLOAD" == multidex || \
+                  "$CORPUS_WORKLOAD" == multidex-capacity || \
+                  "$CORPUS_WORKLOAD" == multidex-large ]]; then
             if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
               input_jars+=("$corpus/multidex-mixed-200000.jar")
+            elif [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
+              input_jars+=("$corpus/multidex-mixed-175000.jar")
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi
@@ -193,7 +199,14 @@ jobs:
           max_output_bytes=536870912
           max_output_file_kib=16384
           total_timeout_seconds=1500
-          if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
+          graph_shape=binary
+          if [[ "$CORPUS_WORKLOAD" == scaled || \
+                  "$CORPUS_WORKLOAD" == multidex-capacity || \
+                  "$CORPUS_WORKLOAD" == multidex-large ]]; then
+            graph_shape=mixed
+          fi
+          if [[ "$CORPUS_WORKLOAD" == multidex-large || \
+                  "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
             max_output_bytes=1073741824
             max_output_file_kib=32768
             total_timeout_seconds=1800
@@ -201,7 +214,7 @@ jobs:
           INPUT_JARS="$input_argument" \
             LIBRARY_JARS="$ANDROID_HOME/platforms/android-35/android.jar" \
             RULES_FILE="$rules" CORPUS_NAME="$CORPUS_WORKLOAD" MIN_API=26 \
-            HEAPS="$HEAPS" REPETITIONS=3 RUN_TIMEOUT_SECONDS=300 \
+            HEAPS="$HEAPS" GRAPH_SHAPE="$graph_shape" REPETITIONS=3 RUN_TIMEOUT_SECONDS=300 \
             TOTAL_TIMEOUT_SECONDS="$total_timeout_seconds" \
             MAX_OUTPUT_BYTES="$max_output_bytes" \
             MAX_OUTPUT_FILE_KIB="$max_output_file_kib" R8_THREADS="$R8_THREADS" \
@@ -215,18 +228,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r8-corpus-${{ inputs.workload || 'multidex-large' }}-${{ github.run_id }}
+          name: r8-corpus-${{ inputs.workload || 'multidex-capacity' }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/r8-corpus/corpus.sha256
             ${{ runner.temp }}/r8-corpus/limits.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/heap-sweep.csv
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/metadata.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/status.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/failures.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/progress.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/**/*.csv
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/**/*.txt
-            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-large' }}/**/*.log
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/heap-sweep.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/metadata.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/status.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/failures.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/progress.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.csv
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.txt
+            ${{ runner.temp }}/r8-heap-${{ inputs.workload || 'multidex-capacity' }}/**/*.log
             ${{ runner.temp }}/hotspot-defaults.txt
           if-no-files-found: warn
           retention-days: 7

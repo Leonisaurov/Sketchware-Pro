@@ -121,10 +121,10 @@ performance runs; retained-memory claims must cite the MAT reports and the exact
 
 The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
 [`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
-two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, and 200k mixed-graph
-multidex workload tiers. The large tier preserves at least 200,000 program classes, caps per-file
-output at 32 MiB during the heap sweep, and streams DEX/mapping verification to avoid retaining full
-compiler output in the verifier. Use
+two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, 175k mixed capacity,
+and 200k mixed stress workload tiers. The capacity and stress tiers preserve at least 175,000 and
+200,000 program classes, cap per-file output at 32 MiB during the heap sweep, and stream DEX/mapping
+verification to avoid retaining full compiler output in the verifier. Use
 `corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap
 searches; the manual/feature-branch workflow runs only one tier/configuration at a time. These host
 DEX checks still do not replace ART execution or support device-level conclusions.

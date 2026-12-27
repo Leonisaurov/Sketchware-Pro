@@ -1581,3 +1581,55 @@ public-domain) notices are present for the PoC.
   measured-pressure D8 path, and measured-pressure HotSpot path. Retain all run JSON/log/APK evidence;
   if Actions remain disabled, request owner enablement rather than weakening checks or claiming the
   unrun acceptance criteria.
+
+## M4.19 — API 35 Billing isolated-R8 qualification (2026-12-27)
+
+- **Remote evidence:** Fork workflow run `52048205060` completed successfully on
+  `d09c42f6e1c9a612e3767e2f156732dbaefbb59a`. The Android build/unit-test, Billing API 35, and
+  ProjectBuilder HotSpot integration jobs passed. The full artifacts are preserved in
+  `.ci-artifacts/compiler-modernization/52048205060/`; the reported status run itself was checked
+  through the fork's Actions API.
+- **A — normal ART R8:** Three Billing builds used R8 `9.4.26`, with 416 project program classes
+  and 56 library inputs. R8 durations were 57.790, 57.087, and 57.033 seconds (median 57.087 s);
+  parent-process sampled PSS maxima were 857,312, 858,340, and 800,327 KiB (median 857,312 KiB).
+  All produced the same APK SHA-256
+  `ea0fede9b5d80977a51e1b74544c123cd8770be65d09a631105790aa3d2f028d`.
+- **Normal isolated HotSpot comparison:** Three direct HotSpot runs also processed 416 project
+  classes with 56 library inputs. Median R8 time was 24.576 s; median sampled child PSS was
+  537,419 KiB, median child RSS 552,448,000 bytes, median parent PSS 539,342 KiB, and median
+  sampled parent-plus-child PSS 952,440 KiB. Each configured a 384-MiB child heap with Serial GC;
+  these runs produced APK SHA-256
+  `13c1e331d5796d3a48914006a0e7555defc1a279b1eb5dcd04a2d0a565b4a6bb`.
+- **B/C/D — constrained ART rejection, isolated R8, and D8 compatibility:** The matched API 35
+  pressure injector allocated 335,544,320 bytes (320 MiB); instrument PSS rose 330,658,816 bytes
+  and device `MemAvailable` fell 184,774,656 bytes in the HotSpot run. ART's pre-JAR decision
+  rejected R8 at 244,635,024 bytes of recommended heap headroom. The independent HotSpot decision
+  passed at a 402,653,184-byte pre-JAR ceiling; after JAR preparation, the device-constrained child
+  ran with `-Xmx363m` (380,633,088 bytes) and G1. R8 completed successfully in 29.333 s, with 416
+  project classes, 56 library inputs, one configured worker, exit code 0, and 3 DEX files totaling
+  2,918,544 bytes. The child had 29 one-second samples: max RSS 536,928,256 bytes, max PSS
+  522,312 KiB, and max sampled parent-plus-child PSS 1,293,207 KiB; minimum device available memory
+  was 471,236,608 bytes on a 2,593,202,176-byte device. Parent sampled PSS peaked at 904,201 KiB,
+  ART heap at 477,243,408 bytes, and native heap allocation at 32,781,056 bytes. Child GC event
+  logs reported 157 collections, 3,717 ms total pauses, and 381,681,664 bytes maximum observed
+  pre-collection heap occupancy. Sampling overhead was 323,817,353 ns of `/proc` reads and
+  635,788,718 ns in observer callbacks over 29 samples. These are sampled maxima, not cgroup or
+  continuous kernel peaks; child native memory was not separately attributable.
+- **DEX, mapping, APK, and runtime verification:** HotSpot mapping was 444,475 bytes with SHA-256
+  `628c22767d36320c482758997300f6b01dd995e8b26f3edd1823ba3f5cf9c018`. The three DEX checksums
+  and transaction set hash are in the preserved run JSON; the set SHA-256 is
+  `34e0fd43ab77e1a6959b9cb27a02359a53ebd3d5a0578d93424a38c751bdfadc`. The HotSpot APK was
+  6,573,284 bytes with SHA-256
+  `13c1e331d5796d3a48914006a0e7555defc1a279b1eb5dcd04a2d0a565b4a6bb`; it installed, launched,
+  survived safe back navigation, relaunched, and had no fatal startup exception. The ART-rejected
+  D8 fallback run also completed with 3 DEX files (3,044,812 bytes), transaction set SHA-256
+  `a5cf08845da085607c4853733703b2304e00078df0edfec34c28dfad8946e158`, APK SHA-256
+  `5684742d24bd4340e2b820864563e4bac852b7c7c4665f279eb0d6efd193d9b4`, and the same successful
+  install/launch/back/relaunch smoke checks. The D8 artifact is explicitly labeled
+  `d8_fallback`; it is not counted as an R8 success.
+- **Current change and validation boundary:** This checkpoint adds per-invocation GC-event heap
+  peak/count/pause/sample fields to `BuildObservability` and a regression assertion that the fields
+  are serialized. The successful Actions run above predates this additive 17-line telemetry patch.
+  A local resource-capped `BuildObservabilityTest` attempt exited 137 when free RAM crossed the
+  1-GiB `tcr` guard; this VM has no Android SDK/emulator. The newly changed unit test therefore still
+  needs CI confirmation. No unrelated untracked artifacts were staged or removed.

@@ -415,6 +415,15 @@ public final class BuildObservability {
                     .addProperty("jvmGarbageCollectorConfigured",
                             metrics.garbageCollectorConfigured);
         }
+        if (compilerInvocations.size() > 0) {
+            JsonObject invocation = compilerInvocations.get(compilerInvocations.size() - 1)
+                    .getAsJsonObject();
+            putNullable(invocation, "childHeapPeakObservedBytes",
+                    metrics.childHeapPeakObservedBytes);
+            putNullable(invocation, "childGcCount", metrics.childGcCount);
+            putNullable(invocation, "childGcPauseMillis", metrics.childGcPauseMillis);
+            putNullable(invocation, "childHeapSampleCount", metrics.childHeapSampleCount);
+        }
         if (metrics.compiler != null && metrics.compiler.startsWith("hotspot")) {
             JsonObject childGc = memory.getAsJsonObject("childCompilerProcess")
                     .getAsJsonObject("hotspotGc");

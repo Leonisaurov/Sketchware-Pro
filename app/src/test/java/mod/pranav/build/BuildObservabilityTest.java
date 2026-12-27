@@ -295,6 +295,14 @@ public final class BuildObservabilityTest {
         assertEquals(12, hotspotGc.get("pauseTimeMillis").getAsLong());
         assertEquals(400L * 1024L * 1024L,
                 hotspotGc.get("maxPreCollectionHeapBytes").getAsLong());
+        JsonObject invocation = readRecord(observability.getOutputFile())
+                .getAsJsonObject("phaseTimings").getAsJsonArray("compilerInvocations")
+                .get(0).getAsJsonObject();
+        assertEquals(400L * 1024L * 1024L,
+                invocation.get("childHeapPeakObservedBytes").getAsLong());
+        assertEquals(2, invocation.get("childGcCount").getAsInt());
+        assertEquals(12, invocation.get("childGcPauseMillis").getAsLong());
+        assertEquals(2, invocation.get("childHeapSampleCount").getAsInt());
     }
 
     @Test

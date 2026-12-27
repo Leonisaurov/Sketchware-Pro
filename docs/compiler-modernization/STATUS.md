@@ -1471,9 +1471,17 @@ public-domain) notices are present for the PoC.
   to its returned error. `ResourceCompiler.link()` checks both error output and exit status, then
   validates the app package's `R.java` exists before Java compilation. This should report a direct
   AAPT2/link output failure rather than a cascade of unresolved resource symbols.
-- **Regression:** Added a local unit test where a child shell exits nonzero without stderr. Android
-  unit tests and the API 26 constrained run still require CI; no fallback or resource-link success
-  is claimed until those pass.
-- **Next:** Push and run compiler-modernization CI. If the direct check reports missing `R.java`,
-  inspect AAPT2 arguments, exit code, and manifest/resource inputs before changing compiler policy;
-  once this phase passes, continue with actual pre-JAR rejection and functional D8 fallback.
+- **Remote evidence:** Run `52031304069` passed Android build/unit tests, R8 worker instrumentation,
+  and ART/HotSpot ProjectBuilder integration. Its API 26 constrained run reported AAPT2 exit code
+  `159` with no stderr, no package `R.java`, no policy decisions, and no compiler invocations. The
+  backend tests now confirm API 26 AAPT2 is incompatible in this environment; it produced no memory
+  fallback evidence. No signal-cause guess is claimed.
+- **Regression:** Added a local unit test where a child shell exits nonzero without stderr. The next
+  constrained run moves back to API 35 and allocates/touches 256 MiB in the instrumentation process,
+  requiring measured PSS growth, measured guest `MemAvailable` reduction, ProjectBuilder pre-JAR
+  admission rejection, and the normal D8/APK product checks. This is measured injected system
+  pressure, distinct from a low-RAM physical device.
+- **Next:** Push and run compiler-modernization CI. If the API 35 pressure test cannot reserve the
+  measured memory, adjust only its bounded allocation after reviewing process PSS/guest availability;
+  do not alter policy thresholds. Then verify end-to-end D8 output and continue with
+  child/cgroup telemetry, sampler overhead, and concurrency/reservation lifecycle evidence.

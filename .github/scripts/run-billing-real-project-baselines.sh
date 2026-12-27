@@ -86,15 +86,9 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   else
     guest_mem_available_bytes=null
   fi
-  if [[ "$expect_d8_fallback" == true ]] \
-      && ((guest_mem_total_bytes > 1792 * 1024 * 1024)); then
-    echo "Constrained fallback run requested a 1.5-GiB emulator, but guest MemTotal is " \
-      "$guest_mem_total_kib KiB; refusing to label this a low-memory experiment." >&2
-    exit 1
-  fi
   if [[ "$run_index" -eq 1 ]]; then
     if [[ "$expect_d8_fallback" == true ]]; then
-      run_temperature=constrained_memory_fresh_emulator_and_project_workspace
+      run_temperature=measured_process_pressure_fresh_api_35_emulator
     else
       run_temperature=cold_fresh_emulator_and_project_workspace
     fi
@@ -114,7 +108,8 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "cacheConfiguration": "$cache_configuration",
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
-  "requestedEmulatorMemoryMiB": $([[ "$expect_d8_fallback" == true ]] && printf 1536 || printf null),
+  "requestedEmulatorMemoryMiB": null,
+  "requestedMemoryPressureBytes": $([[ "$expect_d8_fallback" == true ]] && printf 268435456 || printf null),
   "deviceApiLevel": $device_api_level,
   "guestMemTotalBytes": $guest_mem_total_bytes,
   "guestMemAvailableBytes": $guest_mem_available_bytes,
@@ -190,9 +185,12 @@ if expected_d8_fallback:
     counts = observability["compilerInvocationCounts"]
     assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
     assert counts.get("hotspotR8", 0) == 0
-    assert metadata["requestedEmulatorMemoryMiB"] == 1536
-    assert metadata["deviceApiLevel"] == 26
-    assert metadata["guestMemTotalBytes"] <= 1792 * 1024 * 1024
+    assert metadata["deviceApiLevel"] == 35
+    pressure = result["memoryPressure"]
+    assert pressure["requestedBytes"] == metadata["requestedMemoryPressureBytes"]
+    assert pressure["allocatedBytes"] == pressure["requestedBytes"]
+    assert pressure["processPssIncreaseBytes"] >= 192 * 1024 * 1024
+    assert pressure["availableMemoryDropBytes"] >= 96 * 1024 * 1024
     pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]
         if decision["stage"] == "project_builder_r8_pre_jar")

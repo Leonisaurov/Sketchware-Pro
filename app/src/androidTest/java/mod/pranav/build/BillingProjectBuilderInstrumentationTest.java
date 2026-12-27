@@ -5,8 +5,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Debug;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.util.Log;
@@ -73,6 +75,7 @@ public final class BillingProjectBuilderInstrumentationTest {
             "e34417adc19bdc6038f648b89fef41dfd83bef08a7d7696436dc3ea13a344104";
     private static final long RESTORE_TIMEOUT_MS = 60_000;
     private static final long BUILD_TIMEOUT_MS = 15 * 60_000;
+    private static volatile byte[][] constrainedMemoryPressure;
 
     @Test
     public void restoresBillingSnapshotAndBuildsThroughDesignActivity() throws Exception {
@@ -95,12 +98,6 @@ public final class BillingProjectBuilderInstrumentationTest {
                         || R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend));
         assertFalse("Memory-constrained fallback validation requires the ART backend",
                 expectD8Fallback && !R8BackendFactory.ORIGINAL_ART.equals(requestedBackend));
-        BuildMemoryBudgetPolicy.Budget memoryBudgetBeforeBuild = null;
-        if (expectD8Fallback) {
-            memoryBudgetBeforeBuild = BuildMemoryBudgetManager.estimate(context);
-            Log.i(TAG, "BILLING_INSTRUMENTATION_PROCESS_BUDGET_SNAPSHOT="
-                    + BuildMemoryBudgetManager.describe(memoryBudgetBeforeBuild));
-        }
         Assume.assumeTrue("HotSpot integration requires the runtime-enabled CI variant",
                 !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
                         || pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
@@ -246,12 +243,21 @@ public final class BillingProjectBuilderInstrumentationTest {
         compileErrorSaver.deleteSavedLogs();
         assertFalse("Stale compile log was not cleared before the real build",
                 compileErrorSaver.logFileExists());
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
-        long preparationDurationMillis = SystemClock.elapsedRealtime()
-                - preparationStartedMillis;
-
-        File observabilityFile = awaitTerminalObservability(observabilityDirectory,
-                previousObservabilityFiles, BUILD_TIMEOUT_MS);
+        JSONObject memoryPressureEvidence = expectD8Fallback
+                ? applyMeasuredMemoryPressure(context, 256) : null;
+        if (memoryPressureEvidence != null) {
+            Log.i(TAG, "BILLING_MEMORY_PRESSURE=" + memoryPressureEvidence);
+        }
+        long preparationDurationMillis;
+        File observabilityFile;
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(runButton::performClick);
+            preparationDurationMillis = SystemClock.elapsedRealtime() - preparationStartedMillis;
+            observabilityFile = awaitTerminalObservability(observabilityDirectory,
+                    previousObservabilityFiles, BUILD_TIMEOUT_MS);
+        } finally {
+            releaseMeasuredMemoryPressure();
+        }
         JSONObject observability = new JSONObject(new String(
                 Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
         String buildStatus = observability.getJSONObject("buildResult").getString("status");
@@ -269,22 +275,7 @@ public final class BillingProjectBuilderInstrumentationTest {
                 .put("shrink", projectProguard.isShrinkEnabled())
                 .put("obfuscate", projectProguard.isObfuscateEnabled())
                 .put("optimize", projectProguard.isOptimizeEnabled()));
-        if (memoryBudgetBeforeBuild != null) {
-            result.put("instrumentationProcessBudgetSnapshot", new JSONObject()
-                    .put("pressure", memoryBudgetBeforeBuild.pressure.name())
-                    .put("limitingFactor", memoryBudgetBeforeBuild.limitingFactor.name())
-                    .put("totalMemoryBytes", memoryBudgetBeforeBuild.totalMemoryBytes)
-                    .put("availableMemoryBytes", memoryBudgetBeforeBuild.availableMemoryBytes)
-                    .put("systemReserveBytes", memoryBudgetBeforeBuild.systemReserveBytes)
-                    .put("outsideHeapEstimateBytes",
-                            memoryBudgetBeforeBuild.outsideHeapEstimateBytes)
-                    .put("physicalHeapBudgetBytes",
-                            memoryBudgetBeforeBuild.physicalHeapBudgetBytes)
-                    .put("recommendedHeapCeilingBytes",
-                            memoryBudgetBeforeBuild.recommendedHeapCeilingBytes)
-                    .put("recommendedWorkers", memoryBudgetBeforeBuild.recommendedWorkers)
-                    .put("mayStartCompilation", memoryBudgetBeforeBuild.mayStartCompilation));
-        }
+        if (memoryPressureEvidence != null) result.put("memoryPressure", memoryPressureEvidence);
         result.put("inputArchive", new JSONObject()
                 .put("name", ARCHIVE_NAME)
                 .put("sha256", archiveDigest)
@@ -368,6 +359,16 @@ public final class BillingProjectBuilderInstrumentationTest {
             JSONObject compilerInvocationCounts =
                     observability.getJSONObject("compilerInvocationCounts");
             if (expectD8Fallback) {
+                assertTrue("Instrumentation memory allocation did not measurably raise process PSS",
+                        memoryPressureEvidence.getLong("processPssIncreaseBytes")
+                                >= 192L * 1024 * 1024);
+                assertTrue("Instrumentation memory allocation did not reduce available RAM",
+                        memoryPressureEvidence.getLong("availableMemoryDropBytes")
+                                >= 96L * 1024 * 1024);
+                Log.i(TAG, "BILLING_MEMORY_PRESSURE=VERIFIED pssIncreaseBytes="
+                        + memoryPressureEvidence.getLong("processPssIncreaseBytes")
+                        + " availableMemoryDropBytes="
+                        + memoryPressureEvidence.getLong("availableMemoryDropBytes"));
                 assertTrue("Memory rejection did not run D8",
                         compilerInvocationCounts.optInt("d8") > 0);
                 assertEquals("R8 ran despite memory admission rejection", 0,
@@ -592,6 +593,63 @@ public final class BillingProjectBuilderInstrumentationTest {
                 }
             }
         }
+    }
+
+    private static JSONObject applyMeasuredMemoryPressure(Context context, int mebibytes)
+            throws JSONException {
+        ActivityManager activityManager = (ActivityManager) context.getSystemService(
+                Context.ACTIVITY_SERVICE);
+        if (activityManager == null) throw new IllegalStateException("ActivityManager unavailable");
+        ActivityManager.MemoryInfo before = new ActivityManager.MemoryInfo();
+        activityManager.getMemoryInfo(before);
+        long processPssBeforeKb = Math.max(0, Debug.getPss());
+
+        int chunkBytes = 16 * 1024 * 1024;
+        int chunkCount = Math.max(1, mebibytes / 16);
+        byte[][] allocations = new byte[chunkCount][];
+        long allocatedBytes = 0;
+        for (int i = 0; i < allocations.length; i++) {
+            byte[] chunk = new byte[chunkBytes];
+            for (int offset = 0; offset < chunk.length; offset += 4096) {
+                chunk[offset] = 1;
+            }
+            allocations[i] = chunk;
+            allocatedBytes += chunk.length;
+        }
+        constrainedMemoryPressure = allocations;
+
+        ActivityManager.MemoryInfo after = new ActivityManager.MemoryInfo();
+        long processPssAfterKb = processPssBeforeKb;
+        long deadline = SystemClock.elapsedRealtime() + 5_000;
+        do {
+            activityManager.getMemoryInfo(after);
+            processPssAfterKb = Math.max(0, Debug.getPss());
+            long pssIncreaseBytes = Math.max(0, processPssAfterKb - processPssBeforeKb) * 1024;
+            long availableDropBytes = Math.max(0, before.availMem - after.availMem);
+            if (pssIncreaseBytes >= 192L * 1024 * 1024
+                    && availableDropBytes >= 96L * 1024 * 1024) break;
+            SystemClock.sleep(250);
+        } while (SystemClock.elapsedRealtime() < deadline);
+
+        long processPssIncreaseBytes = Math.max(0, processPssAfterKb - processPssBeforeKb) * 1024;
+        long availableDropBytes = Math.max(0, before.availMem - after.availMem);
+        return new JSONObject()
+                .put("method", "touched_instrumentation_process_byte_arrays")
+                .put("requestedBytes", (long) mebibytes * 1024 * 1024)
+                .put("allocatedBytes", allocatedBytes)
+                .put("processPssBeforeBytes", processPssBeforeKb * 1024)
+                .put("processPssAfterBytes", processPssAfterKb * 1024)
+                .put("processPssIncreaseBytes", processPssIncreaseBytes)
+                .put("availableMemoryBeforeBytes", before.availMem)
+                .put("availableMemoryAfterBytes", after.availMem)
+                .put("availableMemoryDropBytes", availableDropBytes)
+                .put("totalMemoryBytes", before.totalMem)
+                .put("instrumentationHeapLimitBytes", Runtime.getRuntime().maxMemory());
+    }
+
+    private static void releaseMeasuredMemoryPressure() {
+        constrainedMemoryPressure = null;
+        System.gc();
     }
 
     private static File awaitTerminalObservability(File directory, Set<String> previous,

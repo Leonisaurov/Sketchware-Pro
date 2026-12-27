@@ -1,0 +1,23 @@
+diff --git a/src/main/java/com/android/tools/r8/threading/TaskCollection.java b/src/main/java/com/android/tools/r8/threading/TaskCollection.java
+--- a/src/main/java/com/android/tools/r8/threading/TaskCollection.java
++++ b/src/main/java/com/android/tools/r8/threading/TaskCollection.java
+@@ -218,12 +218,18 @@
+    public final void removeCompletedFutures() throws ExecutionException {
+-    List<Future<T>> pendingFutures = new ArrayList<>();
++    int pendingCount = 0;
++    for (Future<T> future : futures) {
++      if (!future.isDone()) {
++        pendingCount++;
++      }
++    }
++    List<Future<T>> pendingFutures = new ArrayList<>(pendingCount);
+     for (Future<T> future : futures) {
+       if (future.isDone()) {
+         Futures.getDone(future);
+       } else {
+         pendingFutures.add(future);
+       }
+     }
+     futures = pendingFutures;
+   }
+ }

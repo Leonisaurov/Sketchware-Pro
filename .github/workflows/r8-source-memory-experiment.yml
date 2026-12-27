@@ -1,6 +1,12 @@
 name: R8 source memory experiment
 
 on:
+  push:
+    branches:
+      - feat/compiler-modernization
+    paths:
+      - .github/workflows/r8-source-memory-experiment.yml
+      - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
   workflow_dispatch:
     inputs:
       sizes:
@@ -16,6 +22,7 @@ on:
         options:
           - "0001-programmethodset-presizing.patch"
           - "0002-callgraph-removed-node-list.patch"
+          - "0003-taskcollection-exact-pending-capacity.patch"
       shapes:
         description: Comma-separated graph shapes; deep must be explicitly requested
         required: true
@@ -113,15 +120,15 @@ jobs:
 
       - name: Apply isolated candidate and build experimental R8
         env:
-          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0001-programmethodset-presizing.patch' }}
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0003-taskcollection-exact-pending-capacity.patch' }}
         run: |
           set -euo pipefail
           source_dir="$RUNNER_TEMP/r8-9.4.26"
           patch="$GITHUB_WORKSPACE/tools/r8-memory-lab/patches/$R8_PATCH_FILE"
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          git -C "$source_dir" apply --check "$patch"
-          git -C "$source_dir" apply "$patch"
+          awk '1' "$patch" | git -C "$source_dir" apply --check -
+          awk '1' "$patch" | git -C "$source_dir" apply -
           git -C "$source_dir" diff --check
           git -C "$source_dir" diff > build/r8-source-memory/candidate.patch
           (cd "$source_dir" && ./tools/gradle.py clean r8)
@@ -135,13 +142,19 @@ jobs:
           printf 'PATCH_FILE=%s\n' "$R8_PATCH_FILE" \
             >> build/r8-source-memory/source-metadata.txt
 
-      - name: Run official non-internal call-graph tests against experimental source
+      - name: Run official non-internal tests against experimental source
+        env:
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0003-taskcollection-exact-pending-capacity.patch' }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_11_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           cd "$RUNNER_TEMP/r8-9.4.26"
-          ./tools/test.py --no_internal CallGraph
+          if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" ]]; then
+            ./tools/test.py --no_internal
+          else
+            ./tools/test.py --no_internal CallGraph
+          fi
 
       - name: Compare identical workloads on both source builds
         env:

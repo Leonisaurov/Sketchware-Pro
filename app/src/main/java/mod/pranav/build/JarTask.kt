@@ -9,9 +9,11 @@ import java.util.jar.Attributes
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
+import java.util.zip.ZipFile
 
 object JarBuilder {
-    fun generateJar(classes: File) {
+    fun generateJar(classes: File): Int {
+        var classFileCount = 0
         JarOutputStream(FileOutputStream(File(classes.parent, "classes.jar"))).use { out ->
             val manifestEntry = JarEntry("META-INF/MANIFEST.MF")
             manifestEntry.time = 0L
@@ -22,9 +24,21 @@ object JarBuilder {
             val files = classes.listFiles()
             if (files != null) {
                 for (clazz in files.sortedBy { it.name }) {
-                    add(classes.path, clazz, out)
+                    classFileCount += add(classes.path, clazz, out)
                 }
             }
+        }
+        return classFileCount
+    }
+
+    fun countClassEntries(jarFile: File): Int {
+        return ZipFile(jarFile).use { jar ->
+            var classFileCount = 0
+            val entries = jar.entries()
+            while (entries.hasMoreElements()) {
+                if (entries.nextElement().name.endsWith(".class")) classFileCount++
+            }
+            classFileCount
         }
     }
 
@@ -34,7 +48,7 @@ object JarBuilder {
         return manifest
     }
 
-    private fun add(parentPath: String, source: File, target: JarOutputStream) {
+    private fun add(parentPath: String, source: File, target: JarOutputStream): Int {
         var name = source.path.substring(parentPath.length + 1)
         if (source.isDirectory) {
             if (name.isNotEmpty()) {
@@ -46,14 +60,16 @@ object JarBuilder {
                 target.putNextEntry(entry)
                 target.closeEntry()
             }
+            var classFileCount = 0
             for (nestedFile in source.listFiles()!!.sortedBy { it.name }) {
-                add(parentPath, nestedFile, target)
+                classFileCount += add(parentPath, nestedFile, target)
             }
-            return
+            return classFileCount
         }
         val entry = JarEntry(name)
         entry.time = 0L
         target.putNextEntry(entry)
+        var classFileAdded = false
         try {
             BufferedInputStream(FileInputStream(source)).use { `in` ->
                 val buffer = ByteArray(1024)
@@ -63,9 +79,11 @@ object JarBuilder {
                     target.write(buffer, 0, count)
                 }
             }
+            classFileAdded = name.endsWith(".class")
         } catch (e: IOException) {
             e.printStackTrace()
         }
         target.closeEntry()
+        return if (classFileAdded) 1 else 0
     }
 }

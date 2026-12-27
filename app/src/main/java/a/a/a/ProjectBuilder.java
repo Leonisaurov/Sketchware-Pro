@@ -117,6 +117,7 @@ public class ProjectBuilder {
     private final File aapt2Binary;
     private final Context context;
     private volatile CompilerBackend activeR8Backend;
+    private volatile Thread r8AdmissionThread;
     private volatile BuildDiagnostics lastR8Diagnostics;
     public BuildSettings build_settings;
     public yq yq;
@@ -353,6 +354,36 @@ public class ProjectBuilder {
                     BuildMemoryBudgetPolicy.Budget budget) {
                 withBuildObservability(observability -> {
                     observability.recordMemoryBudgetDecision(stage, budget);
+                    observability.flush();
+                });
+            }
+
+            @Override
+            public void onCompilerProcessMemorySample(long processId,
+                    long processStartTimeTicks, long elapsedNanos, long rssBytes, long pssKb,
+                    String pssSource, long parentPssKb, long availableMemoryBytes,
+                    long sampleCollectionNanos, String unavailableReason) {
+                withBuildObservability(observability -> {
+                    observability.recordChildCompilerMemorySample(processId,
+                            processStartTimeTicks, elapsedNanos, rssBytes, pssKb, pssSource,
+                            parentPssKb,
+                            availableMemoryBytes, sampleCollectionNanos, unavailableReason);
+                    observability.flush();
+                });
+            }
+
+            @Override
+            public void onCompilerProcessMemorySampleCallback(long callbackDurationNanos) {
+                withBuildObservability(observability ->
+                        observability.recordChildCompilerSamplingCallback(callbackDurationNanos));
+            }
+
+            @Override
+            public void onCompilerProcessExited(long processId, long processStartTimeTicks,
+                    int exitCode) {
+                withBuildObservability(observability -> {
+                    observability.recordChildCompilerProcessExit(processId,
+                            processStartTimeTicks, exitCode);
                     observability.flush();
                 });
             }
@@ -1535,6 +1566,26 @@ public class ProjectBuilder {
     }
 
     public void runR8() throws IOException {
+        Thread requestThread = Thread.currentThread();
+        r8AdmissionThread = requestThread;
+        try {
+            try (BuildMemoryBudgetManager.CompilationLease ignored =
+                         BuildMemoryBudgetManager.acquireR8Compilation()) {
+                if (requestThread.isInterrupted()) {
+                    throw new IOException("R8 compilation was cancelled while waiting for the build slot");
+                }
+                runR8WithCompilationLease();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("R8 compilation was cancelled while waiting for the build slot",
+                        interrupted);
+            }
+        } finally {
+            if (r8AdmissionThread == requestThread) r8AdmissionThread = null;
+        }
+    }
+
+    private void runR8WithCompilationLease() throws IOException {
         long savedTimeMillis = System.currentTimeMillis();
 
         long requestPreparationStartedNanos = System.nanoTime();
@@ -1586,49 +1637,83 @@ public class ProjectBuilder {
         } finally {
             recordBuildPhaseDuration("r8RequestPreparation", requestPreparationStartedNanos);
         }
+        final String[] libraryFilesForStats = request.getLibraryFiles();
         withBuildObservability(observability -> observability.recordDependencyPathStatistics(
-                request.getLibraryFiles()));
+                libraryFilesForStats));
         String r8Backend = proguard.getR8Backend();
+        boolean hotspotRuntimePackaged = pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED;
         if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
-                && !pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED) {
+                && !hotspotRuntimePackaged) {
             LogUtil.w(TAG, "HotSpot runtime is not packaged; using the original ART backend");
             r8Backend = R8BackendFactory.ORIGINAL_ART;
         }
+        BuildMemoryBudgetPolicy.Budget artBudget = null;
+        BuildMemoryBudgetPolicy.Budget hotspotBudget = null;
+        BuildMemoryBudgetPolicy.Budget inputPreparationBudget;
+        String budgetFailure = null;
+        long memoryBudgetStartedNanos = System.nanoTime();
+        try {
+            if (!R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)) {
+                final BuildMemoryBudgetPolicy.Budget measuredArtBudget =
+                        BuildMemoryBudgetManager.estimate(context);
+                artBudget = measuredArtBudget;
+                withBuildObservability(observability -> {
+                    observability.recordMemoryBudgetDecision(
+                            "project_builder_r8_pre_jar", measuredArtBudget);
+                    observability.flush();
+                });
+            }
+            boolean artRejected = artBudget != null
+                    && !BuildMemoryBudgetPolicy.allowsCompilationToStart(artBudget);
+            if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
+                    || (R8BackendFactory.ORIGINAL_ART.equals(r8Backend) && artRejected
+                    && hotspotRuntimePackaged)) {
+                boolean hotspotIs64Bit = "arm64-v8a".equals(
+                        pro.sketchware.BuildConfig.HOTSPOT_ABI)
+                        || "x86_64".equals(pro.sketchware.BuildConfig.HOTSPOT_ABI);
+                final BuildMemoryBudgetPolicy.Budget measuredHotspotBudget =
+                        BuildMemoryBudgetManager.estimateHotSpot(context,
+                                proguard.getHotSpotHeapLimitBytes(), hotspotIs64Bit);
+                hotspotBudget = measuredHotspotBudget;
+                withBuildObservability(observability -> {
+                    observability.recordMemoryBudgetDecision(
+                            "project_builder_hotspot_r8_pre_jar", measuredHotspotBudget);
+                    observability.flush();
+                });
+            }
+            r8Backend = R8BackendFactory.selectForMemoryBudget(r8Backend,
+                    hotspotRuntimePackaged, artBudget, hotspotBudget);
+            inputPreparationBudget = R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
+                    ? hotspotBudget : artBudget;
+        } catch (RuntimeException memoryError) {
+            inputPreparationBudget = null;
+            budgetFailure = "R8 admission measurements were unavailable: "
+                    + memoryError.getClass().getSimpleName();
+        } finally {
+            recordBuildPhaseDuration("r8InputBudgetPreflight", memoryBudgetStartedNanos);
+        }
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IOException("R8 compilation was cancelled during memory admission");
+        }
         CompilerBackend backend = R8BackendFactory.create(context, r8Backend,
                 proguard.getHotSpotHeapLimitBytes());
-        activeR8Backend = backend;
         final String selectedBackend = r8Backend;
         withBuildObservability(observability -> observability.setBackend(selectedBackend));
         LogUtil.d(TAG, "R8 backend=" + r8Backend);
-        BuildMemoryBudgetPolicy.Budget inputPreparationBudget = null;
         try {
-            if (R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)) {
-                LogUtil.d(TAG, BuildMemoryBudgetManager.describe(context));
-            } else {
-                long memoryBudgetStartedNanos = System.nanoTime();
-                try {
-                    BuildMemoryBudgetPolicy.Budget estimatedBudget =
-                            BuildMemoryBudgetManager.estimate(context);
-                    inputPreparationBudget = estimatedBudget;
-                    withBuildObservability(observability -> {
-                        observability.recordMemoryBudgetDecision(
-                                "project_builder_r8_pre_jar", estimatedBudget);
-                        observability.flush();
-                    });
-                    LogUtil.d(TAG, BuildMemoryBudgetManager.describe(inputPreparationBudget));
-                } finally {
-                    recordBuildPhaseDuration("r8InputBudgetPreflight", memoryBudgetStartedNanos);
-                }
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IOException("R8 compilation was cancelled before JAR generation");
             }
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (inputPreparationBudget != null
-                    && !BuildMemoryBudgetPolicy.allowsCompilationToStart(inputPreparationBudget)) {
+            if (inputPreparationBudget == null
+                    || !BuildMemoryBudgetPolicy.allowsCompilationToStart(inputPreparationBudget)) {
                 int requestedWorkers = request.getWorkerCount();
                 int configuredWorkers = BuildMemoryBudgetPolicy.limitWorkers(requestedWorkers,
-                        inputPreparationBudget.recommendedWorkers);
-                String message = "ART R8 was not started: system memory pressure="
+                        inputPreparationBudget == null
+                                ? 1 : inputPreparationBudget.recommendedWorkers);
+                String compilerName = R8BackendFactory.EMBEDDED_HOTSPOT.equals(r8Backend)
+                        ? "HotSpot" : "ART";
+                String message = budgetFailure != null ? budgetFailure
+                        : compilerName + " R8 was not started: system memory pressure="
                         + inputPreparationBudget.pressure + ", available="
                         + inputPreparationBudget.availableMemoryBytes + " bytes, recommended heap "
                         + "ceiling=" + inputPreparationBudget.recommendedHeapCeilingBytes + " bytes";
@@ -1639,10 +1724,30 @@ public class ProjectBuilder {
             }
             long inputStartedNanos = startBuildPhase("inputPreparation");
             try {
-                JarBuilder.INSTANCE.generateJar(new File(yq.compiledClassesPath));
+                int programClassCount = JarBuilder.INSTANCE.generateJar(
+                        new File(yq.compiledClassesPath));
+                try {
+                    String projectClassesJarPath = new File(yq.compiledClassesPath + ".jar")
+                            .getCanonicalPath();
+                    for (String inputFile : request.getInputFiles()) {
+                        File programJar = new File(inputFile);
+                        if (!projectClassesJarPath.equals(programJar.getCanonicalPath())) {
+                            programClassCount += JarBuilder.INSTANCE.countClassEntries(programJar);
+                        }
+                    }
+                } catch (IOException | RuntimeException countError) {
+                    programClassCount = -1;
+                    LogUtil.w(TAG, "Could not count all R8 program classes: "
+                            + countError.getClass().getSimpleName());
+                }
+                request = request.withProgramClassCount(programClassCount);
             } finally {
                 finishBuildPhase("inputPreparation", inputStartedNanos);
             }
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IOException("R8 compilation was cancelled after JAR generation");
+            }
+            activeR8Backend = backend;
             CompilationResult result = backend.compile(request, createCompilerListener());
             BuildDiagnostics diagnostics = result.getDiagnostics();
             lastR8Diagnostics = diagnostics;
@@ -1696,7 +1801,12 @@ public class ProjectBuilder {
 
     public void cancelR8Compilation() {
         CompilerBackend backend = activeR8Backend;
-        if (backend != null) backend.cancel();
+        if (backend != null) {
+            backend.cancel();
+            return;
+        }
+        Thread admissionThread = r8AdmissionThread;
+        if (admissionThread != null) admissionThread.interrupt();
     }
 
     public BuildDiagnostics getLastR8Diagnostics() {

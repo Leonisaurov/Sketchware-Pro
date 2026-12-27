@@ -74,6 +74,9 @@ public final class BuildObservability {
     private final JsonObject apkInventory = new JsonObject();
     private final JsonArray compilerInvocations = new JsonArray();
     private final JsonArray memorySamples = new JsonArray();
+    private final JsonArray childMemorySamples = new JsonArray();
+    private final JsonArray childProcessIdentities = new JsonArray();
+    private final JsonArray childProcessLifecycleEvents = new JsonArray();
     private final JsonArray memoryBudgetDecisions = new JsonArray();
     private final JsonArray dexFiles = new JsonArray();
     private final JsonArray packagedDexFiles = new JsonArray();
@@ -84,6 +87,11 @@ public final class BuildObservability {
     private long maxObservedBoundaryRssBytes = UNAVAILABLE;
     private long maxObservedBoundaryHeapBytes = UNAVAILABLE;
     private long maxObservedBoundaryPssKb = UNAVAILABLE;
+    private long maxSampledChildRssBytes = UNAVAILABLE;
+    private long maxSampledChildPssKb = UNAVAILABLE;
+    private long maxSampledProcessTreePssKb = UNAVAILABLE;
+    private long minSampledAvailableMemoryBytes = UNAVAILABLE;
+    private String lastChildProcessIdentity;
     private int cacheHits;
     private int cacheMisses;
     private int reusedResults;
@@ -136,6 +144,39 @@ public final class BuildObservability {
         child.add("heapUsedBytes", JsonNull.INSTANCE);
         child.add("maxObservedBoundaryRssBytes", JsonNull.INSTANCE);
         child.add("maxObservedBoundaryHeapUsedBytes", JsonNull.INSTANCE);
+        child.addProperty("samplingMode", "one_second_sampled_maximum");
+        child.addProperty("samplingIntervalMillis", 1000);
+        child.addProperty("pssAccounting", "parent plus child PSS; shared memory proportionally apportioned");
+        child.addProperty("rssAccounting", "per process only; RSS values are not summed");
+        child.addProperty("processIdentitySource", "/proc/<pid>/stat starttime");
+        child.addProperty("sampleCount", 0);
+        child.add("processIdentities", childProcessIdentities);
+        child.add("processLifecycleEvents", childProcessLifecycleEvents);
+        child.add("samples", childMemorySamples);
+        child.add("maxSampledRssBytes", JsonNull.INSTANCE);
+        child.add("maxSampledPssKb", JsonNull.INSTANCE);
+        child.add("maxSampledProcessTreePssKb", JsonNull.INSTANCE);
+        child.add("minSampledAvailableMemoryBytes", JsonNull.INSTANCE);
+        JsonObject samplingOverhead = new JsonObject();
+        samplingOverhead.addProperty("measurementMode",
+                "observed_proc_collection_and_parent_callback_duration");
+        samplingOverhead.addProperty("sampleCollectionCount", 0);
+        samplingOverhead.addProperty("sampleCollectionNanosTotal", 0L);
+        samplingOverhead.add("sampleCollectionNanosMax", JsonNull.INSTANCE);
+        samplingOverhead.addProperty("callbackCount", 0);
+        samplingOverhead.addProperty("callbackNanosTotal", 0L);
+        samplingOverhead.add("callbackNanosMax", JsonNull.INSTANCE);
+        child.add("samplingOverhead", samplingOverhead);
+        child.add("nativeMemoryBytes", JsonNull.INSTANCE);
+        child.addProperty("nativeMemoryAvailability", "not separately measurable by proc sampling");
+        JsonObject hotspotGc = new JsonObject();
+        hotspotGc.addProperty("samplingMode", "garbage_collection_events_not_continuous");
+        hotspotGc.add("collectionCount", JsonNull.INSTANCE);
+        hotspotGc.add("pauseTimeMillis", JsonNull.INSTANCE);
+        hotspotGc.add("heapEventSampleCount", JsonNull.INSTANCE);
+        hotspotGc.add("maxPreCollectionHeapBytes", JsonNull.INSTANCE);
+        hotspotGc.addProperty("availability", "awaiting_child_GC_log");
+        child.add("hotspotGc", hotspotGc);
         memory.add("childCompilerProcess", child);
         JsonObject gc = new JsonObject();
         gc.add("countDelta", JsonNull.INSTANCE);
@@ -369,6 +410,26 @@ public final class BuildObservability {
                 metrics.childElapsedMillis, metrics.compilerVersion,
                 metrics.compactHeadersConfigured, metrics.childHeapConfiguredBytes,
                 metrics.failureCategory);
+        if (metrics.garbageCollectorConfigured != null && compilerInvocations.size() > 0) {
+            compilerInvocations.get(compilerInvocations.size() - 1).getAsJsonObject()
+                    .addProperty("jvmGarbageCollectorConfigured",
+                            metrics.garbageCollectorConfigured);
+        }
+        if (metrics.compiler != null && metrics.compiler.startsWith("hotspot")) {
+            JsonObject childGc = memory.getAsJsonObject("childCompilerProcess")
+                    .getAsJsonObject("hotspotGc");
+            if (metrics.childGcCount == null) {
+                childGc.addProperty("availability", "GC_log_unavailable_or_no_events_observed");
+            } else {
+                childGc.addProperty("availability", "GC_event_samples_not_continuous");
+                addToNullableLong(childGc, "collectionCount", metrics.childGcCount);
+                addToNullableLong(childGc, "pauseTimeMillis", metrics.childGcPauseMillis);
+                addToNullableLong(childGc, "heapEventSampleCount", metrics.childHeapSampleCount);
+                updateSampledMaximum(childGc, "maxPreCollectionHeapBytes",
+                        metrics.childHeapPeakObservedBytes == null
+                                ? UNAVAILABLE : metrics.childHeapPeakObservedBytes);
+            }
+        }
         if (metrics.compilerVersion != null) {
             if (metrics.compiler != null && metrics.compiler.startsWith("d8")) {
                 record.getAsJsonObject("toolchainVersions").addProperty(
@@ -539,12 +600,109 @@ public final class BuildObservability {
                 nativeHeapAllocatedBytes);
     }
 
+    public synchronized void recordChildCompilerMemorySample(long processId,
+            long processStartTimeTicks, long elapsedNanos, long rssBytes, long pssKb,
+            String pssSource, long parentPssKb, long availableMemoryBytes,
+            long sampleCollectionNanos,
+            String unavailableReason) {
+        JsonObject child = memory.getAsJsonObject("childCompilerProcess");
+        JsonObject sample = new JsonObject();
+        sample.addProperty("processId", processId);
+        putNullable(sample, "processStartTimeTicks", nullableLong(processStartTimeTicks));
+        sample.addProperty("elapsedNanos", Math.max(0, elapsedNanos));
+        putNullable(sample, "rssBytes", nullableLong(rssBytes));
+        putNullable(sample, "pssKb", nullableLong(pssKb));
+        putNullable(sample, "pssMeasurementSource", pssSource);
+        putNullable(sample, "parentPssKb", nullableLong(parentPssKb));
+        long processTreePssKb = pssKb >= 0 && parentPssKb >= 0
+                ? pssKb + parentPssKb : UNAVAILABLE;
+        putNullable(sample, "processTreePssKb", nullableLong(processTreePssKb));
+        putNullable(sample, "availableMemoryBytes", nullableLong(availableMemoryBytes));
+        sample.addProperty("sampleCollectionNanos", Math.max(0, sampleCollectionNanos));
+        putNullable(sample, "unavailableReason", unavailableReason);
+        childMemorySamples.add(sample);
+        child.addProperty("sampleCount", childMemorySamples.size());
+        JsonObject samplingOverhead = child.getAsJsonObject("samplingOverhead");
+        addToNullableLong(samplingOverhead, "sampleCollectionCount", 1);
+        addToNullableLong(samplingOverhead, "sampleCollectionNanosTotal",
+                Math.max(0, sampleCollectionNanos));
+        updateSampledMaximum(samplingOverhead, "sampleCollectionNanosMax",
+                Math.max(0, sampleCollectionNanos));
+
+        String identity = processId + ":" + processStartTimeTicks;
+        if (processStartTimeTicks > 0 && !identity.equals(lastChildProcessIdentity)) {
+            JsonObject processIdentity = new JsonObject();
+            processIdentity.addProperty("processId", processId);
+            processIdentity.addProperty("startTimeTicks", processStartTimeTicks);
+            processIdentity.addProperty("identitySource", "/proc/<pid>/stat starttime");
+            childProcessIdentities.add(processIdentity);
+            lastChildProcessIdentity = identity;
+        }
+        if (processId > 0) child.addProperty("processId", processId);
+        if (processStartTimeTicks > 0) {
+            child.addProperty("processStartTimeTicks", processStartTimeTicks);
+        }
+        if (rssBytes >= 0) {
+            child.addProperty("rssBytes", rssBytes);
+            maxSampledChildRssBytes = Math.max(maxSampledChildRssBytes, rssBytes);
+        }
+        if (pssKb >= 0) {
+            child.addProperty("pssKb", pssKb);
+            maxSampledChildPssKb = Math.max(maxSampledChildPssKb, pssKb);
+        }
+        if (processTreePssKb >= 0) {
+            maxSampledProcessTreePssKb = Math.max(maxSampledProcessTreePssKb,
+                    processTreePssKb);
+        }
+        if (availableMemoryBytes >= 0) {
+            child.addProperty("availableMemoryBytes", availableMemoryBytes);
+            minSampledAvailableMemoryBytes = minSampledAvailableMemoryBytes < 0
+                    ? availableMemoryBytes
+                    : Math.min(minSampledAvailableMemoryBytes, availableMemoryBytes);
+        }
+        putNullable(child, "maxSampledRssBytes", nullableLong(maxSampledChildRssBytes));
+        putNullable(child, "maxSampledPssKb", nullableLong(maxSampledChildPssKb));
+        putNullable(child, "maxSampledProcessTreePssKb",
+                nullableLong(maxSampledProcessTreePssKb));
+        putNullable(child, "minSampledAvailableMemoryBytes",
+                nullableLong(minSampledAvailableMemoryBytes));
+    }
+
+    public synchronized void recordChildCompilerSamplingCallback(long callbackDurationNanos) {
+        if (callbackDurationNanos < 0) return;
+        JsonObject samplingOverhead = memory.getAsJsonObject("childCompilerProcess")
+                .getAsJsonObject("samplingOverhead");
+        addToNullableLong(samplingOverhead, "callbackCount", 1);
+        addToNullableLong(samplingOverhead, "callbackNanosTotal", callbackDurationNanos);
+        updateSampledMaximum(samplingOverhead, "callbackNanosMax", callbackDurationNanos);
+    }
+
+    public synchronized void recordChildCompilerProcessExit(long processId,
+            long processStartTimeTicks, int exitCode) {
+        JsonObject event = new JsonObject();
+        event.addProperty("event", "process_exit");
+        event.addProperty("processId", processId);
+        putNullable(event, "processStartTimeTicks", nullableLong(processStartTimeTicks));
+        event.addProperty("exitCode", exitCode);
+        childProcessLifecycleEvents.add(event);
+        JsonObject child = memory.getAsJsonObject("childCompilerProcess");
+        child.addProperty("terminationObserved", true);
+        child.addProperty("exitCode", exitCode);
+    }
+
     private static void updateSampledMaximum(JsonObject sampling, String key, long value) {
         if (value < 0) return;
         JsonElement previous = sampling.get(key);
         if (previous == null || previous.isJsonNull() || value > previous.getAsLong()) {
             sampling.addProperty(key, value);
         }
+    }
+
+    private static void addToNullableLong(JsonObject object, String key, Number increment) {
+        if (increment == null || increment.longValue() < 0) return;
+        JsonElement previous = object.get(key);
+        long total = previous == null || previous.isJsonNull() ? 0 : previous.getAsLong();
+        object.addProperty(key, total + increment.longValue());
     }
 
     private void stopMemorySampling() {

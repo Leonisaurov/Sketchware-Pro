@@ -1,7 +1,9 @@
 package mod.pranav.build;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Looper;
+import android.os.Debug;
 
 import java.io.File;
 import java.io.IOException;
@@ -11,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import mod.pranav.hotspot.HotSpotProcessRunner;
 import mod.pranav.hotspot.HotSpotRuntimeInstaller;
@@ -18,7 +22,12 @@ import mod.pranav.hotspot.HotSpotRuntimeInstaller;
 public final class HotSpotCompilerBackend implements CompilerBackend {
     private static final long PROCESS_TIMEOUT_MINUTES = 30;
     private static final long MIB = 1024L * 1024L;
+    private static final long SERIAL_GC_MEASURED_HEAP_BYTES = 384L * MIB;
     private static final long RESULT_CACHE_MAX_BYTES = 128L * MIB;
+    private static final Pattern GC_PAUSE_PATTERN = Pattern.compile(
+            ".*?\\s([0-9]+(?:\\.[0-9]+)?[BKMG])->"
+                    + "([0-9]+(?:\\.[0-9]+)?[BKMG])\\(([0-9]+(?:\\.[0-9]+)?[BKMG])\\)"
+                    + "\\s+([0-9]+(?:\\.[0-9]+)?)(ms|s).*");
 
     private final Context context;
     private final long configuredHeapBytes;
@@ -163,12 +172,17 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             int[] attemptsStarted = {0};
             HotSpotRetryExecutor.Outcome retryOutcome = HotSpotRetryExecutor.execute(
                     effectiveRequest, staging, cancellationRequested::get, currentRequest -> {
+                            boolean useSerialGc = shouldUseSerialGc((long) heapMiB * MIB);
+                            File gcLogFile = new File(compilationRunDirectory,
+                                    "hotspot-gc-attempt-" + attemptsStarted[0] + ".log");
                             List<String> arguments = buildArguments(currentRequest,
-                                    compilationRuntime, staging, inlineRules, heapMiB);
+                                    compilationRuntime, staging, inlineRules, heapMiB,
+                                    useSerialGc, gcLogFile);
                             notifyProgress(listener, "Running R8 " + compilationRuntime.r8Version
                                     + (attemptsStarted[0] > 0
                                     ? " with the one-worker heap-pressure retry" : "")
-                                    + " in the HotSpot child process");
+                                    + " in the HotSpot child process; heap=" + heapMiB + " MiB, gc="
+                                    + (useSerialGc ? "Serial" : "G1"));
                             HotSpotProcessRunner runner = new HotSpotProcessRunner();
                             activeRunner = runner;
                             if (cancellationRequested.get()) runner.cancel();
@@ -188,6 +202,74 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                                             public void onChildStarted(long pid) {
                                                 notifyProgress(listener, "R8 HotSpot PID=" + pid);
                                             }
+
+                                            @Override
+                                            public void onChildMemorySample(
+                                                    HotSpotProcessRunner.MemorySample sample) {
+                                                long childPssKb = sample.pssKb;
+                                                String pssSource = childPssKb >= 0
+                                                        ? "proc_smaps_rollup" : "unavailable";
+                                                if (childPssKb < 0 && sample.processId > 0
+                                                        && sample.processId <= Integer.MAX_VALUE
+                                                        && HotSpotProcessRunner
+                                                        .isProcessIdentityCurrent(
+                                                                sample.processId,
+                                                                sample.startTimeTicks)) {
+                                                    try {
+                                                        ActivityManager activityManager =
+                                                                (ActivityManager) context
+                                                                        .getSystemService(
+                                                                                Context.ACTIVITY_SERVICE);
+                                                        if (activityManager != null) {
+                                                            Debug.MemoryInfo[] processMemory =
+                                                                    activityManager
+                                                                            .getProcessMemoryInfo(
+                                                                                    new int[]{
+                                                                                            (int) sample.processId
+                                                                                    });
+                                                            if (processMemory.length > 0) {
+                                                                childPssKb = Math.max(0,
+                                                                        processMemory[0]
+                                                                                .getTotalPss());
+                                                                pssSource =
+                                                                        "activity_manager_process_memory_info";
+                                                            }
+                                                        }
+                                                    } catch (Throwable ignored) {
+                                                    }
+                                                    if (childPssKb >= 0
+                                                            && !HotSpotProcessRunner
+                                                            .isProcessIdentityCurrent(
+                                                                    sample.processId,
+                                                                    sample.startTimeTicks)) {
+                                                        childPssKb = -1;
+                                                        pssSource = "unavailable";
+                                                    }
+                                                }
+                                                long parentPssKb = -1;
+                                                try {
+                                                    parentPssKb = Math.max(0, Debug.getPss());
+                                                } catch (Throwable ignored) {
+                                                }
+                                                notifyProcessMemorySample(listener, sample,
+                                                        childPssKb, pssSource, parentPssKb,
+                                                        sample.sampleCollectionNanos);
+                                            }
+
+                                            @Override
+                                            public void onChildMemorySampleCompleted(
+                                                    HotSpotProcessRunner.MemorySample sample,
+                                                    long callbackDurationNanos) {
+                                                notifyProcessMemorySampleCallback(listener,
+                                                        callbackDurationNanos);
+                                            }
+
+                                            @Override
+                                            public void onChildExited(long pid,
+                                                    long startTimeTicks, int exitCode) {
+                                                notifyProcessExited(listener, pid,
+                                                        startTimeTicks, exitCode);
+                                            }
                                         });
                             } catch (IOException | InterruptedException error) {
                                 notifyCompilerInvocation(listener,
@@ -199,7 +281,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                                                 (long) heapMiB * MIB,
                                                 error instanceof InterruptedException
                                                         ? BuildDiagnostics.CANCELLED
-                                                        : "child_process_error"));
+                                                        : "child_process_error",
+                                                readGcSummary(gcLogFile)));
                                 throw error;
                             }
                             long childElapsedNanos = System.nanoTime() - childStartedNanos;
@@ -213,7 +296,8 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
                                     compilationRuntime, staging, requestedWorkerCount,
                                     compilationCacheHitMetric,
                                     attemptsStarted[0], childElapsedNanos, processResult.exitCode,
-                                    (long) heapMiB * MIB, invocationFailureCategory));
+                                    (long) heapMiB * MIB, invocationFailureCategory,
+                                    readGcSummary(gcLogFile)));
                             attemptsStarted[0]++;
                             return new HotSpotRetryExecutor.ChildResult(processResult.exitCode,
                                     processResult.processId, processResult.cancelled,
@@ -319,9 +403,12 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
 
     private static List<String> buildArguments(CompilationRequest request,
             HotSpotRuntimeInstaller.RuntimeFiles runtime, CompilationFileStaging staging,
-            File inlineRules, int heapMiB) {
+            File inlineRules, int heapMiB, boolean useSerialGc, File gcLogFile) {
         List<String> arguments = new ArrayList<>();
         arguments.add("-Xmx" + heapMiB + "m");
+        if (useSerialGc) arguments.add("-XX:+UseSerialGC");
+        arguments.add("-Xlog:gc=info,gc+heap=info:file=" + gcLogFile.getAbsolutePath()
+                + ":uptime,level,tags");
         if (shouldEnableCompactObjectHeaders(runtime.runtimeRelease)) {
             arguments.add("-XX:+UseCompactObjectHeaders");
         }
@@ -355,6 +442,10 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         return runtimeRelease != null && runtimeRelease.startsWith("jdk-25.");
     }
 
+    static boolean shouldUseSerialGc(long heapBytes) {
+        return heapBytes == SERIAL_GC_MEASURED_HEAP_BYTES;
+    }
+
     private static List<String> dexPaths(List<File> files) {
         List<String> paths = new ArrayList<>(files.size());
         for (File file : files) paths.add(file.getAbsolutePath());
@@ -365,7 +456,7 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
             HotSpotRuntimeInstaller.RuntimeFiles runtime, CompilationFileStaging staging,
             int requestedWorkers, Boolean cacheHit, int retryCount, long durationNanos,
             Integer childExitCode,
-            long childHeapConfiguredBytes, String failureCategory) {
+            long childHeapConfiguredBytes, String failureCategory, GcSummary gcSummary) {
         Integer outputDexCount = null;
         Long outputDexBytes = null;
         try {
@@ -378,12 +469,72 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         } catch (Throwable ignored) {
         }
         return new CompilerInvocationMetrics("hotspot-r8", durationNanos,
-                request.getInputFiles().length, null, request.getLibraryFiles().length,
+                request.getInputFiles().length,
+                request.getProgramClassCount() >= 0 ? request.getProgramClassCount() : null,
+                request.getLibraryFiles().length,
                 outputDexCount, outputDexBytes, requestedWorkers, null, null, cacheHit, retryCount,
                 childExitCode, durationNanos / 1_000_000L, runtime.r8Version,
                 shouldEnableCompactObjectHeaders(runtime.runtimeRelease),
                 runtime.runtimeRelease, childHeapConfiguredBytes, failureCategory,
-                Math.max(1, request.getWorkerCount()));
+                Math.max(1, request.getWorkerCount()),
+                shouldUseSerialGc(childHeapConfiguredBytes) ? "Serial" : "G1",
+                gcSummary == null || gcSummary.sampleCount == 0 ? null
+                        : gcSummary.peakBeforeCollectionBytes,
+                gcSummary == null || gcSummary.sampleCount == 0 ? null : gcSummary.sampleCount,
+                gcSummary == null || gcSummary.sampleCount == 0 ? null : gcSummary.pauseMillis,
+                gcSummary == null || gcSummary.sampleCount == 0 ? null : gcSummary.sampleCount);
+    }
+
+    static GcSummary readGcSummary(File gcLogFile) {
+        if (gcLogFile == null || !gcLogFile.isFile()) return GcSummary.unavailable();
+        int sampleCount = 0;
+        long peakBeforeCollectionBytes = 0;
+        long pauseMillis = 0;
+        try {
+            for (String line : Files.readAllLines(gcLogFile.toPath(), StandardCharsets.UTF_8)) {
+                if (!line.contains("Pause")) continue;
+                Matcher matcher = GC_PAUSE_PATTERN.matcher(line);
+                if (!matcher.matches()) continue;
+                long beforeBytes = parseJvmMemoryBytes(matcher.group(1));
+                double pause = Double.parseDouble(matcher.group(4));
+                if ("s".equals(matcher.group(5))) pause *= 1000d;
+                sampleCount++;
+                peakBeforeCollectionBytes = Math.max(peakBeforeCollectionBytes, beforeBytes);
+                pauseMillis += Math.max(0, Math.round(pause));
+            }
+        } catch (IOException | NumberFormatException ignored) {
+            return GcSummary.unavailable();
+        }
+        return new GcSummary(sampleCount, peakBeforeCollectionBytes, pauseMillis);
+    }
+
+    private static long parseJvmMemoryBytes(String value) {
+        if (value == null || value.length() < 2) return 0;
+        char unit = value.charAt(value.length() - 1);
+        double amount = Double.parseDouble(value.substring(0, value.length() - 1));
+        switch (unit) {
+            case 'G': return (long) (amount * 1024d * 1024d * 1024d);
+            case 'M': return (long) (amount * MIB);
+            case 'K': return (long) (amount * 1024d);
+            case 'B': return (long) amount;
+            default: return 0;
+        }
+    }
+
+    static final class GcSummary {
+        final int sampleCount;
+        final long peakBeforeCollectionBytes;
+        final long pauseMillis;
+
+        GcSummary(int sampleCount, long peakBeforeCollectionBytes, long pauseMillis) {
+            this.sampleCount = sampleCount;
+            this.peakBeforeCollectionBytes = peakBeforeCollectionBytes;
+            this.pauseMillis = pauseMillis;
+        }
+
+        static GcSummary unavailable() {
+            return new GcSummary(0, 0, 0);
+        }
     }
 
     private static void notifyCompilerStarted(ProgressListener listener, String compiler) {
@@ -399,6 +550,38 @@ public final class HotSpotCompilerBackend implements CompilerBackend {
         if (listener == null) return;
         try {
             listener.onCompilerInvocation(metrics);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyProcessMemorySample(ProgressListener listener,
+            HotSpotProcessRunner.MemorySample sample, long pssKb, String pssSource,
+            long parentPssKb,
+            long sampleCollectionNanos) {
+        if (listener == null || sample == null) return;
+        try {
+            listener.onCompilerProcessMemorySample(sample.processId, sample.startTimeTicks,
+                    sample.elapsedNanos, sample.rssBytes, pssKb, pssSource, parentPssKb,
+                    sample.availableMemoryBytes, sampleCollectionNanos,
+                    sample.unavailableReason);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyProcessMemorySampleCallback(ProgressListener listener,
+            long callbackDurationNanos) {
+        if (listener == null) return;
+        try {
+            listener.onCompilerProcessMemorySampleCallback(callbackDurationNanos);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyProcessExited(ProgressListener listener, long processId,
+            long processStartTimeTicks, int exitCode) {
+        if (listener == null) return;
+        try {
+            listener.onCompilerProcessExited(processId, processStartTimeTicks, exitCode);
         } catch (Throwable ignored) {
         }
     }

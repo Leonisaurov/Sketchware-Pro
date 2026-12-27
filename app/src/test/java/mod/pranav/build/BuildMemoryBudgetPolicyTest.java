@@ -1,5 +1,11 @@
 package mod.pranav.build;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -111,15 +117,16 @@ public class BuildMemoryBudgetPolicyTest {
     }
 
     @Test
-    public void hotspotWithoutConfiguredCapUsesPhysicalBudgetAndNotArtLimit() {
+    public void hotspotWithoutConfiguredCapUsesBoundedDefaultHeap() {
         BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
                 BuildMemoryBudgetPolicy.Input.forHotSpot(12 * GIB, 8 * GIB, false,
-                        512 * MIB, 0, 256 * MIB, true, 8));
+                        512 * MIB, BuildMemoryBudgetManager.effectiveHotSpotHeapLimit(0),
+                        256 * MIB, true, 8));
 
-        assertEquals(BuildMemoryBudgetPolicy.LimitingFactor.PHYSICAL_MEMORY,
+        assertEquals(BuildMemoryBudgetPolicy.LimitingFactor.CONFIGURED_HOTSPOT_HEAP,
                 budget.limitingFactor);
-        assertTrue(budget.recommendedHeapCeilingBytes > 512 * MIB);
-        assertEquals(Long.MAX_VALUE, budget.effectiveHeapLimitBytes);
+        assertEquals(384 * MIB, budget.recommendedHeapCeilingBytes);
+        assertEquals(384 * MIB, budget.effectiveHeapLimitBytes);
     }
 
     @Test
@@ -138,5 +145,63 @@ public class BuildMemoryBudgetPolicyTest {
 
         assertTrue(BuildMemoryBudgetPolicy.allowsCompilationToStart(budget));
         assertFalse(BuildMemoryBudgetPolicy.allowsCompilationToStart(null));
+    }
+
+    @Test
+    public void hotspotCanReplaceArtOnlyWhenItsIndependentBudgetIsSafe() {
+        BuildMemoryBudgetPolicy.Budget artBudget = BuildMemoryBudgetPolicy.calculate(
+                new BuildMemoryBudgetPolicy.Input(8 * GIB, 6 * GIB, false,
+                        512 * MIB, 604 * MIB, 360 * MIB, 256 * MIB, true, 8));
+        BuildMemoryBudgetPolicy.Budget hotspotBudget = BuildMemoryBudgetPolicy.calculate(
+                BuildMemoryBudgetPolicy.Input.forHotSpot(8 * GIB, 6 * GIB, false,
+                        512 * MIB, 512 * MIB, 256 * MIB, true, 8));
+
+        assertFalse(artBudget.mayStartCompilation);
+        assertTrue(hotspotBudget.mayStartCompilation);
+        assertEquals(R8BackendFactory.EMBEDDED_HOTSPOT,
+                R8BackendFactory.selectForMemoryBudget(R8BackendFactory.ORIGINAL_ART,
+                        true, artBudget, hotspotBudget));
+        assertEquals(R8BackendFactory.ORIGINAL_ART,
+                R8BackendFactory.selectForMemoryBudget(R8BackendFactory.ORIGINAL_ART,
+                        false, artBudget, hotspotBudget));
+        assertEquals(R8BackendFactory.ISOLATED_ART,
+                R8BackendFactory.selectForMemoryBudget(R8BackendFactory.ISOLATED_ART,
+                        true, artBudget, hotspotBudget));
+
+        BuildMemoryBudgetPolicy.Budget rejectedHotspotBudget = BuildMemoryBudgetPolicy.calculate(
+                BuildMemoryBudgetPolicy.Input.forHotSpot(8 * GIB, 256 * MIB, true,
+                        512 * MIB, 512 * MIB, 256 * MIB, true, 8));
+        assertEquals(R8BackendFactory.ORIGINAL_ART,
+                R8BackendFactory.selectForMemoryBudget(R8BackendFactory.ORIGINAL_ART,
+                        true, artBudget, rejectedHotspotBudget));
+    }
+
+    @Test
+    public void concurrentR8RequestsShareOneAdmissionLease() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        CountDownLatch secondRequestStarted = new CountDownLatch(1);
+        CountDownLatch secondRequestAcquired = new CountDownLatch(1);
+        Future<Boolean> secondRequest;
+        try (BuildMemoryBudgetManager.CompilationLease firstRequest =
+                     BuildMemoryBudgetManager.acquireR8Compilation()) {
+            secondRequest = executor.submit(() -> {
+                secondRequestStarted.countDown();
+                try (BuildMemoryBudgetManager.CompilationLease ignored =
+                             BuildMemoryBudgetManager.acquireR8Compilation()) {
+                    secondRequestAcquired.countDown();
+                    return true;
+                }
+            });
+            assertTrue(secondRequestStarted.await(5, TimeUnit.SECONDS));
+            assertFalse(secondRequestAcquired.await(250, TimeUnit.MILLISECONDS));
+        } finally {
+            executor.shutdown();
+        }
+        try {
+            assertTrue(secondRequest.get(5, TimeUnit.SECONDS));
+            assertEquals(0, secondRequestAcquired.getCount());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

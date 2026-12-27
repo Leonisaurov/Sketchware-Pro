@@ -15,6 +15,7 @@ public final class CompilationRequest {
     private static final String KEY_WORKER_COUNT = "worker_count";
     private static final String KEY_OUTPUT_DIRECTORY = "output_directory";
     private static final String KEY_MAPPING_OUTPUT = "mapping_output";
+    private static final String KEY_PROGRAM_CLASS_COUNT = "program_class_count";
 
     private final String requestId;
     private final String projectId;
@@ -26,6 +27,7 @@ public final class CompilationRequest {
     private final int workerCount;
     private final String outputDirectory;
     private final String mappingOutput;
+    private final int programClassCount;
 
     public CompilationRequest(String projectId, String[] rules, String[] configFiles,
             String[] libraryFiles, String[] inputFiles, int minApi, int workerCount,
@@ -37,6 +39,13 @@ public final class CompilationRequest {
     private CompilationRequest(String requestId, String projectId, String[] rules,
             String[] configFiles, String[] libraryFiles, String[] inputFiles, int minApi,
             int workerCount, String outputDirectory, String mappingOutput) {
+        this(requestId, projectId, rules, configFiles, libraryFiles, inputFiles, minApi,
+                workerCount, outputDirectory, mappingOutput, -1);
+    }
+
+    private CompilationRequest(String requestId, String projectId, String[] rules,
+            String[] configFiles, String[] libraryFiles, String[] inputFiles, int minApi,
+            int workerCount, String outputDirectory, String mappingOutput, int programClassCount) {
         this.requestId = requestId;
         this.projectId = projectId;
         this.rules = copy(rules);
@@ -47,6 +56,7 @@ public final class CompilationRequest {
         this.workerCount = workerCount;
         this.outputDirectory = outputDirectory;
         this.mappingOutput = mappingOutput;
+        this.programClassCount = programClassCount;
     }
 
     private static String[] copy(String[] values) {
@@ -87,7 +97,8 @@ public final class CompilationRequest {
 
     public CompilationRequest withWorkerCount(int workerCount) {
         return new CompilationRequest(requestId, projectId, rules, configFiles, libraryFiles,
-                inputFiles, minApi, workerCount, outputDirectory, mappingOutput);
+                inputFiles, minApi, workerCount, outputDirectory, mappingOutput,
+                programClassCount);
     }
 
     public String getOutputDirectory() {
@@ -96,6 +107,16 @@ public final class CompilationRequest {
 
     public String getMappingOutput() {
         return mappingOutput;
+    }
+
+    public int getProgramClassCount() {
+        return programClassCount;
+    }
+
+    public CompilationRequest withProgramClassCount(int programClassCount) {
+        return new CompilationRequest(requestId, projectId, rules, configFiles, libraryFiles,
+                inputFiles, minApi, workerCount, outputDirectory, mappingOutput,
+                Math.max(-1, programClassCount));
     }
 
     public Bundle toBundle() {
@@ -110,6 +131,7 @@ public final class CompilationRequest {
         bundle.putInt(KEY_WORKER_COUNT, workerCount);
         bundle.putString(KEY_OUTPUT_DIRECTORY, outputDirectory);
         bundle.putString(KEY_MAPPING_OUTPUT, mappingOutput);
+        bundle.putInt(KEY_PROGRAM_CLASS_COUNT, programClassCount);
         return bundle;
     }
 
@@ -127,6 +149,6 @@ public final class CompilationRequest {
                 bundle.getStringArray(KEY_RULES), bundle.getStringArray(KEY_CONFIG_FILES),
                 bundle.getStringArray(KEY_LIBRARY_FILES), bundle.getStringArray(KEY_INPUT_FILES),
                 bundle.getInt(KEY_MIN_API), bundle.getInt(KEY_WORKER_COUNT),
-                outputDirectory, mappingOutput);
+                outputDirectory, mappingOutput, bundle.getInt(KEY_PROGRAM_CLASS_COUNT, -1));
     }
 }

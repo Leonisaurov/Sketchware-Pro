@@ -24,13 +24,137 @@
         "failureCategory": {"type": ["string", "null"]}
       }
     },
-    "phaseTimings": {"type": "object"},
+    "phaseTimings": {
+      "type": "object",
+      "properties": {
+        "compilerInvocations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "programClassCount": {"type": ["integer", "null"], "minimum": 0},
+              "childHeapConfiguredBytes": {
+                "type": ["integer", "null"], "minimum": 0
+              },
+              "jvmGarbageCollectorConfigured": {"type": "string"},
+              "childHeapPeakObservedBytes": {
+                "type": ["integer", "null"], "minimum": 0
+              },
+              "childGcCount": {"type": ["integer", "null"], "minimum": 0},
+              "childGcPauseMillis": {"type": ["integer", "null"], "minimum": 0},
+              "childHeapSampleCount": {"type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        }
+      }
+    },
     "memory": {
       "type": "object",
       "required": ["parentProcess", "childCompilerProcess", "gc"],
       "properties": {
         "parentProcess": {"type": "object"},
-        "childCompilerProcess": {"type": "object"},
+        "childCompilerProcess": {
+          "type": "object",
+          "properties": {
+            "role": {"const": "child_compiler_process"},
+            "samplingMode": {"const": "one_second_sampled_maximum"},
+            "samplingIntervalMillis": {"type": "integer", "minimum": 1},
+            "sampleCount": {"type": "integer", "minimum": 0},
+            "processIdentitySource": {"type": "string"},
+            "pssAccounting": {"type": "string"},
+            "rssAccounting": {"type": "string"},
+            "processIdentities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["processId", "startTimeTicks", "identitySource"],
+                "properties": {
+                  "processId": {"type": "integer", "minimum": 1},
+                  "startTimeTicks": {"type": "integer", "minimum": 1},
+                  "identitySource": {"type": "string"}
+                }
+              }
+            },
+            "processLifecycleEvents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["event", "processId", "processStartTimeTicks", "exitCode"],
+                "properties": {
+                  "event": {"const": "process_exit"},
+                  "processId": {"type": "integer", "minimum": 1},
+                  "processStartTimeTicks": {"type": ["integer", "null"], "minimum": 1},
+                  "exitCode": {"type": "integer"}
+                }
+              }
+            },
+            "terminationObserved": {"type": "boolean"},
+            "exitCode": {"type": "integer"},
+            "samples": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["processId", "elapsedNanos", "rssBytes", "pssKb",
+                  "pssMeasurementSource", "parentPssKb", "processTreePssKb", "availableMemoryBytes",
+                  "sampleCollectionNanos", "unavailableReason"],
+                "properties": {
+                  "processId": {"type": "integer", "minimum": 1},
+                  "processStartTimeTicks": {"type": ["integer", "null"], "minimum": 1},
+                  "elapsedNanos": {"type": "integer", "minimum": 0},
+                  "rssBytes": {"type": ["integer", "null"], "minimum": 0},
+                  "pssKb": {"type": ["integer", "null"], "minimum": 0},
+                  "pssMeasurementSource": {"enum": ["proc_smaps_rollup",
+                    "activity_manager_process_memory_info", "unavailable"]},
+                  "parentPssKb": {"type": ["integer", "null"], "minimum": 0},
+                  "processTreePssKb": {"type": ["integer", "null"], "minimum": 0},
+                  "availableMemoryBytes": {"type": ["integer", "null"], "minimum": 0},
+                  "sampleCollectionNanos": {"type": "integer", "minimum": 0},
+                  "unavailableReason": {"type": ["string", "null"]}
+                }
+              }
+            },
+            "maxSampledRssBytes": {"type": ["integer", "null"], "minimum": 0},
+            "maxSampledPssKb": {"type": ["integer", "null"], "minimum": 0},
+            "maxSampledProcessTreePssKb": {
+              "type": ["integer", "null"], "minimum": 0
+            },
+            "minSampledAvailableMemoryBytes": {
+              "type": ["integer", "null"], "minimum": 0
+            },
+            "samplingOverhead": {
+              "type": "object",
+              "required": ["measurementMode", "sampleCollectionCount",
+                "sampleCollectionNanosTotal", "sampleCollectionNanosMax", "callbackCount",
+                "callbackNanosTotal", "callbackNanosMax"],
+              "properties": {
+                "measurementMode": {"type": "string"},
+                "sampleCollectionCount": {"type": "integer", "minimum": 0},
+                "sampleCollectionNanosTotal": {"type": "integer", "minimum": 0},
+                "sampleCollectionNanosMax": {"type": ["integer", "null"], "minimum": 0},
+                "callbackCount": {"type": "integer", "minimum": 0},
+                "callbackNanosTotal": {"type": "integer", "minimum": 0},
+                "callbackNanosMax": {"type": ["integer", "null"], "minimum": 0}
+              }
+            },
+            "nativeMemoryBytes": {"type": ["integer", "null"], "minimum": 0},
+            "nativeMemoryAvailability": {"type": "string"},
+            "hotspotGc": {
+              "type": "object",
+              "required": ["samplingMode", "collectionCount", "pauseTimeMillis",
+                "heapEventSampleCount", "maxPreCollectionHeapBytes", "availability"],
+              "properties": {
+                "samplingMode": {"const": "garbage_collection_events_not_continuous"},
+                "collectionCount": {"type": ["integer", "null"], "minimum": 0},
+                "pauseTimeMillis": {"type": ["integer", "null"], "minimum": 0},
+                "heapEventSampleCount": {"type": ["integer", "null"], "minimum": 0},
+                "maxPreCollectionHeapBytes": {
+                  "type": ["integer", "null"], "minimum": 0
+                },
+                "availability": {"type": "string"}
+              }
+            }
+          }
+        },
         "gc": {"type": "object"},
         "budgetDecisions": {
           "type": "array",

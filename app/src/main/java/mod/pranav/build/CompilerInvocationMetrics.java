@@ -22,6 +22,11 @@ public final class CompilerInvocationMetrics {
     public final Long childHeapConfiguredBytes;
     public final String failureCategory;
     public final Integer configuredWorkers;
+    public final String garbageCollectorConfigured;
+    public final Long childHeapPeakObservedBytes;
+    public final Integer childGcCount;
+    public final Long childGcPauseMillis;
+    public final Integer childHeapSampleCount;
 
     public CompilerInvocationMetrics(String compiler, long durationNanos,
             Integer programInputCount, Integer programClassCount, Integer dependencyCount,
@@ -85,6 +90,40 @@ public final class CompilerInvocationMetrics {
             Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
             String runtimeVersion, Long childHeapConfiguredBytes, String failureCategory,
             Integer configuredWorkers) {
+        this(compiler, durationNanos, programInputCount, programClassCount, dependencyCount,
+                outputDexCount, outputDexBytes, requestedWorkers, effectiveWorkers,
+                observedMaximumConcurrentWorkers, cacheHit, retryCount, childExitCode,
+                childElapsedMillis, compilerVersion, compactHeadersConfigured, runtimeVersion,
+                childHeapConfiguredBytes, failureCategory, configuredWorkers, null);
+    }
+
+    public CompilerInvocationMetrics(String compiler, long durationNanos,
+            Integer programInputCount, Integer programClassCount, Integer dependencyCount,
+            Integer outputDexCount, Long outputDexBytes, Integer requestedWorkers,
+            Integer effectiveWorkers, Integer observedMaximumConcurrentWorkers,
+            Boolean cacheHit, Integer retryCount, Integer childExitCode,
+            Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
+            String runtimeVersion, Long childHeapConfiguredBytes, String failureCategory,
+            Integer configuredWorkers, String garbageCollectorConfigured) {
+        this(compiler, durationNanos, programInputCount, programClassCount, dependencyCount,
+                outputDexCount, outputDexBytes, requestedWorkers, effectiveWorkers,
+                observedMaximumConcurrentWorkers, cacheHit, retryCount, childExitCode,
+                childElapsedMillis, compilerVersion, compactHeadersConfigured, runtimeVersion,
+                childHeapConfiguredBytes, failureCategory, configuredWorkers,
+                garbageCollectorConfigured,
+                null, null, null, null);
+    }
+
+    public CompilerInvocationMetrics(String compiler, long durationNanos,
+            Integer programInputCount, Integer programClassCount, Integer dependencyCount,
+            Integer outputDexCount, Long outputDexBytes, Integer requestedWorkers,
+            Integer effectiveWorkers, Integer observedMaximumConcurrentWorkers,
+            Boolean cacheHit, Integer retryCount, Integer childExitCode,
+            Long childElapsedMillis, String compilerVersion, Boolean compactHeadersConfigured,
+            String runtimeVersion, Long childHeapConfiguredBytes, String failureCategory,
+            Integer configuredWorkers, String garbageCollectorConfigured,
+            Long childHeapPeakObservedBytes,
+            Integer childGcCount, Long childGcPauseMillis, Integer childHeapSampleCount) {
         this.compiler = compiler;
         this.durationNanos = Math.max(0, durationNanos);
         this.programInputCount = programInputCount;
@@ -105,5 +144,10 @@ public final class CompilerInvocationMetrics {
         this.childHeapConfiguredBytes = childHeapConfiguredBytes;
         this.failureCategory = failureCategory;
         this.configuredWorkers = configuredWorkers;
+        this.garbageCollectorConfigured = garbageCollectorConfigured;
+        this.childHeapPeakObservedBytes = childHeapPeakObservedBytes;
+        this.childGcCount = childGcCount;
+        this.childGcPauseMillis = childGcPauseMillis;
+        this.childHeapSampleCount = childHeapSampleCount;
     }
 }

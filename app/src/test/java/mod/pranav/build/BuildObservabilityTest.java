@@ -264,6 +264,40 @@ public final class BuildObservabilityTest {
     }
 
     @Test
+    public void childProcessSamplesTrackIdentityLifecycleAndMeasurementOverhead()
+            throws Exception {
+        BuildObservability observability = new BuildObservability(
+                temporaryFolder.newFolder("child-process-measurements"));
+        observability.recordChildCompilerMemorySample(1234, 9988, 2_000_000L,
+                300L * 1024L * 1024L, 280_000, "proc_smaps_rollup", 180_000,
+                900L * 1024L * 1024L, 250_000L, null);
+        observability.recordChildCompilerSamplingCallback(400_000L);
+        observability.recordChildCompilerProcessExit(1234, 9988, 0);
+        observability.recordCompilerInvocation(new CompilerInvocationMetrics("hotspot-r8", 10,
+                2, null, 3, 1, 50L, 4, null, null, false, 0, 0, 10L,
+                "r8-test", false, "jdk-test", 512L * 1024L * 1024L, null, 4,
+                "Serial", 400L * 1024L * 1024L, 2, 12L, 2));
+        observability.finish("success", null);
+
+        JsonObject child = readRecord(observability.getOutputFile()).getAsJsonObject("memory")
+                .getAsJsonObject("childCompilerProcess");
+        JsonObject sample = child.getAsJsonArray("samples").get(0).getAsJsonObject();
+        assertEquals(1234, sample.get("processId").getAsLong());
+        assertEquals(9988, sample.get("processStartTimeTicks").getAsLong());
+        assertEquals(460_000, sample.get("processTreePssKb").getAsLong());
+        assertEquals(250_000L, sample.get("sampleCollectionNanos").getAsLong());
+        assertEquals(400_000L, child.getAsJsonObject("samplingOverhead")
+                .get("callbackNanosTotal").getAsLong());
+        assertEquals(0, child.getAsJsonArray("processLifecycleEvents").get(0)
+                .getAsJsonObject().get("exitCode").getAsInt());
+        JsonObject hotspotGc = child.getAsJsonObject("hotspotGc");
+        assertEquals(2, hotspotGc.get("collectionCount").getAsInt());
+        assertEquals(12, hotspotGc.get("pauseTimeMillis").getAsLong());
+        assertEquals(400L * 1024L * 1024L,
+                hotspotGc.get("maxPreCollectionHeapBytes").getAsLong());
+    }
+
+    @Test
     public void unknownCacheStateDoesNotBecomeAReportedMiss() throws Exception {
         BuildObservability observability = new BuildObservability(
                 temporaryFolder.newFolder("unknown-cache-state"));

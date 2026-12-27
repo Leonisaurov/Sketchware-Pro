@@ -18,6 +18,20 @@ public interface CompilerBackend {
                 BuildMemoryBudgetPolicy.Budget budget) {
         }
 
+        default void onCompilerProcessMemorySample(long processId, long processStartTimeTicks,
+                long elapsedNanos, long rssBytes, long pssKb, String pssSource,
+                long parentPssKb,
+                long availableMemoryBytes, long sampleCollectionNanos,
+                String unavailableReason) {
+        }
+
+        default void onCompilerProcessMemorySampleCallback(long callbackDurationNanos) {
+        }
+
+        default void onCompilerProcessExited(long processId, long processStartTimeTicks,
+                int exitCode) {
+        }
+
         default void onCompilerInvocation(CompilerInvocationMetrics metrics) {
         }
 

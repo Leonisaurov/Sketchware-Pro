@@ -1525,3 +1525,59 @@ public-domain) notices are present for the PoC.
   cgroup counters, sampler overhead, cancellation/stale-artifact recovery, and a process-wide
   reservation mechanism or evidence that build concurrency is serialized. Do not alter admission
   thresholds or worker counts without further matched measurements.
+
+## M4.18 — isolated R8 production path and child memory accounting (2026-12-27)
+
+- **Checkpoint and provenance:** Started from local and remote `feat/compiler-modernization` HEAD
+  `da40c7b108754346d0b4cd6b162716c1b31afac3`; the reported implementation commit `1ad7360` and
+  status checkpoint `da40c7b` are present. `origin/feat/compiler-modernization` resolves to the same
+  starting SHA; `upstream` has no feature-branch ref. No branch reset, rebase, merge, or changes to
+  `main` were made. Existing `workspace/`, `hotspot-runtime/build/`, and
+  `tools/r8-memory-lab/corpus/build/` artifacts were preserved.
+- **Measured heap/GC optimization:** The preserved 67,660-class multidex corpus matrix at 384 MiB
+  found Serial GC used 30,276 KiB less median RSS than G1, while adding 12.91 seconds of GC pauses;
+  every preserved configuration passed DEX/mapping verification (three DEX files, 8,812,967
+  bytes). The repeated/functionally verified corpus floor is 320 MiB with G1; Serial is only
+  selected at the exact measured 384-MiB point, not at unmeasured heap sizes. Unconfigured HotSpot
+  heap is bounded at 384 MiB, and the physical-memory admission rule may lower or reject it. No R8
+  source patch or unmeasured worker/GC policy was introduced.
+- **Execution and admission:** ART remains the requested/default backend. If the measured ART
+  headroom rejects R8 and the pinned HotSpot runtime is actually packaged, `ProjectBuilder` makes a
+  second, independent HotSpot budget decision and selects the child JVM only when that budget also
+  passes. ART still rejects when its own heap is inadequate, and system-wide pressure, reserves,
+  minimum runnable heap, D8 compatibility behavior, and transactional publication remain enforced.
+  ART's resident PSS is no longer subtracted from `ActivityManager.availMem` a second time. A fair
+  process-wide lease serializes R8 builds; waiting-request cancellation and pre-JAR interruption
+  are guarded.
+- **Child/runtime evidence path:** The isolated runner records verified PID/start-time identities,
+  one-second sampled child RSS/PSS and device `MemAvailable`, parent PSS, parent-plus-child PSS
+  aggregation, explicit unavailable reasons, and observed process exit status. It uses
+  `ActivityManager.getProcessMemoryInfo` only as a PSS fallback after PID identity checks; RSS is
+  never summed. JDK unified GC logs record event-sampled pre-GC heap occupancy, collection count,
+  pause time, and configured collector; sampling/observer callback duration is recorded separately.
+  Native memory remains explicitly unavailable through this process sampler. Child peaks are
+  sampled, not kernel/cgroup continuous peaks. R8 uses `HotSpotProcessRunner`, not
+  `BinaryExecutor`; `BinaryExecutor` remains on the resource-compilation path.
+- **Billing qualification path:** The Billing instrumentation now enables R8 shrinking,
+  obfuscation, and optimization for all baselines. It distinguishes ART rejection plus D8 fallback
+  from successful isolated R8, checks the independent admission decisions, R8 class count, child
+  identity/lifecycle/GC/PSS samples, mapping output, DEX transaction provenance, APK SHA-256, and
+  install/launch/back/relaunch. CI has separate pressure legs for D8 compatibility and automatic
+  HotSpot R8 selection, alongside the normal ART/HotSpot baselines. The status schema remains
+  version 1 with additive optional fields.
+- **Validation and remaining acceptance gap:** The instrumentation-evidence wrapper tests passed;
+  all 9 Billing APK analyzer tests passed; the updated Bash script, JSON schema, workflow YAML, and
+  all 13 snapshot validator tests and `git diff --check` passed. The resource-capped Gradle test
+  command (`tcr -v ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest
+  :app:compileDebugAndroidTestJavaWithJavac`) exited 137 after free RAM crossed `tcr`'s 1-GiB
+  reserve while the Gradle daemon was starting, before compilation. The Android SDK is absent at
+  `/data/home/Android/Sdk` and no local emulator is available. Consequently this checkpoint does
+  **not** claim a Billing isolated-R8 success,
+  constrained HotSpot memory result, APK runtime result, Android build/unit-test pass, or completed
+  ART-versus-HotSpot comparison. Those acceptance criteria require the workflow/device execution;
+  previous fork Actions runs were blocked at the repository level as documented above.
+- **Next:** Push this implementation on the existing feature branch with both Billing workflow
+  markers (`[billing-real-project] [billing-memory-fallback]`) so CI requests the normal baselines,
+  measured-pressure D8 path, and measured-pressure HotSpot path. Retain all run JSON/log/APK evidence;
+  if Actions remain disabled, request owner enablement rather than weakening checks or claiming the
+  unrun acceptance criteria.

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ "$#" -lt 3 || "$#" -gt 4 ]]; then
-  echo "Usage: $0 <in_process|embedded_hotspot> <frozen-swb> <output-directory> [--profile-r8|--expect-d8-fallback]" >&2
+  echo "Usage: $0 <in_process|embedded_hotspot> <frozen-swb> <output-directory> [--profile-r8|--expect-d8-fallback|--expect-hotspot-r8]" >&2
   exit 2
 fi
 
@@ -11,10 +11,12 @@ snapshot="$2"
 output_root="$3"
 profile_r8=false
 expect_d8_fallback=false
+expect_hotspot_r8=false
 if [[ "$#" -eq 4 ]]; then
   case "$4" in
     --profile-r8) profile_r8=true ;;
     --expect-d8-fallback) expect_d8_fallback=true ;;
+    --expect-hotspot-r8) expect_hotspot_r8=true ;;
     *) echo "Unsupported option: $4" >&2; exit 2 ;;
   esac
 fi
@@ -44,6 +46,14 @@ if [[ "$expect_d8_fallback" == true && "$backend" != in_process ]]; then
   echo "Memory-constrained D8 fallback requires the in-process ART backend." >&2
   exit 2
 fi
+if [[ "$expect_hotspot_r8" == true && "$backend" != in_process ]]; then
+  echo "Memory-constrained HotSpot routing requires the in-process ART request." >&2
+  exit 2
+fi
+if [[ "$expect_d8_fallback" == true && "$expect_hotspot_r8" == true ]]; then
+  echo "A single run cannot expect both D8 fallback and HotSpot R8." >&2
+  exit 2
+fi
 
 [[ -s "$snapshot" ]] || { echo "Frozen Billing snapshot is missing: $snapshot" >&2; exit 1; }
 printf '%s  %s\n' "$expected_snapshot_sha256" "$snapshot" | sha256sum --check
@@ -67,6 +77,8 @@ if [[ "$profile_r8" == true ]]; then
   run_count=4
 elif [[ "$expect_d8_fallback" == true ]]; then
   run_count=1
+elif [[ "$expect_hotspot_r8" == true ]]; then
+  run_count=1
 fi
 for ((run_index = 1; run_index <= run_count; run_index++)); do
   run_directory="$output_root/run-$run_index"
@@ -87,7 +99,7 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
     guest_mem_available_bytes=null
   fi
   if [[ "$run_index" -eq 1 ]]; then
-    if [[ "$expect_d8_fallback" == true ]]; then
+    if [[ "$expect_d8_fallback" == true || "$expect_hotspot_r8" == true ]]; then
       run_temperature=measured_process_pressure_fresh_api_35_emulator
     else
       run_temperature=cold_fresh_emulator_and_project_workspace
@@ -95,7 +107,7 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   else
     run_temperature=warm_same_emulator_new_project_workspace
   fi
-  if [[ "$backend" == embedded_hotspot ]]; then
+  if [[ "$backend" == embedded_hotspot || "$expect_hotspot_r8" == true ]]; then
     cache_configuration=hotspot_result_cache_enabled_recorded_per_run
   else
     cache_configuration=no_hotspot_result_cache_art_backend
@@ -108,8 +120,9 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "cacheConfiguration": "$cache_configuration",
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
+  "expectedHotSpotR8": $expect_hotspot_r8,
   "requestedEmulatorMemoryMiB": null,
-  "requestedMemoryPressureBytes": $([[ "$expect_d8_fallback" == true ]] && printf 335544320 || printf null),
+  "requestedMemoryPressureBytes": $([[ "$expect_d8_fallback" == true || "$expect_hotspot_r8" == true ]] && printf 335544320 || printf null),
   "deviceApiLevel": $device_api_level,
   "guestMemTotalBytes": $guest_mem_total_bytes,
   "guestMemAvailableBytes": $guest_mem_available_bytes,
@@ -142,6 +155,9 @@ EOF
   if [[ "$expect_d8_fallback" == true ]]; then
     required_markers+=(BILLING_D8_FALLBACK=VERIFIED)
     instrumentation_args+=(--arg=expect_d8_fallback=true)
+  elif [[ "$expect_hotspot_r8" == true ]]; then
+    required_markers+=(BILLING_HOTSPOT_R8=VERIFIED)
+    instrumentation_args+=(--arg=expect_hotspot_r8=true)
   fi
   bash .github/scripts/run-android-instrumentation.sh \
     "$app_apk" "$test_apk" "$target" \
@@ -151,7 +167,7 @@ EOF
 
   record="$run_directory/real-project-build-result.json"
   project_id=$(python3 - "$record" "$backend" "$run_directory/run-metadata.json" \
-      "$profile_r8" "$expect_d8_fallback" <<'PY'
+      "$profile_r8" "$expect_d8_fallback" "$expect_hotspot_r8" <<'PY'
 import json
 import jsonschema
 import pathlib
@@ -162,13 +178,16 @@ requested_backend = sys.argv[2]
 metadata_path = pathlib.Path(sys.argv[3])
 expected_profile = sys.argv[4] == "true"
 expected_d8_fallback = sys.argv[5] == "true"
-expected_backend = "d8_fallback" if expected_d8_fallback else requested_backend
+expected_hotspot_r8 = sys.argv[6] == "true"
+expected_backend = ("d8_fallback" if expected_d8_fallback else
+                    "embedded_hotspot" if expected_hotspot_r8 else requested_backend)
 result = json.loads(record_path.read_text(encoding="utf-8"))
 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
 assert result["inputArchive"]["sha256"] == (
     "8ae42d3f7f81baff154222206e0a0c834915c0d0f9d370dcedd47ccea7fd703e")
 assert result["buildStatus"] == "success"
 assert result["expectedD8Fallback"] is expected_d8_fallback
+assert result["expectedHotSpotR8"] is expected_hotspot_r8
 assert result["r8InternalTimingsEnabled"] is expected_profile
 assert result["restore"]["durationMillis"] >= 0
 assert result["preparation"]["fromRestoreCompletionToRunClickMillis"] >= 0
@@ -181,24 +200,39 @@ jsonschema.Draft202012Validator(
 ).validate(observability)
 assert observability["buildResult"]["status"] == "success"
 assert observability["backend"] == expected_backend
-if expected_d8_fallback:
+if expected_d8_fallback or expected_hotspot_r8:
     counts = observability["compilerInvocationCounts"]
-    assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
-    assert counts.get("hotspotR8", 0) == 0
     assert metadata["deviceApiLevel"] == 35
     pressure = result["memoryPressure"]
     assert pressure["requestedBytes"] == metadata["requestedMemoryPressureBytes"]
     assert pressure["allocatedBytes"] == pressure["requestedBytes"]
     assert pressure["processPssIncreaseBytes"] >= 288 * 1024 * 1024
     assert pressure["availableMemoryDropBytes"] >= 96 * 1024 * 1024
-    pre_jar_budget = next(
+    art_pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]
         if decision["stage"] == "project_builder_r8_pre_jar")
-    assert pre_jar_budget["mayStartCompilation"] is False
-    assert result["memoryFallbackDiagnostics"]["admissionRejectionRecorded"] is True
-    assert result["memoryFallbackDiagnostics"]["inputJarGenerated"] is False
+    assert art_pre_jar_budget["mayStartCompilation"] is False
     sampling = observability["memory"]["periodicSampling"]
     assert sampling["sampleCount"] > 0 and sampling["samplingComplete"] is True
+if expected_d8_fallback:
+    counts = observability["compilerInvocationCounts"]
+    assert counts.get("d8", 0) > 0 and counts.get("r8", 0) == 0
+    assert counts.get("hotspotR8", 0) == 0
+    assert result["memoryFallbackDiagnostics"]["admissionRejectionRecorded"] is True
+    assert result["memoryFallbackDiagnostics"]["inputJarGenerated"] is False
+elif expected_hotspot_r8:
+    counts = observability["compilerInvocationCounts"]
+    assert counts.get("hotspotR8", 0) > 0
+    assert counts.get("r8", 0) == 0 and counts.get("d8", 0) == 0
+    hotspot_pre_jar_budget = next(
+        decision for decision in observability["memory"]["budgetDecisions"]
+        if decision["stage"] == "project_builder_hotspot_r8_pre_jar")
+    assert hotspot_pre_jar_budget["mayStartCompilation"] is True
+    child_memory = observability["memory"]["childCompilerProcess"]
+    assert child_memory["sampleCount"] > 0
+    assert child_memory["processIdentities"]
+    assert child_memory["maxSampledPssKb"] > 0
+    assert child_memory["maxSampledProcessTreePssKb"] > child_memory["maxSampledPssKb"]
 assert observability["dexInventory"]["count"] == len(
     observability["dexInventory"]["files"])
 assert all(len(item["sha256"]) == 64
@@ -214,7 +248,8 @@ print(result["projectId"])
 PY
 )
 
-  if [[ "$profile_r8" == true || "$expect_d8_fallback" == true ]]; then
+  if [[ "$profile_r8" == true || "$expect_d8_fallback" == true \
+      || "$expect_hotspot_r8" == true ]]; then
     if [[ -z "$apk_temp_directory" ]]; then
       apk_temp_directory=$(mktemp -d "$RUNNER_TEMP/billing-apk-analysis.XXXXXX")
     fi

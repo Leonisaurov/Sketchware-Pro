@@ -93,13 +93,20 @@ public final class BillingProjectBuilderInstrumentationTest {
                 R8BackendFactory.ORIGINAL_ART);
         boolean expectD8Fallback = Boolean.parseBoolean(InstrumentationRegistry.getArguments()
                 .getString("expect_d8_fallback", "false"));
+        boolean expectHotSpotR8 = Boolean.parseBoolean(InstrumentationRegistry.getArguments()
+                .getString("expect_hotspot_r8", "false"));
+        boolean applyMemoryPressure = expectD8Fallback || expectHotSpotR8;
         assertTrue("Unsupported Billing backend: " + requestedBackend,
                 R8BackendFactory.ORIGINAL_ART.equals(requestedBackend)
                         || R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend));
         assertFalse("Memory-constrained fallback validation requires the ART backend",
                 expectD8Fallback && !R8BackendFactory.ORIGINAL_ART.equals(requestedBackend));
+        assertFalse("Memory-constrained HotSpot validation requires automatic ART selection",
+                expectHotSpotR8 && !R8BackendFactory.ORIGINAL_ART.equals(requestedBackend));
+        assertFalse("A single run cannot expect both D8 fallback and HotSpot R8",
+                expectD8Fallback && expectHotSpotR8);
         Assume.assumeTrue("HotSpot integration requires the runtime-enabled CI variant",
-                !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
+                !expectHotSpotR8 && !R8BackendFactory.EMBEDDED_HOTSPOT.equals(requestedBackend)
                         || pro.sketchware.BuildConfig.HOTSPOT_RUNTIME_PACKAGED);
         File archiveFile = new File(externalFiles, ARCHIVE_NAME);
 
@@ -193,16 +200,16 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject sourceInventory = inventory(snapshot);
         String immutableInventoryDigest = sourceInventory.getString("sha256");
         ProguardHandler projectProguard = new ProguardHandler(projectId);
-        if (expectD8Fallback) {
-            projectProguard.setProguardEnabled(true);
-            projectProguard.setR8Enabled(true);
-            projectProguard.setShrinkEnabled(true);
-            projectProguard.setObfuscateEnabled(true);
-            projectProguard.setOptimizeEnabled(false);
-            assertTrue("Constrained fixture did not enable the R8 shrinker",
-                    projectProguard.isShrinkingEnabled() && projectProguard.isR8Enabled()
-                            && projectProguard.isShrinkEnabled());
-        }
+        projectProguard.setProguardEnabled(true);
+        projectProguard.setR8Enabled(true);
+        projectProguard.setShrinkEnabled(true);
+        projectProguard.setObfuscateEnabled(true);
+        projectProguard.setOptimizeEnabled(true);
+        assertTrue("Billing fixture did not enable R8 shrinking, obfuscation, and optimization",
+                projectProguard.isShrinkingEnabled() && projectProguard.isR8Enabled()
+                        && projectProguard.isShrinkEnabled()
+                        && projectProguard.isObfuscateEnabled()
+                        && projectProguard.isOptimizeEnabled());
         projectProguard.setR8Backend(requestedBackend);
         assertEquals("Billing project did not retain the selected R8 backend",
                 requestedBackend, projectProguard.getR8Backend());
@@ -243,7 +250,7 @@ public final class BillingProjectBuilderInstrumentationTest {
         compileErrorSaver.deleteSavedLogs();
         assertFalse("Stale compile log was not cleared before the real build",
                 compileErrorSaver.logFileExists());
-        JSONObject memoryPressureEvidence = expectD8Fallback
+        JSONObject memoryPressureEvidence = applyMemoryPressure
                 ? applyMeasuredMemoryPressure(context, 320) : null;
         if (memoryPressureEvidence != null) {
             Log.i(TAG, "BILLING_MEMORY_PRESSURE=" + memoryPressureEvidence);
@@ -261,12 +268,14 @@ public final class BillingProjectBuilderInstrumentationTest {
         JSONObject observability = new JSONObject(new String(
                 Files.readAllBytes(observabilityFile.toPath()), StandardCharsets.UTF_8));
         String buildStatus = observability.getJSONObject("buildResult").getString("status");
-        String expectedBackend = expectD8Fallback ? "d8_fallback" : requestedBackend;
+        String expectedBackend = expectD8Fallback ? "d8_fallback"
+                : expectHotSpotR8 ? R8BackendFactory.EMBEDDED_HOTSPOT : requestedBackend;
         JSONObject result = new JSONObject();
         result.put("schemaVersion", 1);
         result.put("projectClassification", "small");
         result.put("r8InternalTimingsEnabled", r8InternalTimings);
         result.put("expectedD8Fallback", expectD8Fallback);
+        result.put("expectedHotSpotR8", expectHotSpotR8);
         result.put("expectedBackend", expectedBackend);
         result.put("projectId", projectId);
         result.put("shrinkerConfiguration", new JSONObject()
@@ -358,7 +367,7 @@ public final class BillingProjectBuilderInstrumentationTest {
                     new File(project.androidManifestPath).isFile());
             JSONObject compilerInvocationCounts =
                     observability.getJSONObject("compilerInvocationCounts");
-            if (expectD8Fallback) {
+            if (applyMemoryPressure) {
                 assertTrue("Instrumentation memory allocation did not measurably raise process PSS",
                         memoryPressureEvidence.getLong("processPssIncreaseBytes")
                                 >= 288L * 1024 * 1024);
@@ -369,52 +378,156 @@ public final class BillingProjectBuilderInstrumentationTest {
                         + memoryPressureEvidence.getLong("processPssIncreaseBytes")
                         + " availableMemoryDropBytes="
                         + memoryPressureEvidence.getLong("availableMemoryDropBytes"));
-                assertTrue("Memory rejection did not run D8",
-                        compilerInvocationCounts.optInt("d8") > 0);
-                assertEquals("R8 ran despite memory admission rejection", 0,
-                        compilerInvocationCounts.optInt("r8"));
-                assertEquals("HotSpot R8 must not run in this ART fallback scenario", 0,
-                        compilerInvocationCounts.optInt("hotspotR8"));
                 JSONArray budgetDecisions = observability.getJSONObject("memory")
                         .getJSONArray("budgetDecisions");
-                JSONObject projectBuilderDecision = null;
+                JSONObject artDecision = null;
+                JSONObject hotspotDecision = null;
                 for (int i = 0; i < budgetDecisions.length(); i++) {
                     JSONObject decision = budgetDecisions.getJSONObject(i);
                     if ("project_builder_r8_pre_jar".equals(decision.getString("stage"))) {
-                        projectBuilderDecision = decision;
-                        break;
+                        artDecision = decision;
+                    } else if ("project_builder_hotspot_r8_pre_jar".equals(
+                            decision.getString("stage"))) {
+                        hotspotDecision = decision;
                     }
                 }
-                assertNotNull("ProjectBuilder's production pre-JAR admission decision was not recorded",
-                        projectBuilderDecision);
-                assertEquals("ART", projectBuilderDecision.getString("compilerRuntime"));
-                assertFalse("ProjectBuilder admitted R8 despite the constrained fallback expectation",
-                        projectBuilderDecision.getBoolean("mayStartCompilation"));
                 JSONObject sampling = observability.getJSONObject("memory")
                         .getJSONObject("periodicSampling");
                 assertTrue("ProjectBuilder did not periodically sample process memory",
                         sampling.getInt("sampleCount") > 0);
                 assertTrue("ProjectBuilder memory sampler did not stop at finalization",
                         sampling.getBoolean("samplingComplete"));
-                File shrinkerFailureLog = new File(storage,
-                        ".sketchware/data/" + projectId + "/shrinker_error.log");
-                assertTrue("Memory admission failure diagnostics were not saved",
-                        shrinkerFailureLog.isFile());
-                String failureDetails = new String(Files.readAllBytes(
-                        shrinkerFailureLog.toPath()), StandardCharsets.UTF_8);
-                assertTrue("Failure diagnostics do not identify R8 admission rejection",
-                        failureDetails.contains("ART R8 was not started"));
-                File r8InputJar = new File(project.compiledClassesPath + ".jar");
-                assertFalse("R8 input JAR was generated after admission rejection",
-                        r8InputJar.exists());
-                result.put("memoryFallbackDiagnostics", new JSONObject()
-                        .put("admissionRejectionRecorded", true)
-                        .put("inputJarGenerated", false));
+                assertNotNull("ProjectBuilder's ART pre-JAR admission decision was not recorded",
+                        artDecision);
+                assertEquals("ART", artDecision.getString("compilerRuntime"));
+                assertFalse("ART was admitted despite the measured pressure scenario",
+                        artDecision.getBoolean("mayStartCompilation"));
+                if (expectD8Fallback) {
+                    assertTrue("Memory rejection did not run D8",
+                            compilerInvocationCounts.optInt("d8") > 0);
+                    assertEquals("R8 ran despite memory admission rejection", 0,
+                            compilerInvocationCounts.optInt("r8"));
+                    assertEquals("HotSpot R8 must not run in the D8 baseline", 0,
+                            compilerInvocationCounts.optInt("hotspotR8"));
+                    File shrinkerFailureLog = new File(storage,
+                            ".sketchware/data/" + projectId + "/shrinker_error.log");
+                    assertTrue("Memory admission failure diagnostics were not saved",
+                            shrinkerFailureLog.isFile());
+                    String failureDetails = new String(Files.readAllBytes(
+                            shrinkerFailureLog.toPath()), StandardCharsets.UTF_8);
+                    assertTrue("Failure diagnostics do not identify R8 admission rejection",
+                            failureDetails.contains("ART R8 was not started"));
+                    File r8InputJar = new File(project.compiledClassesPath + ".jar");
+                    assertFalse("R8 input JAR was generated after admission rejection",
+                            r8InputJar.exists());
+                    result.put("memoryFallbackDiagnostics", new JSONObject()
+                            .put("admissionRejectionRecorded", true)
+                            .put("inputJarGenerated", false));
+                } else {
+                    assertNotNull("HotSpot's independent pre-JAR budget was not recorded",
+                            hotspotDecision);
+                    assertTrue("HotSpot was not admitted under the validated pressure scenario",
+                            hotspotDecision.getBoolean("mayStartCompilation"));
+                    assertTrue("The isolated R8 compiler did not run",
+                            compilerInvocationCounts.optInt("hotspotR8") > 0);
+                    assertEquals("The main ART R8 compiler ran instead of isolated R8", 0,
+                            compilerInvocationCounts.optInt("r8"));
+                    assertEquals("D8 ran instead of successful isolated R8", 0,
+                            compilerInvocationCounts.optInt("d8"));
+                    JSONObject childMemory = observability.getJSONObject("memory")
+                            .getJSONObject("childCompilerProcess");
+                    assertTrue("Child JVM memory was not sampled repeatedly during R8",
+                            childMemory.getInt("sampleCount") > 1);
+                    assertTrue("Child JVM process identity was not verified",
+                            childMemory.getJSONArray("processIdentities").length() > 0);
+                    JSONArray childLifecycle = childMemory.getJSONArray("processLifecycleEvents");
+                    assertTrue("Child JVM termination was not observed",
+                            childLifecycle.length() > 0);
+                    assertEquals("HotSpot child did not exit successfully",
+                            0, childLifecycle.getJSONObject(childLifecycle.length() - 1)
+                                    .getInt("exitCode"));
+                    assertTrue("Child process PSS was unavailable throughout R8",
+                            childMemory.getLong("maxSampledPssKb") > 0);
+                    boolean pssSourceObserved = false;
+                    JSONArray childSamples = childMemory.getJSONArray("samples");
+                    for (int i = 0; i < childSamples.length(); i++) {
+                        JSONObject sample = childSamples.getJSONObject(i);
+                        if (sample.optLong("pssKb") > 0
+                                && !"unavailable".equals(
+                                sample.optString("pssMeasurementSource"))) {
+                            pssSourceObserved = true;
+                            break;
+                        }
+                    }
+                    assertTrue("No verifiable child PSS measurement source was recorded",
+                            pssSourceObserved);
+                    assertTrue("Aggregate process PSS was not measured",
+                            childMemory.getLong("maxSampledProcessTreePssKb")
+                                    > childMemory.getLong("maxSampledPssKb"));
+                    assertTrue("System available-memory samples were not recorded",
+                            childMemory.getLong("minSampledAvailableMemoryBytes") > 0);
+                    JSONObject samplerOverhead = childMemory.getJSONObject("samplingOverhead");
+                    assertEquals("Every child memory sample must account for its observer callback",
+                            childMemory.getInt("sampleCount"),
+                            samplerOverhead.getInt("callbackCount"));
+                    assertTrue("Child memory collection overhead was not measured",
+                            samplerOverhead.getLong("sampleCollectionNanosTotal") > 0);
+                    assertTrue("Observer callback and flush overhead was not measured",
+                            samplerOverhead.getLong("callbackNanosTotal") > 0);
+                    JSONArray compilerInvocations = observability.getJSONObject("phaseTimings")
+                            .getJSONArray("compilerInvocations");
+                    JSONObject hotspotInvocation = null;
+                    for (int i = 0; i < compilerInvocations.length(); i++) {
+                        JSONObject invocation = compilerInvocations.getJSONObject(i);
+                        if ("hotspot-r8".equals(invocation.getString("compiler"))) {
+                            hotspotInvocation = invocation;
+                        }
+                    }
+                    assertNotNull("Isolated R8 compiler invocation metrics were not captured",
+                            hotspotInvocation);
+                    assertTrue("Child JVM heap limit was not recorded",
+                            hotspotInvocation.getLong("childHeapConfiguredBytes") > 0);
+                    assertTrue("Program class count was not captured during R8 execution",
+                            hotspotInvocation.optInt("programClassCount") > 0);
+                    long childHeapLimit = hotspotInvocation.getLong("childHeapConfiguredBytes");
+                    assertTrue("The isolated heap exceeded its measured 384 MiB default",
+                            childHeapLimit <= 384L * 1024 * 1024);
+                    assertTrue("The isolated heap was below the minimum runnable bound",
+                            childHeapLimit >= 256L * 1024 * 1024);
+                    String configuredCollector = childHeapLimit == 384L * 1024 * 1024
+                            ? "Serial" : "G1";
+                    assertEquals("The selected GC did not match the measured heap policy",
+                            configuredCollector,
+                            hotspotInvocation.getString("jvmGarbageCollectorConfigured"));
+                    JSONObject hotspotGc = childMemory.getJSONObject("hotspotGc");
+                    assertTrue("GC event-sampling mode was not distinguished from continuous sampling",
+                            hotspotGc.getString("samplingMode")
+                                    .equals("garbage_collection_events_not_continuous"));
+                    assertTrue("HotSpot GC log did not provide heap occupancy samples",
+                            hotspotGc.optInt("heapEventSampleCount") > 0
+                                    && hotspotGc.optLong("maxPreCollectionHeapBytes") > 0);
+                    assertTrue("HotSpot R8 mapping output was not published",
+                            new File(project.proguardMappingPath).isFile()
+                                    && new File(project.proguardMappingPath).length() > 0);
+                    result.put("isolatedR8Memory", childMemory);
+                }
             } else {
-                assertTrue("ProjectBuilder D8/R8 invocation was not observed",
-                        compilerInvocationCounts.optInt("d8") > 0
-                                || compilerInvocationCounts.optInt("r8") > 0
+                assertTrue("ProjectBuilder R8 invocation was not observed",
+                        compilerInvocationCounts.optInt("r8") > 0
                                 || compilerInvocationCounts.optInt("hotspotR8") > 0);
+                JSONArray compilerInvocations = observability.getJSONObject("phaseTimings")
+                        .getJSONArray("compilerInvocations");
+                JSONObject r8Invocation = null;
+                for (int i = 0; i < compilerInvocations.length(); i++) {
+                    JSONObject invocation = compilerInvocations.getJSONObject(i);
+                    if (invocation.getString("compiler").equals("r8")
+                            || invocation.getString("compiler").equals("hotspot-r8")) {
+                        r8Invocation = invocation;
+                    }
+                }
+                assertNotNull("R8 invocation metrics were not captured", r8Invocation);
+                assertTrue("ART R8 program class count was not recorded",
+                        r8Invocation.optInt("programClassCount") > 0);
             }
             String committedApkSha256 = publishedArtifactSha256(observability, "apk");
             assertEquals("APK inventory does not match its committed digest",
@@ -455,6 +568,7 @@ public final class BillingProjectBuilderInstrumentationTest {
             Log.i(TAG, "BILLING_PROJECT_BUILDER_BUILD=SUCCESS projectId=" + projectId
                     + " apkSha256=" + committedApkSha256);
             if (expectD8Fallback) Log.i(TAG, "BILLING_D8_FALLBACK=VERIFIED");
+            if (expectHotSpotR8) Log.i(TAG, "BILLING_HOTSPOT_R8=VERIFIED");
         } catch (Exception | AssertionError failure) {
             result.put("verificationFailure", failure.getMessage());
             Files.write(resultFile.toPath(), result.toString(2).getBytes(StandardCharsets.UTF_8));

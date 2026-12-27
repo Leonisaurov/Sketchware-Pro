@@ -18,4 +18,15 @@ public final class R8BackendFactory {
         }
         return new R8Compiler(context);
     }
+
+    public static String selectForMemoryBudget(String requestedBackend,
+            boolean hotspotRuntimePackaged, BuildMemoryBudgetPolicy.Budget artBudget,
+            BuildMemoryBudgetPolicy.Budget hotspotBudget) {
+        if (!ORIGINAL_ART.equals(requestedBackend) || !hotspotRuntimePackaged
+                || BuildMemoryBudgetPolicy.allowsCompilationToStart(artBudget)
+                || !BuildMemoryBudgetPolicy.allowsCompilationToStart(hotspotBudget)) {
+            return requestedBackend;
+        }
+        return EMBEDDED_HOTSPOT;
+    }
 }

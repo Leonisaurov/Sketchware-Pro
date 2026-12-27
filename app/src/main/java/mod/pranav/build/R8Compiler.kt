@@ -168,7 +168,8 @@ class R8Compiler(context: Context) : CompilerBackend {
                 val outputDexBytes = dexFiles?.fold(0L) { total, file -> total + file.length() }
                 try {
                     listener?.onCompilerInvocation(CompilerInvocationMetrics(
-                        "r8", durationNanos, request.inputFiles.size, null,
+                        "r8", durationNanos, request.inputFiles.size,
+                        request.programClassCount.takeIf { it >= 0 },
                         request.libraryFiles.size, dexFiles?.size, outputDexBytes,
                         requestedThreads, null, maximumConcurrentTasks.get(),
                         null, 0, null, null, com.android.tools.r8.Version.LABEL, null,

@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       run_billing_memory_fallback:
-        description: Require D8 fallback under measured 320-MiB process pressure on API 35
+        description: Verify ART rejection, D8 compatibility, and isolated R8 under 320-MiB pressure on API 35
         required: false
         type: boolean
         default: false
@@ -529,8 +529,10 @@ jobs:
             (inputs.profile_billing_art_r8_internal_timings ||
              inputs.run_billing_memory_fallback))) &&
           !((github.event_name == 'push' &&
-             contains(github.event.head_commit.message, '[billing-real-project]')) ||
-            (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project))
+             contains(github.event.head_commit.message, '[billing-real-project]') &&
+             !contains(github.event.head_commit.message, '[billing-memory-fallback]')) ||
+            (github.event_name == 'workflow_dispatch' && inputs.run_billing_real_project &&
+             !inputs.run_billing_memory_fallback))
         run: ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
 
       - name: Enable KVM when the runner exposes it
@@ -572,6 +574,33 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2
           disable-animations: true
           script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/constrained-memory --expect-d8-fallback'
+
+      - name: Build HotSpot-enabled APKs for constrained automatic routing
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-memory-fallback]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_memory_fallback)
+        run: |
+          ./gradlew --no-daemon --max-workers=2 \
+            -PhotspotRuntimeEnabled=true \
+            -PhotspotResultCacheEnabled=true \
+            -PhotspotAbi=x86_64 \
+            :app:assembleDebug \
+            :app:assembleDebugAndroidTest
+
+      - name: Run API 35 Billing isolated R8 under the same measured pressure
+        if: >-
+          (github.event_name == 'push' &&
+           contains(github.event.head_commit.message, '[billing-memory-fallback]')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_billing_memory_fallback)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2
+          disable-animations: true
+          script: 'bash .github/scripts/run-billing-real-project-baselines.sh in_process "$RUNNER_TEMP/GooglePlayBilling-v1.0.swb" .ci-artifacts/billing-real-project/constrained-memory-hotspot --expect-hotspot-r8'
 
       - name: Profile one cold and three warm API 35 Billing builds on ART
         if: >-

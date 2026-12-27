@@ -25,9 +25,10 @@
   had about 326 MiB free; the downloader reported a CRC mismatch after the insufficient-space
   attempt. A later offline probe preserved all unrelated dependencies, downloaded only pinned
   `protoc`, then hit the `tcr` host-memory guard at `:resourceshrinker:compileJava`. The source
-  classpath profiling artifact was usable; the follow-up full source candidate built and passed
-  version/checksum validation in run `52064503685`. Full official non-internal test results remain
-  pending in source run `52062702792`.
+  classpath profiling artifact was usable. The corrected full source JAR was built and packaged in
+  run `52067678809` (SHA-256 `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8`),
+  and Billing run `52069555108` used it for normal/constrained HotSpot R8 plus APK smoke validation.
+  The full official non-internal source test suite remains pending in run `52067678417`.
 - **Capacity and preserved data:** At the end of the run `/data` had 168,550,400 bytes free and
   `/dev/shm` had 3,386,343,424 bytes free. Existing shared caches, corpus inputs, build outputs, and
   repository `workspace/` were not deleted; the temporary R8 build output remains separate.

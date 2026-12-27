@@ -4,8 +4,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.sun.management.ThreadMXBean;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -13,7 +11,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.management.ManagementFactory;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -104,20 +102,16 @@ public final class JarBuilderTest {
                     "C%05d.class", index)).toPath(), classBytes);
         }
 
-        ThreadMXBean allocationBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-        assertTrue(allocationBean.isThreadAllocatedMemorySupported());
-        allocationBean.setThreadAllocatedMemoryEnabled(true);
-        long threadId = Thread.currentThread().getId();
+        ThreadAllocationMeter allocationMeter = new ThreadAllocationMeter();
         writeLegacyCopyJar(classes);
         JarBuilder.INSTANCE.generateJar(classes);
 
-        long legacyStart = allocationBean.getThreadAllocatedBytes(threadId);
+        long legacyStart = allocationMeter.allocatedBytes();
         assertEquals(classCount, writeLegacyCopyJar(classes));
-        long legacyAllocatedBytes = allocationBean.getThreadAllocatedBytes(threadId) - legacyStart;
-        long optimizedStart = allocationBean.getThreadAllocatedBytes(threadId);
+        long legacyAllocatedBytes = allocationMeter.allocatedBytes() - legacyStart;
+        long optimizedStart = allocationMeter.allocatedBytes();
         assertEquals(classCount, JarBuilder.INSTANCE.generateJar(classes));
-        long optimizedAllocatedBytes = allocationBean.getThreadAllocatedBytes(threadId)
-                - optimizedStart;
+        long optimizedAllocatedBytes = allocationMeter.allocatedBytes() - optimizedStart;
         long savedBytes = legacyAllocatedBytes - optimizedAllocatedBytes;
         System.out.println("JarBuilder allocation comparison: classes=" + classCount
                 + " legacyBytes=" + legacyAllocatedBytes
@@ -200,6 +194,28 @@ public final class JarBuilderTest {
             }
         }
         return classFiles.length;
+    }
+
+    private static final class ThreadAllocationMeter {
+        private final Object bean;
+        private final Method getThreadAllocatedBytes;
+        private final long threadId = Thread.currentThread().getId();
+
+        private ThreadAllocationMeter() throws Exception {
+            Class<?> beanType = Class.forName("com.sun.management.ThreadMXBean");
+            Class<?> managementFactory = Class.forName("java.lang.management.ManagementFactory");
+            bean = managementFactory.getMethod("getThreadMXBean").invoke(null);
+            assertTrue(beanType.isInstance(bean));
+            assertTrue((Boolean) beanType.getMethod("isThreadAllocatedMemorySupported")
+                    .invoke(bean));
+            beanType.getMethod("setThreadAllocatedMemoryEnabled", boolean.class)
+                    .invoke(bean, true);
+            getThreadAllocatedBytes = beanType.getMethod("getThreadAllocatedBytes", long.class);
+        }
+
+        private long allocatedBytes() throws Exception {
+            return (Long) getThreadAllocatedBytes.invoke(bean, threadId);
+        }
     }
 
     private static void setLastModifiedRecursively(File file, long lastModified) {

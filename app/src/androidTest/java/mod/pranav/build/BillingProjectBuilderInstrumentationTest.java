@@ -244,7 +244,7 @@ public final class BillingProjectBuilderInstrumentationTest {
         assertFalse("Stale compile log was not cleared before the real build",
                 compileErrorSaver.logFileExists());
         JSONObject memoryPressureEvidence = expectD8Fallback
-                ? applyMeasuredMemoryPressure(context, 256) : null;
+                ? applyMeasuredMemoryPressure(context, 320) : null;
         if (memoryPressureEvidence != null) {
             Log.i(TAG, "BILLING_MEMORY_PRESSURE=" + memoryPressureEvidence);
         }
@@ -361,7 +361,7 @@ public final class BillingProjectBuilderInstrumentationTest {
             if (expectD8Fallback) {
                 assertTrue("Instrumentation memory allocation did not measurably raise process PSS",
                         memoryPressureEvidence.getLong("processPssIncreaseBytes")
-                                >= 192L * 1024 * 1024);
+                                >= 288L * 1024 * 1024);
                 assertTrue("Instrumentation memory allocation did not reduce available RAM",
                         memoryPressureEvidence.getLong("availableMemoryDropBytes")
                                 >= 96L * 1024 * 1024);

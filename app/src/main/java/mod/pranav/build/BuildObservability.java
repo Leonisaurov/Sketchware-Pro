@@ -456,6 +456,16 @@ public final class BuildObservability {
         decision.addProperty("availableProcessors", budget.availableProcessors);
         decision.addProperty("physicalHeapBudgetBytes", budget.physicalHeapBudgetBytes);
         decision.addProperty("runtimeHeapLimitBytes", budget.runtimeHeapLimitBytes);
+        if (budget.currentHeapUsedBytes < 0) {
+            decision.add("currentHeapUsedBytes", JsonNull.INSTANCE);
+        } else {
+            decision.addProperty("currentHeapUsedBytes", budget.currentHeapUsedBytes);
+        }
+        if (budget.runtimeHeapHeadroomBytes < 0) {
+            decision.add("runtimeHeapHeadroomBytes", JsonNull.INSTANCE);
+        } else {
+            decision.addProperty("runtimeHeapHeadroomBytes", budget.runtimeHeapHeadroomBytes);
+        }
         decision.addProperty("configuredHotspotHeapBytes", budget.configuredHotspotHeapBytes);
         decision.addProperty("addressSpaceLimitBytes", budget.addressSpaceLimitBytes);
         decision.addProperty("effectiveHeapLimitBytes", budget.effectiveHeapLimitBytes);

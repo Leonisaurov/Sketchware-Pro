@@ -57,6 +57,23 @@ public class BuildMemoryBudgetPolicyTest {
     }
 
     @Test
+    public void occupiedArtHeapHeadroomCanRejectBeforePhysicalMemoryIsExhausted() {
+        BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
+                new BuildMemoryBudgetPolicy.Input(8 * GIB, 6 * GIB, false,
+                        512 * MIB, 604 * MIB, 360 * MIB, 256 * MIB, true, 8));
+
+        assertEquals(604 * MIB, budget.runtimeHeapLimitBytes);
+        assertEquals(360 * MIB, budget.currentHeapUsedBytes);
+        assertEquals(244 * MIB, budget.runtimeHeapHeadroomBytes);
+        assertEquals(BuildMemoryBudgetPolicy.LimitingFactor.RUNTIME_HEAP,
+                budget.limitingFactor);
+        assertTrue(budget.physicalHeapBudgetBytes > 256 * MIB);
+        assertEquals(244 * MIB, budget.recommendedHeapCeilingBytes);
+        assertEquals(1, budget.recommendedWorkers);
+        assertFalse(budget.mayStartCompilation);
+    }
+
+    @Test
     public void physicalAvailabilityCanBeTheLimitingFactor() {
         BuildMemoryBudgetPolicy.Budget budget = BuildMemoryBudgetPolicy.calculate(
                 new BuildMemoryBudgetPolicy.Input(12 * GIB, 3 * GIB, false,

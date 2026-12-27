@@ -109,7 +109,7 @@ for ((run_index = 1; run_index <= run_count; run_index++)); do
   "r8InternalTimingsEnabled": $profile_r8,
   "expectedD8Fallback": $expect_d8_fallback,
   "requestedEmulatorMemoryMiB": null,
-  "requestedMemoryPressureBytes": $([[ "$expect_d8_fallback" == true ]] && printf 268435456 || printf null),
+  "requestedMemoryPressureBytes": $([[ "$expect_d8_fallback" == true ]] && printf 335544320 || printf null),
   "deviceApiLevel": $device_api_level,
   "guestMemTotalBytes": $guest_mem_total_bytes,
   "guestMemAvailableBytes": $guest_mem_available_bytes,
@@ -189,7 +189,7 @@ if expected_d8_fallback:
     pressure = result["memoryPressure"]
     assert pressure["requestedBytes"] == metadata["requestedMemoryPressureBytes"]
     assert pressure["allocatedBytes"] == pressure["requestedBytes"]
-    assert pressure["processPssIncreaseBytes"] >= 192 * 1024 * 1024
+    assert pressure["processPssIncreaseBytes"] >= 288 * 1024 * 1024
     assert pressure["availableMemoryDropBytes"] >= 96 * 1024 * 1024
     pre_jar_budget = next(
         decision for decision in observability["memory"]["budgetDecisions"]

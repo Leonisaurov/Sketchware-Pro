@@ -33,6 +33,7 @@ public final class BuildMemoryBudgetManager {
                 systemMemory.lowMemory,
                 systemMemory.threshold,
                 runtime.maxMemory(),
+                usedHeapBytes,
                 outsideHeapEstimate,
                 is64Bit,
                 runtime.availableProcessors()));
@@ -72,6 +73,8 @@ public final class BuildMemoryBudgetManager {
                 + " available=" + budget.availableMemoryBytes
                 + " physicalHeapBudget=" + budget.physicalHeapBudgetBytes
                 + " runtimeHeapLimit=" + budget.runtimeHeapLimitBytes
+                + " currentHeapUsed=" + budget.currentHeapUsedBytes
+                + " runtimeHeapHeadroom=" + budget.runtimeHeapHeadroomBytes
                 + " outsideHeapEstimate=" + budget.outsideHeapEstimateBytes
                 + " recommendedHeapCeiling=" + budget.recommendedHeapCeilingBytes
                 + " recommendedWorkers=" + budget.recommendedWorkers

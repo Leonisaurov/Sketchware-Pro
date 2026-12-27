@@ -41,6 +41,7 @@
               "totalMemoryBytes", "availableMemoryBytes", "systemReserveBytes",
               "lowMemory", "lowMemoryThresholdBytes", "is64Bit", "availableProcessors",
               "outsideHeapEstimateBytes", "physicalHeapBudgetBytes", "runtimeHeapLimitBytes",
+              "currentHeapUsedBytes", "runtimeHeapHeadroomBytes",
               "configuredHotspotHeapBytes", "addressSpaceLimitBytes", "effectiveHeapLimitBytes",
               "recommendedHeapCeilingBytes", "recommendedWorkers", "mayStartCompilation"
             ],
@@ -62,6 +63,8 @@
               "availableProcessors": {"type": "integer", "minimum": 1},
               "physicalHeapBudgetBytes": {"type": "integer", "minimum": 0},
               "runtimeHeapLimitBytes": {"type": "integer", "minimum": 0},
+              "currentHeapUsedBytes": {"type": ["integer", "null"], "minimum": 0},
+              "runtimeHeapHeadroomBytes": {"type": ["integer", "null"], "minimum": 0},
               "configuredHotspotHeapBytes": {"type": "integer", "minimum": 0},
               "addressSpaceLimitBytes": {"type": "integer", "minimum": 0},
               "effectiveHeapLimitBytes": {"type": "integer", "minimum": 0},

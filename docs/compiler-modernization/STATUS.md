@@ -1485,3 +1485,23 @@ public-domain) notices are present for the PoC.
   measured memory, adjust only its bounded allocation after reviewing process PSS/guest availability;
   do not alter policy thresholds. Then verify end-to-end D8 output and continue with
   child/cgroup telemetry, sampler overhead, and concurrency/reservation lifecycle evidence.
+
+## M4.17 — account for occupied ART heap in admission (2026-12-26)
+
+- **Measured cause:** The API 35 run for `d88e830` verified 256 MiB allocated/touched, a 268-MiB
+  process-PSS increase, and a 186-MiB drop in guest available RAM. At ProjectBuilder's pre-JAR
+  check, 297 MiB of a 604-MiB ART heap was already used; physical headroom was 378 MiB, so the
+  existing policy admitted one R8 worker. R8 later sampled almost the full heap (604 MiB) but
+  completed; this run is pressure/R8 evidence, not D8 fallback.
+- **Policy improvement:** ART's effective incremental heap ceiling now also includes
+  `maxMemory - currentHeapUsed`, so already-occupied managed heap cannot be offered again as
+  compiler headroom. This leaves the existing 256-MiB minimum and all worker thresholds unchanged.
+  HotSpot keeps its configured child-heap cap because parent ART occupancy is not child heap usage.
+- **Regression and rerun:** Added a policy test where physical RAM is ample but ART's remaining
+  heap is 244 MiB, which must reject admission, and serialized current heap/headroom metrics. The
+  API 35 Billing test now holds 320 MiB of touched allocation through ProjectBuilder, verifies PSS
+  and available-memory deltas, and requires the production pre-JAR rejection followed by D8.
+- **Next:** Push the current-heap policy change and run the focused unit suite and API 35 fallback
+  experiment. Inspect the new `runtimeHeapHeadroomBytes` decision and ensure D8, transaction commit,
+  signed APK install/launch succeed before calling this fallback fixed; then continue with
+  child/cgroup peaks and concurrent-build reservation evidence.

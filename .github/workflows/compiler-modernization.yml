@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       run_billing_memory_fallback:
-        description: Require D8 fallback under measured 256-MiB process pressure on API 35
+        description: Require D8 fallback under measured 320-MiB process pressure on API 35
         required: false
         type: boolean
         default: false

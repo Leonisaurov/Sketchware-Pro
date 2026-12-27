@@ -93,6 +93,7 @@ public final class JarBuilderTest {
     @Test
     public void reusesCopyBufferAndReducesAllocationPerEntry() throws Exception {
         int classCount = 1_000;
+        int repetitions = 3;
         File root = temporaryFolder.newFolder("allocation-comparison");
         File classes = new File(root, "classes");
         assertTrue(classes.mkdir());
@@ -106,14 +107,23 @@ public final class JarBuilderTest {
         writeLegacyCopyJar(classes);
         JarBuilder.INSTANCE.generateJar(classes);
 
-        long legacyStart = allocationMeter.allocatedBytes();
-        assertEquals(classCount, writeLegacyCopyJar(classes));
-        long legacyAllocatedBytes = allocationMeter.allocatedBytes() - legacyStart;
-        long optimizedStart = allocationMeter.allocatedBytes();
-        assertEquals(classCount, JarBuilder.INSTANCE.generateJar(classes));
-        long optimizedAllocatedBytes = allocationMeter.allocatedBytes() - optimizedStart;
+        long[] legacyAllocations = new long[repetitions];
+        long[] optimizedAllocations = new long[repetitions];
+        for (int repetition = 0; repetition < repetitions; repetition++) {
+            long legacyStart = allocationMeter.allocatedBytes();
+            assertEquals(classCount, writeLegacyCopyJar(classes));
+            legacyAllocations[repetition] = allocationMeter.allocatedBytes() - legacyStart;
+            long optimizedStart = allocationMeter.allocatedBytes();
+            assertEquals(classCount, JarBuilder.INSTANCE.generateJar(classes));
+            optimizedAllocations[repetition] = allocationMeter.allocatedBytes() - optimizedStart;
+        }
+        Arrays.sort(legacyAllocations);
+        Arrays.sort(optimizedAllocations);
+        long legacyAllocatedBytes = legacyAllocations[repetitions / 2];
+        long optimizedAllocatedBytes = optimizedAllocations[repetitions / 2];
         long savedBytes = legacyAllocatedBytes - optimizedAllocatedBytes;
-        System.out.println("JarBuilder allocation comparison: classes=" + classCount
+        System.out.println("JarBuilder allocation comparison: repetitions=" + repetitions
+                + " classes=" + classCount
                 + " legacyBytes=" + legacyAllocatedBytes
                 + " optimizedBytes=" + optimizedAllocatedBytes
                 + " savedBytes=" + savedBytes);

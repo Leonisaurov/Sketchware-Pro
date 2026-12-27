@@ -1627,9 +1627,12 @@ public-domain) notices are present for the PoC.
   `5684742d24bd4340e2b820864563e4bac852b7c7c4665f279eb0d6efd193d9b4`, and the same successful
   install/launch/back/relaunch smoke checks. The D8 artifact is explicitly labeled
   `d8_fallback`; it is not counted as an R8 success.
-- **Current change and validation boundary:** This checkpoint adds per-invocation GC-event heap
+- **Current change and validation:** This checkpoint adds per-invocation GC-event heap
   peak/count/pause/sample fields to `BuildObservability` and a regression assertion that the fields
-  are serialized. The successful Actions run above predates this additive 17-line telemetry patch.
-  A local resource-capped `BuildObservabilityTest` attempt exited 137 when free RAM crossed the
-  1-GiB `tcr` guard; this VM has no Android SDK/emulator. The newly changed unit test therefore still
-  needs CI confirmation. No unrelated untracked artifacts were staged or removed.
+  are serialized. The local resource-capped `BuildObservabilityTest` attempt exited 137 when free
+  RAM crossed the 1-GiB `tcr` guard; the VM has no Android SDK/emulator. The committed change was
+  then verified by fork workflow run `52051324075` on `e8578d1e542cad790a41293108e4f18ec0120a66`:
+  all four main jobs passed, including Android build/unit tests, API 35 Billing qualification, and
+  ProjectBuilder HotSpot integration. The constrained D8 and isolated-R8 scenarios reran on this
+  commit and the invocation telemetry regression passed. No unrelated untracked artifacts were
+  staged or removed.

@@ -39,12 +39,13 @@
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
   sizes the retained `ArrayList`, and trims only when futures complete between the two scans. Earlier
   source run `52056691297` on `e08a9df` was canceled during the full suite as redundant. Source run
-  `52062702792` on `e76d1f9` used the pre-trim patch and was canceled during tests; Android run
-  `52062702821` passed source-JAR packaging and ProjectBuilder instrumentation, but Billing was
-  canceled before completion. On `b5dbdeb`, Android run `52066109720` failed compiling the trim call
+  `52062702792` on `e76d1f9` used the pre-trim patch and was canceled before completing source tests;
+  Android run `52062702821` passed build/unit and worker checks but was canceled before final
+  ProjectBuilder/Billing qualification. On `b5dbdeb`, Android run `52066109720` failed compiling the trim call
   because the variable was typed as `List`; source run `52066109621` was canceled after that failure
-  was identified. The corrected `ArrayList` patch SHA `a44efb7e…` requires fresh source tests and
-  HotSpot packaging. Neither candidate is accepted yet; `0001` and `0002` remain rejected experiments.
+  was identified. The corrected `ArrayList` patch SHA `a44efb7e…` is in source run `52067678417` on
+  `c965f7e`; that run remains in the unmodified-source build step, so candidate tests/comparisons have
+  not started. The patch is not accepted yet; `0001` and `0002` remain rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

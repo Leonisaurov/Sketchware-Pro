@@ -1643,24 +1643,23 @@ public-domain) notices are present for the PoC.
   source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db`, corpus commit
   `b5ba1c4cd48ec8fa7b0ad4b15f0f2edcba1a6839`, and corrected patch commit
   `c965f7e7d74ee50ebcdec0ef777c6e29927b7550` on `feat/compiler-modernization`; no other branch was
-  modified. Final patch SHA is `a44efb7e…`. Current runs are `52067678417` (source tests),
-  `52067678404` (source-patched capacity), `52067678809` (Android), `52067804410` (Maven control),
-  and `52067678382` (R8 memory lab, success). Earlier memory-lab run `52066109544` also succeeded.
-- **Completed CI slices:** Pre-trim run `52062702821` passed Android build/unit tests, R8 worker
-  instrumentation, source-JAR packaging, ProjectBuilder integration, and cancellation tests; Billing
-  was canceled before completion. On b5db, Android run `52066109720` failed compiling the trim call
-  because the variable was typed as `List`; b5ba source-patched runs were canceled after the same
-  issue was identified. The corrected `ArrayList` patch is under test in the c965 runs.
-- **Pre-trim ProjectBuilder fixture:** Its uploaded `compiler-results.json` reports 65
-  classes, ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
+  modified. Final patch SHA is `a44efb7e…`. Final-candidate runs are `52067678417` (source
+  comparison/tests), `52067678404` (source-patched capacity), `52067678809` (Android HotSpot), and
+  `52067804410` (Maven control); the R8 memory lab `52067678382` succeeded.
+- **Completed CI slices:** Baseline Maven-child run `52060713185` passed ten instrumentation tests,
+  including the real-child cancellation/serialization test. Run `52062702821` passed Android
+  build/unit and worker checks but did not complete source-patched ProjectBuilder/Billing. On b5db,
+  Android run `52066109720` failed compiling `trimToSize()` because the local was typed as `List`;
+  b5ba source-patched runs were canceled. The corrected `ArrayList` patch is still under test.
+- **Baseline Maven-child ProjectBuilder fixture:** Run `52060713185` reports 65 classes,
+  ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
   `mappingBytes=0` is after D8 fallback intentionally removed the stale mapping, so this does not
   report a final mapping size or meaningful obfuscation workload. HotSpot completion PSS was unavailable.
-  In the same job, all ten instrumentation tests passed, including child cancellation at PID 4310
-  after two samples (`exitCode=143`), unchanged sentinel DEX/mapping, staged-file cleanup, and a
-  competing R8 lease blocked until release. These integration results use the pre-trim patch and are
-  preliminary for the corrected artifact; the small fixture does not establish large-workload
-  performance or memory improvement.
+  The child-cancellation test stopped PID 4310 after two samples (`exitCode=143`), preserved sentinel
+  DEX/mapping, removed staged files, and released a waiting compilation lease. These integration
+  results use the Maven child, not the source-patched candidate; the small fixture does not establish
+  large-workload performance or memory improvement.
 - **Matched capacity sweeps:** The 175k-generated Maven run `52064503672` used 176,660 total input
   classes, OOMed at `320m,384m,512m,640m`, and exited successfully three times at `768m` (about
   170–182 seconds; max RSS 1.05–1.10 GiB). DEX verification still rejected `classes3.dex` at 65,536

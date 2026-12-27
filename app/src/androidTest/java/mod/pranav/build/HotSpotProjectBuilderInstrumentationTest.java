@@ -269,6 +269,9 @@ public final class HotSpotProjectBuilderInstrumentationTest {
                     queuedChildExited.await(5, TimeUnit.SECONDS));
             assertTrue("Queued R8 child identity was not recorded",
                     queuedChildPid.get() > 0 && queuedChildStartTimeTicks.get() > 0);
+            assertTrue("Queued R8 reused the cancelled child's PID/start-time identity",
+                    queuedChildPid.get() != childPid.get()
+                            || queuedChildStartTimeTicks.get() != childStartTimeTicks.get());
             assertEquals("Queued R8 child did not exit successfully", 0,
                     queuedChildExitCode.get());
             assertFalse("Queued R8 child remained alive after publication",

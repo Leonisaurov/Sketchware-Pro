@@ -9,13 +9,14 @@ Text `1.12.0`, its transitive Commons Lang dependency, and their resolved runtim
 The source exercises AndroidX annotations, an interface and inheritance, reflective construction,
 kept names, obfuscation, an unused class/method, and real dependency calls. `rules.pro` tests the
 normal case; `rules-scaled.pro` combines the app with a reachable 10,000-class mixed graph; and
-`rules-multidex.pro` adds a 66,000-class binary graph to force indexed DEX output across multiple
-files. These tiers retain the representative source/dependency inputs while increasing program
-complexity. The multidex case is not a default local run and must produce more than one DEX.
+`rules-multidex.pro` adds either a 66,000-class binary graph or the 200,000-class mixed graph to
+force indexed DEX output across multiple files. These tiers retain the representative
+source/dependency inputs while increasing program complexity. The large CI tier must preserve at
+least 200,000 program classes and produce more than one DEX.
 
 Build into a fresh directory only after checking free disk. Defaults cap Gradle at 15 minutes, the
-synthetic fixture at 5 minutes, each output file at 64 MiB, total corpus output at 512 MiB, and
-require 1 GiB free before starting:
+66k/10k synthetic fixtures at 5 minutes, the 200k fixture at 10 minutes, each output file at
+128 MiB, total corpus output at 512 MiB, and require 1 GiB free before starting:
 
 ```sh
 JAVA_HOME=/path/to/jdk-25 \

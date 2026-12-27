@@ -1,6 +1,5 @@
 package mod.pranav.build
 
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -12,8 +11,11 @@ import java.util.jar.Manifest
 import java.util.zip.ZipFile
 
 object JarBuilder {
+    private const val COPY_BUFFER_SIZE = 64 * 1024
+
     fun generateJar(classes: File): Int {
         var classFileCount = 0
+        val copyBuffer = ByteArray(COPY_BUFFER_SIZE)
         JarOutputStream(FileOutputStream(File(classes.parent, "classes.jar"))).use { out ->
             val manifestEntry = JarEntry("META-INF/MANIFEST.MF")
             manifestEntry.time = 0L
@@ -24,7 +26,7 @@ object JarBuilder {
             val files = classes.listFiles()
             if (files != null) {
                 for (clazz in files.sortedBy { it.name }) {
-                    classFileCount += add(classes.path, clazz, out)
+                    classFileCount += add(classes.path, clazz, out, copyBuffer)
                 }
             }
         }
@@ -48,7 +50,8 @@ object JarBuilder {
         return manifest
     }
 
-    private fun add(parentPath: String, source: File, target: JarOutputStream): Int {
+    private fun add(parentPath: String, source: File, target: JarOutputStream,
+            copyBuffer: ByteArray): Int {
         var name = source.path.substring(parentPath.length + 1)
         if (source.isDirectory) {
             if (name.isNotEmpty()) {
@@ -62,7 +65,7 @@ object JarBuilder {
             }
             var classFileCount = 0
             for (nestedFile in source.listFiles()!!.sortedBy { it.name }) {
-                classFileCount += add(parentPath, nestedFile, target)
+                classFileCount += add(parentPath, nestedFile, target, copyBuffer)
             }
             return classFileCount
         }
@@ -71,12 +74,11 @@ object JarBuilder {
         target.putNextEntry(entry)
         var classFileAdded = false
         try {
-            BufferedInputStream(FileInputStream(source)).use { `in` ->
-                val buffer = ByteArray(1024)
+            FileInputStream(source).use { input ->
                 while (true) {
-                    val count = `in`.read(buffer)
+                    val count = input.read(copyBuffer)
                     if (count == -1) break
-                    target.write(buffer, 0, count)
+                    target.write(copyBuffer, 0, count)
                 }
             }
             classFileAdded = name.endsWith(".class")

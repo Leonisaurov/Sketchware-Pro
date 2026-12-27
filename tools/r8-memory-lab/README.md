@@ -89,13 +89,17 @@ This avoids repeated backing-map growth but adds a full graph traversal, so it i
 an accepted optimization.
 
 The `R8 source memory experiment` GitHub Actions workflow checks out that exact source commit,
-builds an unmodified reference JAR and a second JAR with one isolated patch applied, runs R8's official
-non-internal `CallGraph`-filtered tests against the candidate, then compares both JARs in the same
-JDK 21 measurement environment. Source builds/tests use JDK 11, matching the pinned R8 build
+builds an unmodified reference JAR and a second JAR with one isolated patch applied, runs the
+candidate's official non-internal tests, and compares both JARs in the same JDK 21 measurement
+environment. Source builds/tests use JDK 11, matching the pinned R8 build
 guidance. The workflow defaults to four order-balanced repetitions at 10k, 50k, and 100k classes,
 512 MiB, G1, four workers, and `binary`, `wide`, and `mixed` shapes. The `candidate_patch` dispatch
-input selects `0001-programmethodset-presizing.patch` (Experiment A) or
-`0002-callgraph-removed-node-list.patch` (Experiment B). The `deep` graph is excluded by default:
+input selects `0001-programmethodset-presizing.patch` (Experiment A),
+`0002-callgraph-removed-node-list.patch` (Experiment B), or
+`0003-taskcollection-exact-pending-capacity.patch` (Experiment C). Experiment C synchronizes cleanup
+with the collection's submit monitor, sizes the pending-future list exactly, and trades a second
+linear scan for avoiding `ArrayList` growth arrays; it runs the full non-internal R8 test suite;
+the other candidates run the non-internal `CallGraph` tests. The `deep` graph is excluded by default:
 even 1k classes caused over 30 minutes of repeated young GC on the local runner because pinned R8
 rescans remaining nodes per wave. Dispatch inputs can explicitly set `shapes=deep`, a positive
 `max_deep_size`, `sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m` where resources allow.
@@ -117,7 +121,10 @@ performance runs; retained-memory claims must cite the MAT reports and the exact
 
 The synthetic classes are minimal Java 8 class files, not a model of library-heavy apps. The separate
 [`corpus/`](corpus/README.md) fixture now resolves AndroidX and Apache Commons Maven JARs, compiles
-two app JARs, and offers representative, 10k mixed-graph, and multidex workload tiers. Use
+two app JARs, and offers representative, 10k mixed-graph, 66k binary multidex, and 200k mixed-graph
+multidex workload tiers. The large tier preserves at least 200,000 program classes, caps per-file
+output at 32 MiB during the heap sweep, and streams DEX/mapping verification to avoid retaining full
+compiler output in the verifier. Use
 `corpus/build-corpus.sh` and `heap-sweep.sh` for bounded, three-repeat minimum-successful-heap
 searches; the manual/feature-branch workflow runs only one tier/configuration at a time. These host
 DEX checks still do not replace ART execution or support device-level conclusions.

@@ -13,7 +13,7 @@ output_parent=$(cd -- "$(dirname -- "$1")" && pwd)
 output_dir="$output_parent/$(basename -- "$1")"
 build_timeout_seconds=${BUILD_TIMEOUT_SECONDS:-900}
 max_output_bytes=${MAX_OUTPUT_BYTES:-536870912}
-max_output_file_kib=${MAX_OUTPUT_FILE_KIB:-65536}
+max_output_file_kib=${MAX_OUTPUT_FILE_KIB:-131072}
 max_free_bytes=${MIN_FREE_BYTES:-1073741824}
 
 if [[ -e "$output_dir" ]]; then
@@ -54,6 +54,10 @@ timeout --signal=TERM --kill-after=10s 300s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
     -cp "$generator_classes" SyntheticJarGenerator 66000 \
     "$corpus_artifacts/multidex-binary-66000.jar" binary
+timeout --signal=TERM --kill-after=10s 600s \
+    "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
+    -cp "$generator_classes" SyntheticJarGenerator 200000 \
+    "$corpus_artifacts/multidex-mixed-200000.jar" mixed
 timeout --signal=TERM --kill-after=10s 180s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
     -cp "$generator_classes" SyntheticJarGenerator 10000 \

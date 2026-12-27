@@ -4,10 +4,19 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.sun.management.ThreadMXBean;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -61,6 +70,69 @@ public final class JarBuilderTest {
     }
 
     @Test
+    public void copiesLargeEntriesWithoutReusingStaleBufferBytes() throws Exception {
+        File classes = temporaryFolder.newFolder("large-class-tree");
+        File packageDirectory = new File(classes, "com/example");
+        assertTrue(packageDirectory.mkdirs());
+        byte[] largeClass = new byte[150_000];
+        byte[] smallClass = new byte[777];
+        for (int index = 0; index < largeClass.length; index++) {
+            largeClass[index] = (byte) (index % 251);
+        }
+        for (int index = 0; index < smallClass.length; index++) {
+            smallClass[index] = (byte) (255 - index % 251);
+        }
+        Files.write(new File(packageDirectory, "Large.class").toPath(), largeClass);
+        Files.write(new File(packageDirectory, "Small.class").toPath(), smallClass);
+
+        assertEquals(2, JarBuilder.INSTANCE.generateJar(classes));
+        try (ZipFile jar = new ZipFile(new File(classes.getParentFile(), "classes.jar"))) {
+            assertArrayEquals(largeClass, readEntry(jar, "com/example/Large.class"));
+            assertArrayEquals(smallClass, readEntry(jar, "com/example/Small.class"));
+        }
+    }
+
+    @Test
+    public void reusesCopyBufferAndReducesAllocationPerEntry() throws Exception {
+        int classCount = 1_000;
+        File root = temporaryFolder.newFolder("allocation-comparison");
+        File classes = new File(root, "classes");
+        assertTrue(classes.mkdir());
+        byte[] classBytes = new byte[64];
+        for (int index = 0; index < classCount; index++) {
+            Files.write(new File(classes, String.format(java.util.Locale.ROOT,
+                    "C%05d.class", index)).toPath(), classBytes);
+        }
+
+        ThreadMXBean allocationBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        assertTrue(allocationBean.isThreadAllocatedMemorySupported());
+        allocationBean.setThreadAllocatedMemoryEnabled(true);
+        long threadId = Thread.currentThread().getId();
+        writeLegacyCopyJar(classes);
+        JarBuilder.INSTANCE.generateJar(classes);
+
+        long legacyStart = allocationBean.getThreadAllocatedBytes(threadId);
+        assertEquals(classCount, writeLegacyCopyJar(classes));
+        long legacyAllocatedBytes = allocationBean.getThreadAllocatedBytes(threadId) - legacyStart;
+        long optimizedStart = allocationBean.getThreadAllocatedBytes(threadId);
+        assertEquals(classCount, JarBuilder.INSTANCE.generateJar(classes));
+        long optimizedAllocatedBytes = allocationBean.getThreadAllocatedBytes(threadId)
+                - optimizedStart;
+        long savedBytes = legacyAllocatedBytes - optimizedAllocatedBytes;
+        System.out.println("JarBuilder allocation comparison: classes=" + classCount
+                + " legacyBytes=" + legacyAllocatedBytes
+                + " optimizedBytes=" + optimizedAllocatedBytes
+                + " savedBytes=" + savedBytes);
+
+        assertTrue("Expected shared buffering to save at least 8,000 bytes per class file",
+                savedBytes >= classCount * 8_000L);
+        assertEquals(classCount, JarBuilder.INSTANCE.countClassEntries(
+                new File(root, "classes.jar")));
+        assertEquals(classCount, JarBuilder.INSTANCE.countClassEntries(
+                new File(root, "legacy.jar")));
+    }
+
+    @Test
     public void countsClassEntriesFromAdditionalProgramJars() throws Exception {
         File programJar = new File(temporaryFolder.newFolder("program-jars"), "feature.jar");
         try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(
@@ -94,6 +166,40 @@ public final class JarBuilderTest {
         File file = new File(root, relativePath);
         assertTrue(file.getParentFile().mkdirs() || file.getParentFile().isDirectory());
         Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] readEntry(ZipFile jar, String name) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (InputStream input = jar.getInputStream(jar.getEntry(name))) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+        }
+        return output.toByteArray();
+    }
+
+    private static int writeLegacyCopyJar(File classes) throws IOException {
+        File jarFile = new File(classes.getParentFile(), "legacy.jar");
+        File[] classFiles = classes.listFiles();
+        assertTrue(classFiles != null);
+        Arrays.sort(classFiles);
+        try (ZipOutputStream output = new ZipOutputStream(new FileOutputStream(jarFile))) {
+            for (File classFile : classFiles) {
+                ZipEntry entry = new ZipEntry(classFile.getName());
+                entry.setTime(0L);
+                output.putNextEntry(entry);
+                try (BufferedInputStream input = new BufferedInputStream(
+                        new FileInputStream(classFile))) {
+                    byte[] copyBuffer = new byte[1024];
+                    int read;
+                    while ((read = input.read(copyBuffer)) != -1) {
+                        output.write(copyBuffer, 0, read);
+                    }
+                }
+                output.closeEntry();
+            }
+        }
+        return classFiles.length;
     }
 
     private static void setLastModifiedRecursively(File file, long lastModified) {

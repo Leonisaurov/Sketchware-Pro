@@ -11,12 +11,13 @@ def fail(message):
 
 
 if len(sys.argv) != 4:
-    fail("Usage: verify-corpus-output.py <heap-sweep-dir> <dexdump> <representative|scaled|multidex>")
+    fail("Usage: verify-corpus-output.py <heap-sweep-dir> <dexdump> "
+         "<representative|scaled|multidex|multidex-large>")
 
 root = pathlib.Path(sys.argv[1])
 dexdump = sys.argv[2]
 workload = sys.argv[3]
-if workload not in {"representative", "scaled", "multidex"}:
+if workload not in {"representative", "scaled", "multidex", "multidex-large"}:
     fail(f"Unknown workload: {workload}")
 
 run_dirs = sorted(root.glob("heap-*/repetition-*/runs/*"))
@@ -39,29 +40,47 @@ dex_dir = run_dir / "dex-output"
 dex_files = sorted(dex_dir.glob("*.dex"))
 if not mapping_file.is_file() or not dex_files:
     fail("Successful run is missing mapping.txt or preserved DEX files")
-if workload == "multidex" and len(dex_files) < 2:
+if workload in {"multidex", "multidex-large"} and len(dex_files) < 2:
     fail(f"Expected multidex output, found {len(dex_files)} DEX file(s)")
+if workload == "multidex-large" and int(row.get("classes", 0)) < 200_000:
+    fail(f"Expected at least 200,000 program classes, found {row.get('classes')}")
 
-dumped = "\n".join(
-    subprocess.run([dexdump, "-f", str(path)], check=True, capture_output=True, text=True).stdout
-    for path in dex_files
-)
-if "Lbench/corpus/adapters/ReflectedCodec;" not in dumped:
+has_reflection_target = False
+has_unused_feature = False
+for path in dex_files:
+    process = subprocess.Popen(
+        [dexdump, "-f", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    tail = []
+    for line in process.stdout:
+        has_reflection_target |= "Lbench/corpus/adapters/ReflectedCodec;" in line
+        has_unused_feature |= "Lbench/corpus/adapters/UnusedFeature;" in line
+        if len(tail) == 8:
+            tail.pop(0)
+        tail.append(line.rstrip())
+    exit_code = process.wait()
+    if exit_code != 0:
+        fail(f"dexdump failed for {path.name} ({exit_code}): {' | '.join(tail)}")
+if not has_reflection_target:
     fail("The kept reflection target is missing from DEX")
-if "Lbench/corpus/adapters/UnusedFeature;" in dumped:
+if has_unused_feature:
     fail("The unused class survived tree shaking")
 
-mapping = mapping_file.read_text(errors="replace")
-obfuscation = re.search(
+obfuscation_pattern = re.compile(
     r"^bench\.corpus\.adapters\.RetainedButObfuscatable -> ([^:]+):$",
-    mapping,
-    re.MULTILINE,
 )
-if not obfuscation or obfuscation.group(1) == "bench.corpus.adapters.RetainedButObfuscatable":
+obfuscated_name = None
+with mapping_file.open(errors="replace") as mapping:
+    for line in mapping:
+        obfuscation = obfuscation_pattern.match(line)
+        if obfuscation:
+            obfuscated_name = obfuscation.group(1)
+            break
+if not obfuscated_name or obfuscated_name == "bench.corpus.adapters.RetainedButObfuscatable":
     fail("The retained, obfuscatable class was not renamed (or absent from the mapping)")
 
 print(
     f"CORPUS_OUTPUT=PASSED workload={workload} heap={row['heap']} "
     f"dex_files={len(dex_files)} dex_bytes={row['dex_bytes']} "
-    f"obfuscated_name={obfuscation.group(1)}"
+    f"obfuscated_name={obfuscated_name}"
 )

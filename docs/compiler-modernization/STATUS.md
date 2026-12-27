@@ -1449,13 +1449,14 @@ public-domain) notices are present for the PoC.
   commit's Android build/unit tests, R8 worker instrumentation, and ART/HotSpot integration passed.
   API 35 and 29 constrained attempts stopped at the strict RAM guard after their guests raised the
   1024-MiB request to 2560 and 2048 MiB. API 26 booted at 1536 MiB, with `/proc/meminfo` reporting
-  `MemTotal=1530892 KiB` and `MemAvailable=971532 KiB`; the RAM guard passed, the app installed, and
-  the Billing archive staged. It then failed only at `adb logcat -c`, before instrumentation; no
-  R8/D8 fallback result is claimed. The single fresh-emulator constrained path now tolerates that
-  log-buffer reset failure; repeated baseline runs still require a successful reset. API 35 Billing
-  baselines remain intact.
-- **Next:** Push the API 26 / 1536-MiB log-reset correction and verify the production pre-JAR gate,
-  D8/APK smoke outcome, and reported app-process budget. If the measured process decision admits R8,
-  investigate safe ways to create genuine system pressure or another supported low-RAM target rather
-  than lowering policy thresholds. Then continue with child/cgroup sampling, sampler overhead, and
+  `MemTotal=1530892 KiB` and `MemAvailable=971532 KiB`; the RAM guard passed and the Billing build
+  ran. Resource compilation completed, but Java compilation failed with 62 unresolved
+  `com.torun.hero.R` references; no budget decisions or compiler invocations were observed, so this
+  is not fallback evidence. The test now reports its compile error before asserting a compiler path
+  and records whether the package-specific AAPT `R.java` was generated. API 35 Billing baselines
+  remain intact.
+- **Next:** Push the diagnostic-test correction and determine whether API 26's AAPT output is absent
+  or misplaced. Do not infer D8 fallback from the failed build. Once Java compilation succeeds,
+  verify the production pre-JAR budget decision, D8-only invocation, transaction/APK validity, and
+  install/launch result; then continue with child/cgroup sampling, sampler overhead, and
   concurrency/reservation lifecycle evidence.

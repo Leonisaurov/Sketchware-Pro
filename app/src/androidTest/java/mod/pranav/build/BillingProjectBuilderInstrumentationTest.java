@@ -321,6 +321,14 @@ public final class BillingProjectBuilderInstrumentationTest {
                 .put("path", ".sketchware/mysc/" + projectId)
                 .put("created", new File(project.projectMyscPath).isDirectory())
                 .put("generatedManifest", new File(project.androidManifestPath).isFile()));
+        String generatedRPackagePath = project.packageName.replace(".", File.separator);
+        File generatedPackageRJava = new File(project.rJavaDirectoryPath,
+                generatedRPackagePath + File.separator + "R.java");
+        File generatedRootRJava = new File(project.rJavaDirectoryPath, "R.java");
+        result.put("generatedResourceJava", new JSONObject()
+                .put("directoryExists", new File(project.rJavaDirectoryPath).isDirectory())
+                .put("packageRJavaExists", generatedPackageRJava.isFile())
+                .put("rootRJavaExists", generatedRootRJava.isFile()));
 
         assertEquals("Sketchware modified the immutable restored-project snapshot",
                 immutableInventoryDigest, inventory(snapshot).getString("sha256"));
@@ -328,8 +336,6 @@ public final class BillingProjectBuilderInstrumentationTest {
                 sha256(archiveFile));
 
         try {
-            assertEquals("ProjectBuilder used an unexpected compiler path",
-                    expectedBackend, observability.getString("backend"));
             String compileLogDetails = compileLog == null
                     ? "No compile log was saved." : compileLog;
             if (compileLogDetails.length() > 8_000) {
@@ -338,6 +344,8 @@ public final class BillingProjectBuilderInstrumentationTest {
             assertEquals("The normal Sketchware ProjectBuilder build did not succeed: "
                             + compileLogDetails,
                     "success", buildStatus);
+            assertEquals("ProjectBuilder used an unexpected compiler path",
+                    expectedBackend, observability.getString("backend"));
             assertNotNull("ProjectBuilder succeeded without an APK path", apk);
             assertTrue("ProjectBuilder APK was not published", apk.isFile());
             assertTrue("ProjectBuilder workspace was not generated",

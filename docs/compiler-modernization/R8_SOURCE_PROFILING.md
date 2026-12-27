@@ -39,10 +39,11 @@
   `0003-taskcollection-exact-pending-capacity.patch` synchronizes cleanup, pre-counts pending futures,
   sizes the retained list, and trims only when futures complete between the two scans. Earlier source
   run `52056691297` on `e08a9df` was canceled
-  during the full suite as redundant. Current source/build/test run `52062702792` on `e76d1f9` uses
-  the pre-trim patch SHA `248d24b5…` and is preliminary only. Full tests and measurements for the
-  corrected `bbce3b2f…` candidate are pending a new run. Neither variant is accepted yet; `0001` and
-  `0002` remain rejected experiments.
+  during the full suite as redundant. Source/build/test run `52062702792` and Android run
+  `52062702821` on `e76d1f9` used the pre-trim patch SHA `248d24b5…` and were canceled after
+  preliminary integration tests. Final source/build/test run `52066109621` on `b5dbdeb` is in
+  progress for patch SHA `bbce3b2f…`. Neither variant is accepted yet; `0001` and `0002` remain
+  rejected experiments.
 - The Maven R8 9.4.26 JAR (SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`)
   does not contain `com/android/tools/r8/threading/TaskCollection.class`; a single-class overlay
   cannot integrate this source change. The feature branch now uses `build-patched-r8.sh` to build a

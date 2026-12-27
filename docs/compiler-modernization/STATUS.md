@@ -1,6 +1,6 @@
 # Sketchware Pro compiler modernization — status
 
-Research snapshot: 2026-12-23. This file is the hand-off record for the next implementation and
+Research snapshot: 2026-12-27. This file is the hand-off record for the next implementation and
 validation pass. Source comments, proposals, and this report are written in English for upstream
 review.
 
@@ -1639,18 +1639,15 @@ public-domain) notices are present for the PoC.
 
 ## M4.20 — source R8 and parent-pipeline optimization (2026-12-27, in progress)
 
-- **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was pushed to
-  `feat/compiler-modernization` as a fast-forward from `d87cbd9d`; docs follow-ups are `0aa9c8c`
-  and `7c10491`. No other branch was modified. Those runs use the pre-trim patch SHA `248d24b5…`;
-  the corrected trim patch SHA `bbce3b2f…` is being integrated in this follow-up and requires fresh
-  source/HotSpot qualification. Source tests `52062702792` and Android HotSpot/Billing run
-  `52062702821` remain in progress; R8 memory lab `52062702843` completed successfully.
-- **Completed CI slices:** Within `52062702821`, the Android build/unit-test job and R8 worker
-  instrumentation completed successfully. Both ProjectBuilder and Billing jobs have passed their
-  source-JAR/HotSpot APK build steps, and ProjectBuilder/HotSpot instrumentation passed. API 35
-  Billing ART, constrained R8, and HotSpot runs remain active, so real-project child/runtime results
-  are pending.
-- **ProjectBuilder fixture:** The ProjectBuilder job's uploaded `compiler-results.json` reports 65
+- **Checkpoint:** Implementation commit `e76d1f90f4ca492e553d76aa165703edd2254018` was followed by
+  corrected source-patch commit `b5dbdeb66383d7f76548559e6f399149dd7066db` on
+  `feat/compiler-modernization`; no other branch was modified. Final runs are `52066109621` (source
+  tests), `52066109743` (source-patched capacity), `52066109720` (Android HotSpot/Billing), and
+  `52066109544` (R8 memory lab, success). The first three are in progress.
+- **Completed CI slices:** Pre-trim run `52062702821` passed Android build/unit tests, R8 worker
+  instrumentation, source-JAR packaging, ProjectBuilder integration, and the cancellation test, then
+  was canceled before Billing completed. The final candidate requires the new `b5dbdeb` runs above.
+- **Pre-trim ProjectBuilder fixture:** Its uploaded `compiler-results.json` reports 65
   classes, ART/HotSpot cold R8 times of 26,221/34,937 ms, and a 717 ms identical-input cache hit.
   ART/HotSpot DEX class validation and the cached mapping fingerprint passed; the final log's
   `mappingBytes=0` is after D8 fallback intentionally removed the stale mapping, so this does not
@@ -1660,14 +1657,14 @@ public-domain) notices are present for the PoC.
   competing R8 lease blocked until release. These integration results use the pre-trim patch and are
   preliminary for the corrected artifact; the small fixture does not establish large-workload
   performance or memory improvement.
-- **Matched capacity sweeps:** Initial source-patched and Maven runs `52062702757` and
-  `52063424161` were cancelled during the heap search; they already used the 174k synthetic fixture
-  plus pinned inputs, but did not complete DEX/mapping verification. Replacement runs `52064503685`
-  (source-patched) and `52064503672` (Maven control) use that same corrected fixture with
-  `320m,384m,512m,640m,768m`, default initial heap, G1, default compact headers, and four workers.
-  The source-patched run passed full-JAR source build/version/checksum validation with the pre-trim
-  patch and is building the corpus; both heap sweeps remain pending. A final source-patched sweep
-  using the corrected trim patch remains to be triggered.
+- **Matched capacity sweeps:** Pre-trim source-patched/Maven runs `52062702757` and `52063424161`,
+  then pre-trim source-patched run `52064503685`, were canceled before DEX/mapping verification.
+  Maven control `52064503672` finished with R8 OOM at `320m,384m,512m,640m` and three R8 successes at
+  `768m` (about 170–182 seconds; max RSS 1.05–1.10 GiB), but DEX verification still rejected
+  `classes3.dex` at 65,536 type IDs. Final source-patched run `52066109743` was canceled before its
+  heap phase because it used the same invalid 174k fixture. The working tree now targets a 150k
+  mixed graph plus pinned inputs (expected about 151,660 total inputs) with the strict type-ID
+  verifier unchanged; matched final sweeps have not yet started.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1696,12 +1693,11 @@ public-domain) notices are present for the PoC.
   `HotSpotResultCacheTest` changes the JAR bytes and verifies the cache key changes. Source-patched
   R8 therefore cannot reuse Maven-R8 cache entries without changing the existing cache format.
 - **Large-workload correction:** Corpus run `52059480109` used 176,660 total program inputs. R8
-  OOMed three times at each of `320m`, `384m`, and `512m`, then exited successfully three times at
-  `640m` (about 197–205 seconds; sampled RSS about 1.04–1.07 GiB). However, DEX verification rejected
-  `classes3.dex` at 65,536 type IDs. This is not a valid compilation qualification and does not
-  establish a minimum successful heap. The earlier statement that a 201,660-class workload OOMed
-  at `768m` was incorrect; no 200k heap sweep had run. The capacity fixture now uses 174k synthetic
-  classes plus pinned inputs (targeting at least 175k total) with the original strict DEX verifier.
+  exited successfully at `640m` (about 197–205 seconds; sampled RSS about 1.04–1.07 GiB), but DEX
+  verification rejected `classes3.dex` at 65,536 type IDs. The 174k-generated Maven run
+  `52064503672` also crossed that limit and required `768m` for R8 process success. Neither is a
+  valid compilation qualification or a minimum stable heap. The earlier statement that a
+  201,660-class workload OOMed at `768m` was incorrect; no 200k heap sweep has run.
 - **Local limits and safeguards:** `tcr ./gradlew help --offline --no-daemon` was terminated with
   exit 137 after free RAM fell below its 1 GiB reserve; it produced no build-script diagnostic. No
   local test result is inferred from that attempt. Existing untracked `workspace/`, `.ci-artifacts/`,

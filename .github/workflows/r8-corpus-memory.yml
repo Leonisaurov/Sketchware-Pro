@@ -227,7 +227,7 @@ jobs:
             if [[ "$CORPUS_WORKLOAD" == multidex-large ]]; then
               input_jars+=("$corpus/multidex-mixed-200000.jar")
             elif [[ "$CORPUS_WORKLOAD" == multidex-capacity ]]; then
-              input_jars+=("$corpus/multidex-mixed-174000.jar")
+              input_jars+=("$corpus/multidex-mixed-150000.jar")
             else
               input_jars+=("$corpus/multidex-binary-66000.jar")
             fi

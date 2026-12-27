@@ -56,8 +56,8 @@ timeout --signal=TERM --kill-after=10s 300s \
     "$corpus_artifacts/multidex-binary-66000.jar" binary
 timeout --signal=TERM --kill-after=10s 600s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
-    -cp "$generator_classes" SyntheticJarGenerator 174000 \
-    "$corpus_artifacts/multidex-mixed-174000.jar" mixed
+    -cp "$generator_classes" SyntheticJarGenerator 150000 \
+    "$corpus_artifacts/multidex-mixed-150000.jar" mixed
 timeout --signal=TERM --kill-after=10s 600s \
     "$JAVA_HOME/bin/java" -Xms64m -Xmx512m -XX:+UseG1GC \
     -cp "$generator_classes" SyntheticJarGenerator 200000 \

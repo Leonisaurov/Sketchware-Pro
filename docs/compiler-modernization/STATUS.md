@@ -1667,16 +1667,15 @@ public-domain) notices are present for the PoC.
   DEX/mapping, removed staged files, and released a waiting compilation lease. These integration
   results use the Maven child, not the source-patched candidate; the small fixture does not establish
   large-workload performance or memory improvement.
-- **Matched capacity sweeps:** Maven binary run `52069222464` used 151,660 total input classes.
+- **Invalid DEX capacity attempts:** Maven binary run `52069222464` used 151,660 total input classes.
   All three `320m`, `384m`, and `512m` runs ended `JAVA_OOM`; all three `640m` R8 processes exited
   successfully in 138.90–142.70 s, producing 5 DEX totaling 20,453,823 bytes. Max RSS was
-  913,356–936,348 KiB and peak post-GC occupancy reached 655,360 KiB. DEX verification rejected
-  `classes3.dex` because it had 65,536 type IDs, one over the 65,535 limit. This shows a process
-  success boundary at 640m, but is not a valid compilation or minimum successful heap. Source-patched
-  150k binary run `52069026693` used the same invalid type-ID boundary. The current working tree
-  changes capacity to 200k input classes with a 60k reachable binary prefix and 140k unreferenced
-  classes, retains R8 shrinking, and keeps the DEX verifier unchanged. This workload has not yet been
-  pushed or measured; the separate 200k mixed all-reachable stress tier is also unmeasured.
+  913,356–936,348 KiB and peak post-GC occupancy reached 655,360 KiB, but DEX verification rejected
+  `classes3.dex` at 65,536 type IDs. The source-patched 150k run `52069026693` used the same invalid
+  type-ID boundary. The first 200k-input/60k-reachable corpus run `52073070839` failed before R8
+  because `rules-multidex-capacity.pro` was absent from the branch; its source-patched counterpart
+  `52073059937` was canceled. The missing rules file has been recreated and is pending commit; no
+  200k capacity R8 measurement exists yet. The 200k all-reachable mixed stress tier is also unmeasured.
 - **Measured parent-side allocation:** `JarBuilderTest` in run `52060081282` measured a three-run
   median of 10,255,640 allocated bytes for the prior per-class buffered copy versus 1,898,616 bytes
   with one invocation-local 64 KiB buffer for 1,000 class files: 8,357,024 fewer allocated bytes
@@ -1719,7 +1718,7 @@ public-domain) notices are present for the PoC.
   reachable `bench.C*` classes and 400 unreferenced `bench.unused.U*` classes; `javap` confirmed the
   root-to-child edge and no outgoing graph edge from the dead sentinel. This does not substitute for
   the JDK 25 corpus build or R8/DEX verification.
-- **Open acceptance items:** Valid multidex output for the 200k-input/60k-reachable capacity graph;
-  source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
+- **Open acceptance items:** Valid DEX output and sentinel pruning for the 200k-input/60k-reachable
+  capacity graph; source-vs-Maven minimum heap and memory/time deltas; final source-suite results; synchronized
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
   verification. The 200k all-reachable mixed stress tier has not yet been heap-swept.

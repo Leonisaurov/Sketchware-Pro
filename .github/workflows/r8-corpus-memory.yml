@@ -8,6 +8,7 @@ on:
       - tools/r8-memory-lab/corpus/build.gradle
       - tools/r8-memory-lab/corpus/build-corpus.sh
       - tools/r8-memory-lab/corpus/rules-multidex.pro
+      - tools/r8-memory-lab/corpus/rules-multidex-capacity.pro
       - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
       - tools/r8-memory-lab/run.sh

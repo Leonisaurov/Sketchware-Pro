@@ -189,7 +189,7 @@ comparison, not proof of the source patch's isolated effect. The JDK 25 corpus w
 used to qualify Candidate D against source-baseline and Maven controls; no physical-device
 capacity or aggregate-memory improvement is claimed from this follow-up.
 
-## Candidate D: source-patched HotSpot Billing run
+## Historical Candidate D0: source-patched HotSpot Billing run
 
 Workflow `52083025813` used source revision `bf6e13e25526b25c119a16066d5ea88c53347cfb` with
 `0004-taskcollection-in-place-filter.patch` (SHA-256
@@ -197,6 +197,9 @@ Workflow `52083025813` used source revision `bf6e13e25526b25c119a16066d5ea88c533
 (SHA-256 `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8`); the applied-diff hash
 was `4255c7f745dc61b02edc41fadc4fa9cfce13f8cba7018c2ed487407db136934a`. The API 35 x86_64 emulator
 input remained 416 program classes with 56 library paths.
+
+This is Candidate D0, before the guarded `ArrayList` trim in current patch `09c0…`. Its JAR and
+Billing results are historical and do not qualify Candidate D1.
 
 The packaged Sketchware debug host APK was 328,908,128 B (SHA-256
 `7f8e8b9cca45aab343162ea5ba581a2b61f00edd9252abff5b02277f68334273`); its embedded child R8 JAR
@@ -239,10 +242,11 @@ repeated constrained measurements, and do not show a reliable aggregate-memory r
 parent-buffer and streaming changes have allocated-byte measurements, but no matched parent-PSS
 before/after run is available.
 
-This verifies source-patched Billing compilation and constrained runtime on an emulator. The 300k
-Candidate D corpus comparison against the unmodified source JAR measured 35.83 s vs. 34.77 s (+3.05%)
-at the same tested `640m` boundary, with slightly higher RSS and no peak-heap reduction. Its JFR
-allocation report is still pending. No physical-device or native-memory split was measured.
+Candidate D0 verified Billing compilation and constrained runtime on an emulator. The 300k D0 corpus
+comparison against the unmodified source JAR measured 35.83 s vs. 34.77 s (+3.05%) at the same tested
+`640m` boundary, with slightly higher RSS and no peak-heap reduction. Its JFR allocation report is
+still pending. Candidate D1 (`09c0…`) has not yet been built/run for Billing or the large corpus. No
+physical-device or native-memory split was measured.
 
 ## Follow-up: normalized APK timestamps and rendered Billing UI
 

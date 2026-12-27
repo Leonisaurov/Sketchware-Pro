@@ -18,7 +18,7 @@ depot_tools_commit=5aa429223a9311d10460e5e96947e68abb591119
 r8_source_file=src/main/java/com/android/tools/r8/threading/TaskCollection.java
 r8_source_file_sha256=151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38
 r8_patch_file=0004-taskcollection-in-place-filter.patch
-r8_patch_sha256=ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17
+r8_patch_sha256=09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0
 r8_version=9.4.26
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)

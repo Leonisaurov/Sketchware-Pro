@@ -23,11 +23,9 @@ diff --git a/src/main/java/com/android/tools/r8/threading/TaskCollection.java b/
 +  }
 +
 +  private void removeCompletedFuturesInternal() throws ExecutionException {
-+    @SuppressWarnings("unchecked")
-+    ArrayList<Future<T>> futureList = (ArrayList<Future<T>>) futures;
-+    int originalSize = futureList.size();
++    int originalSize = futures.size();
 +    try {
-+      futureList.removeIf(future -> {
++      futures.removeIf(future -> {
 +        if (!future.isDone()) {
 +          return false;
 +        }
@@ -41,8 +39,10 @@ diff --git a/src/main/java/com/android/tools/r8/threading/TaskCollection.java b/
 +    } catch (TaskCollectionFutureExecutionException exception) {
 +      throw exception.getExecutionException();
 +    }
-+    if (futureList.size() < originalSize) {
-+      futureList.trimToSize();
++    if (futures.size() < originalSize && futures instanceof ArrayList<?>) {
++      @SuppressWarnings("unchecked")
++      ArrayList<Future<T>> arrayList = (ArrayList<Future<T>>) futures;
++      arrayList.trimToSize();
 +    }
 +  }
 +

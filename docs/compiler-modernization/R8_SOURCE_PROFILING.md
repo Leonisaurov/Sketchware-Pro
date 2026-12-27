@@ -40,10 +40,12 @@
   `src/main/java/com/android/tools/r8/threading/TaskCollection.java` (SHA-256
   `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`), patched by
   `0004-taskcollection-in-place-filter.patch` (SHA-256
-  `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`). It compacts the existing
+  `09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0`). It compacts the existing
   `ArrayList` in place, checks completed-future exceptions before mutation, and uses the collection
-  monitor only for `SynchronizedTaskCollection`. `build-patched-r8.sh` runs the focused order/exception
-  harness and records source, patch, applied-diff, and JAR checksums.
+  monitor only for `SynchronizedTaskCollection`, with trimming guarded by an `ArrayList` type check.
+  `build-patched-r8.sh` runs the focused order/exception/monitor harness and records source, patch,
+  applied-diff, and JAR checksums. The unguarded `ec12…` package build in `52083025770` is preliminary
+  and not the current artifact.
 - Earlier `0003-taskcollection-exact-pending-capacity.patch` (SHA-256
   `a44efb7efd5139325dd2d7262ed2ed0975281539cf84c2d7a0bb691a036dd60e`) is rejected: at 300k input
   classes its source-built candidate was 49.21 s versus 34.77 s for the unmodified source JAR (+41.5%),

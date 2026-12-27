@@ -1766,15 +1766,19 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   parent-plus-child PSS; matched Billing tests using the corrected child JAR; and APK install/runtime
   verification. The 200k all-reachable mixed stress tier has not yet been heap-swept.
 
-## M4.21 — Candidate D build and scale qualification (2026-12-27, in progress)
+## M4.21 — Candidate D0 pre-guard qualification (historical)
 
-- **Current checkpoint:** Code commit `c00f35f242bf1bb738b3ad1e28bf22d2f285a51f` is on
-  `feat/compiler-modernization`; docs-only HEAD is `4c7350e` (following `d75de40`). Candidate D is
+This section records the `ec12…` implementation, whose 300k results are useful preliminary evidence
+but whose array-type assumption was subsequently guarded. The current Candidate D1 uses patch
+`09c0…`; its full source/app qualification is tracked in the next checkpoint.
+
+- **Current checkpoint:** Candidate D code is commit `c00f35f242bf1bb738b3ad1e28bf22d2f285a51f` on
+  `feat/compiler-modernization`; current docs-only HEAD is `96943db`. Candidate D is
   `0004-taskcollection-in-place-filter.patch` (SHA-256
   `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`) against R8
   `bf6e13e25526b25c119a16066d5ea88c53347cfb`. Its source file SHA-256 is
-  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; ART still uses the Maven
-  control. Candidate D's JAR/patch metadata is validated by the build script.
+  `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; ART remains on the Maven
+  control artifact.
 - **Candidate D implementation:** `removeCompletedFutures()` uses in-place `ArrayList.removeIf`,
   preserves `ExecutionException` rollback with a private wrapper, and shares the collection monitor
   only for `SynchronizedTaskCollection`. `TaskCollectionSemanticsTest.java` checks pending order,
@@ -1820,11 +1824,12 @@ the early Candidate C phase; see M4.21 for later measurements and the current Ca
   sentinel absence is checked in DEX/mapping, and R8 shrinking remains enabled. The strict verifier
   permits one valid DEX for this capacity workload; the existing 66k tier remains the multidex
   regression case. The separate 200k all-reachable mixed stress tier is not yet measured.
-- **Current CI:** Candidate D official source suite `52088588428` and 300k source-patched capacity
-  run `52088588386` are in progress; Android follow-up `52088588441` is queued/in progress. The prior
-  Candidate D Billing run `52083025813` passed DEX/APK smoke; the R8 memory-lab checks `52083025802`
-  and `52088588368` succeeded. Serial comparison `52087895597` was canceled as stale. No
-  physical-device PSS/heap run is available.
+- **Current CI:** Candidate D source-suite run `52088588428` and manual source-patch comparison
+  `52089502134` are in progress; capacity run `52088588386` and Android follow-up `52088588441` are
+  also active. Manual run `52089502134` is still building the unmodified source reference, before
+  candidate tests/timings. Candidate D Billing run `52083025813` passed DEX/APK smoke, and memory lab
+  `52088588368` succeeded. Serial comparison `52087895597` was canceled as stale; no physical-device
+  PSS/heap run is available.
 - **Device/system limitations:** The 300k host CLI runs report RSS and JVM heap, not PSS; native
   memory is not separately attributable. No physical target device is attached. The prior 2.59-GiB
   device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has

@@ -7,7 +7,7 @@
 | OpenJDK runtime | MorpheApp `morphe-jvm` release `jdk-25.0.5.1-3`; Morphe source commit `eea3d096264aa21048329248e1ba45b771da3ec4` | x86_64 archive `openjdk-x86_64.tar.xz`, SHA-256 `909a4e87c7b7c1ac4b589a2765c623707f30182e6eef273ca8127d3604515303`; aarch64 archive `openjdk-aarch64.tar.xz`, SHA-256 `eb40bfc0f032fc2850c47d6d6dfeadd8aaa482ac67e0f20e65cc414596c4b5f3` |
 | Termux package base | `termux/termux-packages` commit `03e9cd534fced86f571412e33e5865575db9566b` | Referenced by `tools/hotspot-diagnostic/README.md`; exact applied patch inventory has not been recovered |
 | R8 ART control | Official Maven `9.4.26` | JAR SHA-256 `870354f719912241712d6773bfd7c66b1138b790a1ee547dc4726c6ddcf2c332`; BSD 3-Clause |
-| R8 HotSpot child | Full source build from R8 commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`, current patch `0004-taskcollection-in-place-filter.patch` | Source SHA-256 `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch SHA-256 `ec12e87e1414f4644d3a221fdf9ecbb4dea833872c2995de8631926a5695ab17`; source JAR SHA-256 `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8` / 59,611,392 B; applied-diff SHA-256 `4255c7f745dc61b02edc41fadc4fa9cfce13f8cba7018c2ed487407db136934a`; BSD 3-Clause |
+| R8 HotSpot child | Full source build from R8 commit `bf6e13e25526b25c119a16066d5ea88c53347cfb`, current guarded `0004-taskcollection-in-place-filter.patch` | Source SHA-256 `151e285f256b2edb0b6251e80c7057622f53b78ef9d9555edde4939eac8fae38`; patch SHA-256 `09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0`; current JAR/applied-diff SHA-256 pending the corrected source build; BSD 3-Clause |
 | Runtime extractor dependencies | Apache Commons Compress `1.28.0`; XZ for Java `1.10` | Apache-2.0 and public-domain/0BSD respectively; notices are collected from dependency JAR metadata by `prepareHotspotLibraryNotices` |
 
 The OpenJDK source and recipe are referenced at:
@@ -21,6 +21,7 @@ The OpenJDK source and recipe are referenced at:
 source commit/file hash, patch hash, applied-diff hash, and built-JAR SHA-256 before packaging it.
 `runtime-metadata.properties` records that provenance; the original Maven R8 remains the ART control.
 The separate `tools/hotspot-diagnostic` APK intentionally remains on the Maven R8 control artifact.
+The earlier unguarded Candidate D artifact (`c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8`, applied diff `4255c7f745dc61b02edc41fadc4fa9cfce13f8cba7018c2ed487407db136934a`) is historical and not the current HotSpot JAR.
 The earlier experimental patch `0003` produced JAR SHA-256
 `f74fae85e8428cb44b0bc6d8477ab8c4f212faee2083920761a4b1eb19a9fae8` in run `52067678809`; that
 artifact is historical, not the current child candidate.

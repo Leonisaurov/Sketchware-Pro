@@ -50,6 +50,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -325,10 +327,21 @@ public final class BillingProjectBuilderInstrumentationTest {
         File generatedPackageRJava = new File(project.rJavaDirectoryPath,
                 generatedRPackagePath + File.separator + "R.java");
         File generatedRootRJava = new File(project.rJavaDirectoryPath, "R.java");
+        String generatedManifestText = new String(Files.readAllBytes(
+                new File(project.androidManifestPath).toPath()), StandardCharsets.UTF_8);
+        Matcher manifestPackageMatcher = Pattern.compile("\\bpackage\\s*=\\s*\"([^\"]*)\"")
+                .matcher(generatedManifestText);
+        String generatedManifestPackage = manifestPackageMatcher.find()
+                ? manifestPackageMatcher.group(1) : null;
+        JSONArray generatedRJavaSources = new JSONArray();
+        collectJavaSourceNames(new File(project.rJavaDirectoryPath),
+                new File(project.rJavaDirectoryPath), generatedRJavaSources);
         result.put("generatedResourceJava", new JSONObject()
                 .put("directoryExists", new File(project.rJavaDirectoryPath).isDirectory())
+                .put("manifestPackage", generatedManifestPackage)
                 .put("packageRJavaExists", generatedPackageRJava.isFile())
-                .put("rootRJavaExists", generatedRootRJava.isFile()));
+                .put("rootRJavaExists", generatedRootRJava.isFile())
+                .put("rJavaSourceFiles", generatedRJavaSources));
 
         assertEquals("Sketchware modified the immutable restored-project snapshot",
                 immutableInventoryDigest, inventory(snapshot).getString("sha256"));

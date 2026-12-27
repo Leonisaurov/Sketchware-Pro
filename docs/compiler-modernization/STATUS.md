@@ -1488,20 +1488,40 @@ public-domain) notices are present for the PoC.
 
 ## M4.17 — account for occupied ART heap in admission (2026-12-26)
 
-- **Measured cause:** The API 35 run for `d88e830` verified 256 MiB allocated/touched, a 268-MiB
-  process-PSS increase, and a 186-MiB drop in guest available RAM. At ProjectBuilder's pre-JAR
-  check, 297 MiB of a 604-MiB ART heap was already used; physical headroom was 378 MiB, so the
-  existing policy admitted one R8 worker. R8 later sampled almost the full heap (604 MiB) but
-  completed; this run is pressure/R8 evidence, not D8 fallback.
+- **Measured cause:** The earlier API 35 pressure run for `d88e830` verified 256 MiB allocated and
+  touched, a 268-MiB instrumentation-process PSS increase, and a 186-MiB guest available-memory
+  drop. At ProjectBuilder's pre-JAR check, 297 MiB of a 604-MiB ART heap was used; physical budget
+  was 378 MiB, so the old policy admitted one R8 worker. R8 later sampled almost the full heap and
+  completed; that run was pressure/R8 evidence, not fallback.
 - **Policy improvement:** ART's effective incremental heap ceiling now also includes
   `maxMemory - currentHeapUsed`, so already-occupied managed heap cannot be offered again as
   compiler headroom. This leaves the existing 256-MiB minimum and all worker thresholds unchanged.
   HotSpot keeps its configured child-heap cap because parent ART occupancy is not child heap usage.
-- **Regression and rerun:** Added a policy test where physical RAM is ample but ART's remaining
-  heap is 244 MiB, which must reject admission, and serialized current heap/headroom metrics. The
-  API 35 Billing test now holds 320 MiB of touched allocation through ProjectBuilder, verifies PSS
-  and available-memory deltas, and requires the production pre-JAR rejection followed by D8.
-- **Next:** Push the current-heap policy change and run the focused unit suite and API 35 fallback
-  experiment. Inspect the new `runtimeHeapHeadroomBytes` decision and ensure D8, transaction commit,
-  signed APK install/launch succeed before calling this fallback fixed; then continue with
-  child/cgroup peaks and concurrent-build reservation evidence.
+- **Constrained end-to-end result:** CI run `52035041332` passed Android build/unit tests, ART and
+  HotSpot ProjectBuilder integration, Billing project build/smoke tests, and R8 worker
+  instrumentation. On the API 35 pressure run, the instrumentation process touched 320 MiB;
+  measured PSS rose from 424,636,416 to 762,262,528 bytes (+337,626,112), while guest
+  `MemAvailable` fell from 947,154,944 to 749,862,912 bytes (-197,292,032). These are direct before/
+  after pressure observations, not synthetic policy inputs.
+- **Admission and fallback:** The actual ProjectBuilder pre-JAR decision recorded 2.59-GB total
+  memory, 1,118,056,448 bytes available, 353,269,008 bytes used in a 603,979,776-byte ART heap,
+  250,710,768 bytes remaining heap headroom, and 320,780,560 bytes physical heap budget. The
+  runtime-headroom cap produced a 250,710,768-byte recommendation and `mayStartCompilation=false`;
+  R8 input-JAR generation was skipped. The final backend was `d8_fallback`, with one D8 invocation
+  and no R8/HotSpot invocation; rejection diagnostics were saved.
+- **Outputs and memory evidence:** The artifact transaction committed three D8 DEX files (3,044,812
+  bytes; SHA-256 `a5cf08845da085607c4853733703b2304e00078df0edfec34c28dfad8946e158`). The APK
+  inventory contains 57 DEX entries, with the three transaction DEXes matched by SHA-256 and 54
+  dependency DEXes identified as outside the current transaction. The 6,606,052-byte APK
+  (SHA-256 `5684742d24bd4340e2b820864563e4bac852b7c7c4665f279eb0d6efd193d9b4`) installed; its
+  manifest package and launcher identity matched, the app launched and remained alive, safe back
+  navigation and relaunch passed, and no fatal startup exception was detected. The build-scoped
+  parent sampler collected 46 samples over 48.1 seconds: maximum sampled RSS 782,774,272 bytes,
+  PSS 906,500 KiB, ART heap used 525,085,296 bytes, and native heap allocated 31,678,304 bytes.
+  These are one-second sampled maxima, not continuous peaks. No cgroup or HotSpot child-process
+  memory is available yet.
+- **Continuation:** The ART admission regression and product fallback are now demonstrated under
+  measured constrained conditions; no performance gain is claimed. Next priorities remain child/
+  cgroup counters, sampler overhead, cancellation/stale-artifact recovery, and a process-wide
+  reservation mechanism or evidence that build concurrency is serialized. Do not alter admission
+  thresholds or worker counts without further matched measurements.

@@ -1830,7 +1830,27 @@ but whose array-type assumption was subsequently guarded. The current Candidate 
   candidate tests/timings. Candidate D Billing run `52083025813` passed DEX/APK smoke, and memory lab
   `52088588368` succeeded. Serial comparison `52087895597` was canceled as stale; no physical-device
   PSS/heap run is available.
+- **Unclassified manual run:** `52089502134` is a `workflow_dispatch` on `96943db`; its
+  `candidate_patch` input is not exposed by the run API. It is still building the unmodified source
+  reference, so do not attribute any later result to Candidate D until its `PATCH_FILE` metadata is
+  checked.
 - **Device/system limitations:** The 300k host CLI runs report RSS and JVM heap, not PSS; native
   memory is not separately attributable. No physical target device is attached. The prior 2.59-GiB
   device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has
   been attempted; admission safeguards and the release/legal gate remain unchanged.
+
+## M4.22 — Candidate D1 in-place filter (current, in progress)
+
+- **Current source:** Patch `0004-taskcollection-in-place-filter.patch` SHA-256
+  `09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0` replaces Candidate D0's
+  unguarded cast with an `instanceof ArrayList` guard before trimming. The underlying filtering and
+  exception-atomic `removeIf` behavior is unchanged; the focused harness now also waits for the
+  cleanup thread to enter `BLOCKED` state while the synchronized collection monitor is held.
+- **Candidate D0 evidence, not D1 qualification:** The source-built JAR `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8` was built with patch `ec12…`. Its 300k CLI run was valid at `640m`, but was 3.05% slower than the source baseline and had 2.6 MiB higher sampled max RSS; no peak heap reduction was measured. Candidate D1's new guarded JAR hash is pending.
+- **Current CI:** Candidate D1 push-triggered runs `52090465338` (source comparison),
+  `52090465309` (300k source-patched capacity), and `52090465326` (Android HotSpot/Billing) are in
+  progress; packaging rerun `52091607651` is pending. Memory lab `52090465302` succeeded. Manual
+  source run `52089502134` remains in the baseline build step, with its patch selector unverified.
+  Candidate D1 is not accepted until focused/official tests, matched 300k comparisons, and APK
+  runtime checks complete without a material memory/time regression. The Maven/source-baseline 300k
+  control shows a tested success at `640m` after OOMs through `512m`; this is CI-host evidence only.

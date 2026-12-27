@@ -9,6 +9,7 @@ on:
       - tools/r8-memory-lab/build-patched-r8.sh
       - tools/r8-memory-lab/patches/0003-taskcollection-exact-pending-capacity.patch
       - tools/r8-memory-lab/patches/0004-taskcollection-in-place-filter.patch
+      - tools/r8-memory-lab/patches/0005-taskcollection-bounded-presizing.patch
       - tools/r8-memory-lab/TaskCollectionSemanticsTest.java
   workflow_dispatch:
     inputs:
@@ -27,6 +28,7 @@ on:
           - "0002-callgraph-removed-node-list.patch"
           - "0003-taskcollection-exact-pending-capacity.patch"
           - "0004-taskcollection-in-place-filter.patch"
+          - "0005-taskcollection-bounded-presizing.patch"
       shapes:
         description: Comma-separated graph shapes; deep must be explicitly requested
         required: true
@@ -124,7 +126,7 @@ jobs:
 
       - name: Apply isolated candidate and build experimental R8
         env:
-          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0004-taskcollection-in-place-filter.patch' }}
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0005-taskcollection-bounded-presizing.patch' }}
         run: |
           set -euo pipefail
           source_dir="$RUNNER_TEMP/r8-9.4.26"
@@ -150,6 +152,14 @@ jobs:
             cp "$source_dir/build/libs/r8.jar" "$experimental"
           fi
           test -s "$experimental"
+          if [[ "$R8_PATCH_FILE" == "0005-taskcollection-bounded-presizing.patch" ]]; then
+            test_classes="$RUNNER_TEMP/r8-taskcollection-bounded-test-classes"
+            mkdir -p -- "$test_classes"
+            "$JAVA_HOME/bin/javac" --release 11 -classpath "$experimental" \
+              -d "$test_classes" tools/r8-memory-lab/TaskCollectionSemanticsTest.java
+            "$JAVA_HOME/bin/java" -classpath "$experimental:$test_classes" \
+              com.android.tools.r8.threading.TaskCollectionSemanticsTest
+          fi
           printf 'EXPERIMENTAL_SHA256=%s\nPATCH_SHA256=%s\n' \
             "$(sha256sum "$experimental" | cut -d ' ' -f 1)" \
             "$(sha256sum "$patch" | cut -d ' ' -f 1)" \
@@ -159,7 +169,7 @@ jobs:
 
       - name: Run official non-internal tests against experimental source
         env:
-          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0004-taskcollection-in-place-filter.patch' }}
+          R8_PATCH_FILE: ${{ inputs.candidate_patch || '0005-taskcollection-bounded-presizing.patch' }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_11_X64"
@@ -170,7 +180,8 @@ jobs:
           fi
           cd "$source_dir"
           if [[ "$R8_PATCH_FILE" == "0003-taskcollection-exact-pending-capacity.patch" || \
-                "$R8_PATCH_FILE" == "0004-taskcollection-in-place-filter.patch" ]]; then
+                "$R8_PATCH_FILE" == "0004-taskcollection-in-place-filter.patch" || \
+                "$R8_PATCH_FILE" == "0005-taskcollection-bounded-presizing.patch" ]]; then
             ./tools/test.py --no_internal
           else
             ./tools/test.py --no_internal CallGraph

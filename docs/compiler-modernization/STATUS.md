@@ -1839,7 +1839,10 @@ but whose array-type assumption was subsequently guarded. The current Candidate 
   device sample had only ~471 MiB minimum available memory, so no >512-MiB on-device heap test has
   been attempted; admission safeguards and the release/legal gate remain unchanged.
 
-## M4.22 — Candidate D1 in-place filter (current, in progress)
+## M4.22 — Candidate D1 in-place filter (historical results)
+
+This checkpoint records the completed large D1 comparison; its follow-up source-suite and APK
+qualification remained pending. Candidate D1 did not demonstrate a memory or minimum-heap improvement.
 
 - **Current source:** Patch `0004-taskcollection-in-place-filter.patch` SHA-256
   `09c0dff7163fd1eb8b19d8677f4012e7adeb7ed3d49235c8f907259e913038c0` replaces Candidate D0's
@@ -1847,10 +1850,31 @@ but whose array-type assumption was subsequently guarded. The current Candidate 
   exception-atomic `removeIf` behavior is unchanged; the focused harness now also waits for the
   cleanup thread to enter `BLOCKED` state while the synchronized collection monitor is held.
 - **Candidate D0 evidence, not D1 qualification:** The source-built JAR `c6fd3d684b107f85b4eaf6c35dced7e902f97208c603034a2abcee07b94d34c8` was built with patch `ec12…`. Its 300k CLI run was valid at `640m`, but was 3.05% slower than the source baseline and had 2.6 MiB higher sampled max RSS; no peak heap reduction was measured. Candidate D1's new guarded JAR hash is pending.
-- **Current CI:** Candidate D1 push-triggered runs `52090465338` (source comparison),
-  `52090465309` (300k source-patched capacity), and `52090465326` (Android HotSpot/Billing) are in
-  progress; packaging rerun `52091607651` is pending. Memory lab `52090465302` succeeded. Manual
-  source run `52089502134` remains in the baseline build step, with its patch selector unverified.
-  Candidate D1 is not accepted until focused/official tests, matched 300k comparisons, and APK
-  runtime checks complete without a material memory/time regression. The Maven/source-baseline 300k
-  control shows a tested success at `640m` after OOMs through `512m`; this is CI-host evidence only.
+- **Candidate D1 artifact and 300k capacity result:** Run `52090465309` built source JAR SHA-256
+  `14c38eed2d4ead35a6c59c3515fefed826daa7d9b93e81fa1d0fef46f751fea6` (59,611,385 B) with applied-diff
+  SHA-256 `83800b207b30293d8d546f29d068582ce6231baa2cb5a4d5487b975c1ddf5de9`. On 301,660 input
+  classes, it passed the focused harness and strict DEX/dead-sentinel checks with one DEX (2,003,699 B).
+  Three runs OOMed at `320m`, `384m`, and `512m`; three succeeded at `640m`. Median R8 time was
+  42.28 s versus 34.77 s for source-baseline (+21.6%); sampled max RSS median was 902,388 vs. 900,984
+  KiB, and peak post-GC heap was 655,360 KiB for both. This is not a memory/capacity gain; JFR
+  allocation evidence remains pending.
+- **Current CI:** Candidate D1 capacity run `52090465309` completed its 300k strict DEX/mapping
+  sweep. Source comparison/full tests `52090465338` and Android HotSpot/Billing `52090465326` remain
+  in progress; packaging rerun `52091607651` is pending. Memory lab `52090465302` succeeded. Manual
+  run `52089502134` remains in the baseline build step with its candidate selector unverified.
+  Candidate D1 is not accepted until full R8 tests, JFR allocation results, matched runtime comparisons,
+  and APK install/runtime qualification complete without a material regression. The 300k Maven/source-baseline
+  controls show a tested successful heap at `640m` after OOMs through `512m`; CI-host only.
+
+## M4.23 — Candidate E bounded presizing experiment (in progress)
+
+- **Patch:** `0005-taskcollection-bounded-presizing.patch`, SHA-256
+  `502d2ab24262b16f4cd9f57f576f139429ab5e5bc42441239d55bf3874589d8f`, uses a single pass and the
+  original exception-atomic list assignment. It preallocates 64 slots only when `futures.size() > 64`,
+  and preserves the synchronized-subtype monitor. `TaskCollectionSemanticsTest.java` covers completed
+  removal/order, exceptional-future rollback, and monitor blocking.
+- **Validation state:** The diff parses (21 additions / 10 deletions); shell/Python/YAML checks pass.
+  The feature-branch R8 source workflow now selects Candidate E by default, runs the focused harness
+  and full non-internal R8 suite, and emits paired source-baseline timings. No Candidate E build/test/
+  performance result exists yet; it is not integrated into the app. Candidate D1 remains the current
+  packaged HotSpot child until Candidate E is measured and accepted.

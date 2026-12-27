@@ -98,13 +98,16 @@ guidance. The workflow defaults to four order-balanced repetitions at 10k, 50k, 
 512 MiB, G1, four workers, and `binary`, `wide`, and `mixed` shapes. The `candidate_patch` dispatch
 input selects `0001-programmethodset-presizing.patch` (Experiment A),
 `0002-callgraph-removed-node-list.patch` (Experiment B),
-`0003-taskcollection-exact-pending-capacity.patch` (Experiment C), or
-`0004-taskcollection-in-place-filter.patch` (Experiment D). Experiment C added a synchronized
+`0003-taskcollection-exact-pending-capacity.patch` (Experiment C),
+`0004-taskcollection-in-place-filter.patch` (Experiment D), or
+`0005-taskcollection-bounded-presizing.patch` (Experiment E). Experiment C added a synchronized
 two-scan pre-sizing path; its 300k source-built comparison was 41.5% slower than the source baseline
 at the same tested heap, so it remains rejected. Experiment D uses `ArrayList.removeIf` with a
 checked-exception wrapper and the `SynchronizedTaskCollection` monitor; the build script runs a
 targeted pending-order/exception-atomicity harness before packaging it. Both C and D run the full
-non-internal R8 suite; A and B run the non-internal `CallGraph` tests. The `deep` graph is excluded by default:
+non-internal R8 suite; E uses one bounded initial-capacity hint in the original single-pass filter
+and runs both the full suite and the focused semantics harness. A and B run the non-internal
+`CallGraph` tests. The `deep` graph is excluded by default:
 even 1k classes caused over 30 minutes of repeated young GC on the local runner because pinned R8
 rescans remaining nodes per wave. Dispatch inputs can explicitly set `shapes=deep`, a positive
 `max_deep_size`, `sizes=200000,400000`, and `heaps=256m,384m,512m,768m,1024m` where resources allow.
